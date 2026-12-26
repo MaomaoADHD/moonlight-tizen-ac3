@@ -1066,6 +1066,271 @@ done:
     return NULL;
 }
 
+typedef struct {
+    size_t offset;
+    size_t size;
+    int64_t pts_us;
+    int64_t duration_us;
+} local_audio_output_desc;
+
+static int64_t samples_to_us(uint64_t samples)
+{
+    return (int64_t)((samples * 1000000ull + 24000ull) / 48000ull);
+}
+
+static int build_opus_configuration(local_esplus_test *test,
+                                    OPUS_MULTISTREAM_CONFIGURATION *config)
+{
+    const uint8_t *head;
+    uint64_t frame_sample_numerator;
+    int input_channels;
+    if (!test || !config || !test->audio_codec_data ||
+        test->audio_codec_data_size < 27 || test->audio_count == 0)
+        return -1;
+    head = test->audio_codec_data;
+    input_channels = head[9];
+    frame_sample_numerator =
+        (uint64_t)test->audio_packets[0].duration_us * 48000ull;
+    if (frame_sample_numerator == 0 ||
+        frame_sample_numerator % 1000000ull != 0)
+        return -1;
+
+    memset(config, 0, sizeof(*config));
+    config->sampleRate = 48000;
+    config->channelCount = input_channels;
+    config->samplesPerFrame = (int)(frame_sample_numerator / 1000000ull);
+    config->streams = head[19];
+    config->coupledStreams = head[20];
+    if (!MoonlightRestoreFfmpegOpusMapping(
+            head + 21, config->mapping, input_channels,
+            config->streams + config->coupledStreams))
+        return -1;
+    return 0;
+}
+
+static int append_converted_audio(
+    local_esplus_test *test, local_audio_output_desc **descriptors,
+    size_t *descriptor_count, size_t *descriptor_capacity,
+    const uint8_t *data, size_t size, int64_t pts_us, int64_t duration_us)
+{
+    uint8_t *grown_data;
+    local_audio_output_desc *grown_descriptors;
+    size_t new_size;
+    if (!test || !descriptors || !descriptor_count || !descriptor_capacity ||
+        !data || size == 0 || duration_us <= 0 ||
+        size > SIZE_MAX - test->converted_audio_size)
+        return -1;
+    if (*descriptor_count == *descriptor_capacity) {
+        size_t capacity = *descriptor_capacity ? *descriptor_capacity * 2 : 32;
+        if (capacity < *descriptor_capacity ||
+            capacity > SIZE_MAX / sizeof(**descriptors))
+            return -1;
+        grown_descriptors = (local_audio_output_desc *)realloc(
+            *descriptors, capacity * sizeof(**descriptors));
+        if (!grown_descriptors) return -1;
+        *descriptors = grown_descriptors;
+        *descriptor_capacity = capacity;
+    }
+    new_size = test->converted_audio_size + size;
+    grown_data = (uint8_t *)realloc(test->converted_audio_data, new_size);
+    if (!grown_data) return -1;
+    test->converted_audio_data = grown_data;
+    memcpy(test->converted_audio_data + test->converted_audio_size, data, size);
+    (*descriptors)[*descriptor_count].offset = test->converted_audio_size;
+    (*descriptors)[*descriptor_count].size = size;
+    (*descriptors)[*descriptor_count].pts_us = pts_us;
+    (*descriptors)[*descriptor_count].duration_us = duration_us;
+    ++(*descriptor_count);
+    test->converted_audio_size = new_size;
+    return 0;
+}
+
+static int finish_converted_audio(local_esplus_test *test,
+                                  const local_audio_output_desc *descriptors,
+                                  size_t descriptor_count)
+{
+    size_t i;
+    if (!test || !descriptors || descriptor_count == 0 ||
+        descriptor_count > SIZE_MAX / sizeof(*test->converted_audio_packets))
+        return -1;
+    test->converted_audio_packets = (ml_local_test_packet *)calloc(
+        descriptor_count, sizeof(*test->converted_audio_packets));
+    if (!test->converted_audio_packets) return -1;
+    test->converted_audio_count = descriptor_count;
+    for (i = 0; i < descriptor_count; ++i) {
+        ml_local_test_packet *packet = &test->converted_audio_packets[i];
+        packet->stream = ML_LOCAL_TEST_AUDIO;
+        packet->data = test->converted_audio_data + descriptors[i].offset;
+        packet->size = descriptors[i].size;
+        packet->pts_us = descriptors[i].pts_us;
+        packet->dts_us = descriptors[i].pts_us;
+        packet->duration_us = descriptors[i].duration_us;
+    }
+    return 0;
+}
+
+static int prepare_audio_route(local_esplus_test *test)
+{
+    const int processing = test->audio_route.processing;
+    const int output_format = test->audio_route.output_format;
+    const int output_channels = test->audio_route.output_channels;
+    local_audio_output_desc *descriptors = NULL;
+    size_t descriptor_count = 0, descriptor_capacity = 0, i;
+    int rc = -1;
+
+    if (output_format == ML_AUDIO_OUTPUT_NONE || output_channels <= 0)
+        return -1;
+    if (processing == ML_AUDIO_PROCESS_NONE)
+        return 0;
+
+    if (output_format == ML_AUDIO_OUTPUT_PULSEAUDIO) {
+        if (processing == ML_AUDIO_PROCESS_OPUS_TO_PCM) {
+            OPUS_MULTISTREAM_CONFIGURATION config;
+            if (build_opus_configuration(test, &config) != 0 ||
+                dolby_pcm_decoder_init_pulseaudio_opus_with_preskip(
+                    &config, output_channels, 48000,
+                    test->opus_pre_skip_samples) != 0)
+                goto done;
+        } else if (processing == ML_AUDIO_PROCESS_AC3_TO_PCM) {
+            if (dolby_pcm_decoder_init_pulseaudio(
+                    0, output_channels, 48000) != 0)
+                goto done;
+        } else {
+            goto done;
+        }
+        if (dolby_pcm_decoder_set_upmix_enabled(test->upmix_enabled) != 0)
+            goto done;
+        test->pulse_audio_active = 1;
+        rc = 0;
+        goto done;
+    }
+
+    if (output_format == ML_AUDIO_OUTPUT_EAC3 &&
+        processing == ML_AUDIO_PROCESS_OPUS_TO_EAC3) {
+        OPUS_MULTISTREAM_CONFIGURATION config;
+        const uint8_t *encoded_data[8];
+        int encoded_sizes[8];
+        int encoded_count;
+        int frame_samples;
+        uint64_t output_frame_index = 0;
+        int64_t first_valid_pts;
+        if (build_opus_configuration(test, &config) != 0 ||
+            opus_eac3_transcoder_init_with_preskip(
+                &config, output_channels, test->opus_pre_skip_samples) != 0)
+            goto done;
+        if (opus_eac3_transcoder_set_upmix_enabled(test->upmix_enabled) != 0)
+            goto done;
+        frame_samples = opus_eac3_transcoder_frame_samples();
+        if (frame_samples <= 0) goto done;
+        first_valid_pts = test->audio_packets[0].pts_us +
+            samples_to_us((uint64_t)test->opus_pre_skip_samples +
+                          test->audio_packets[0].skip_samples);
+        for (i = 0; i < test->audio_count; ++i) {
+            const ml_local_test_packet *input = &test->audio_packets[i];
+            int packet_index;
+            if (atomic_load_explicit(&test->stop_requested, memory_order_acquire))
+                goto done;
+            if (input->size > INT_MAX) goto done;
+            encoded_count = 0;
+            if (opus_eac3_transcoder_process_with_trim(
+                    input->data, (int)input->size, 0,
+                    input->skip_samples, input->discard_padding_samples,
+                    encoded_data, encoded_sizes, 8, &encoded_count) != 0)
+                goto done;
+            for (packet_index = 0; packet_index < encoded_count; ++packet_index) {
+                int64_t pts_us = first_valid_pts +
+                    samples_to_us(output_frame_index * (uint64_t)frame_samples);
+                int64_t duration_us = samples_to_us((uint64_t)frame_samples);
+                if (encoded_sizes[packet_index] <= 0 ||
+                    append_converted_audio(test, &descriptors,
+                        &descriptor_count, &descriptor_capacity,
+                        encoded_data[packet_index],
+                        (size_t)encoded_sizes[packet_index],
+                        pts_us, duration_us) != 0)
+                    goto done;
+                ++output_frame_index;
+            }
+        }
+    } else if (output_format == ML_AUDIO_OUTPUT_PCM_S16 &&
+        (processing == ML_AUDIO_PROCESS_OPUS_TO_PCM ||
+         processing == ML_AUDIO_PROCESS_AC3_TO_PCM)) {
+        OPUS_MULTISTREAM_CONFIGURATION config;
+        const int is_opus = processing == ML_AUDIO_PROCESS_OPUS_TO_PCM;
+        if (is_opus) {
+            if (build_opus_configuration(test, &config) != 0 ||
+                dolby_pcm_decoder_init_opus_with_preskip(
+                    &config, output_channels, test->opus_pre_skip_samples) != 0)
+                goto done;
+        } else if (dolby_pcm_decoder_init(0, output_channels) != 0) {
+            goto done;
+        }
+        if (dolby_pcm_decoder_set_upmix_enabled(test->upmix_enabled) != 0)
+            goto done;
+        for (i = 0; i < test->audio_count; ++i) {
+            const ml_local_test_packet *input = &test->audio_packets[i];
+            const int16_t *pcm = NULL;
+            int samples_per_channel = 0;
+            size_t pcm_bytes;
+            uint64_t trim_samples;
+            int64_t pts_us, duration_us;
+            if (atomic_load_explicit(&test->stop_requested, memory_order_acquire))
+                goto done;
+            if (input->size > INT_MAX ||
+                dolby_pcm_decoder_process_with_trim(
+                    input->data, (int)input->size, 0,
+                    input->skip_samples, input->discard_padding_samples,
+                    &pcm, &samples_per_channel) != 0)
+                goto done;
+            if (samples_per_channel <= 0) continue;
+            if (!pcm || (size_t)samples_per_channel >
+                SIZE_MAX / ((size_t)output_channels * sizeof(int16_t)))
+                goto done;
+            pcm_bytes = (size_t)samples_per_channel *
+                (size_t)output_channels * sizeof(int16_t);
+            trim_samples = input->skip_samples +
+                ((is_opus && i == 0) ? test->opus_pre_skip_samples : 0);
+            pts_us = input->pts_us + samples_to_us(trim_samples);
+            duration_us = samples_to_us((uint64_t)samples_per_channel);
+            if (append_converted_audio(test, &descriptors,
+                    &descriptor_count, &descriptor_capacity,
+                    (const uint8_t *)pcm, pcm_bytes,
+                    pts_us, duration_us) != 0)
+                goto done;
+        }
+    } else {
+        goto done;
+    }
+
+    if (finish_converted_audio(test, descriptors, descriptor_count) != 0)
+        goto done;
+    rc = 0;
+
+done:
+    free(descriptors);
+    if (rc != 0) {
+        free(test->converted_audio_data);
+        free(test->converted_audio_packets);
+        test->converted_audio_data = NULL;
+        test->converted_audio_packets = NULL;
+        test->converted_audio_size = 0;
+        test->converted_audio_count = 0;
+        dolby_pcm_decoder_cleanup();
+        opus_eac3_transcoder_cleanup();
+    }
+    return rc;
+}
+
+static const ml_local_test_packet *audio_packets_for_feeder(
+    local_esplus_test *test, size_t *count)
+{
+    if (test->converted_audio_packets) {
+        *count = test->converted_audio_count;
+        return test->converted_audio_packets;
+    }
+    *count = test->audio_count;
+    return test->audio_packets;
+}
+
 static int validate_input(local_esplus_test *test,
                           const uint8_t *video_data, size_t video_size,
                           const ml_local_esplus_packet_index *video_index,
