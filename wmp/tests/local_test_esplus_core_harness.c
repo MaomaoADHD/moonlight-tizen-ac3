@@ -206,7 +206,7 @@ static void test_pulseaudio_route_uses_decoder_without_esplus_audio_track(void)
 
     initialize_opus_test_input(&test, &input, head);
     test.audio_route.output_format = ML_AUDIO_OUTPUT_PULSEAUDIO;
-    test.audio_route.processing = ML_AUDIO_PROCESS_OPUS_TO_PCM;
+    test.audio_route.processing = ML_AUDIO_PROCESS_OPUS_TO_PULSEAUDIO;
     test.audio_route.output_channels = 2;
     fake_audio_reset();
 
