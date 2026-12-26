@@ -1003,10 +1003,12 @@ static void *worker_main(void *opaque)
         set_error(test, "esplus_probe_failed", (int)probe);
         goto done;
     }
-    if (prepare_audio_route(test) != 0) {
-        set_error(test, "audio_route_prepare_failed",
-                  test->audio_route.processing);
-        goto done;
+    if (test->audio_route.output_format == ML_AUDIO_OUTPUT_PULSEAUDIO) {
+        if (pulseaudio_backend_probe() != 0) {
+            set_error(test, "pulseaudio_backend_unavailable", -1);
+            goto done;
+        }
+        test->audio_route.runtime_requirements &= ~ML_AUDIO_REQUIRE_PULSEAUDIO;
     }
 
     test->player = wmp_esplus_adapter_create(&test->api);
@@ -1047,6 +1049,41 @@ static void *worker_main(void *opaque)
         goto done;
     }
     if (register_streams(test) != 0) goto done;
+
+    /* Successful SET/ADD registration is the firmware's capability response
+     * for the exact output codec selected by the shared route policy. */
+    switch (test->audio_route.output_format) {
+    case ML_AUDIO_OUTPUT_OPUS:
+        test->audio_route.runtime_requirements &= ~ML_AUDIO_REQUIRE_ESPLUS_OPUS;
+        break;
+    case ML_AUDIO_OUTPUT_AC3:
+        test->audio_route.runtime_requirements &= ~ML_AUDIO_REQUIRE_ESPLUS_AC3;
+        break;
+    case ML_AUDIO_OUTPUT_EAC3:
+        test->audio_route.runtime_requirements &= ~ML_AUDIO_REQUIRE_ESPLUS_EAC3;
+        break;
+    case ML_AUDIO_OUTPUT_PCM_S16:
+        test->audio_route.runtime_requirements &= ~ML_AUDIO_REQUIRE_ESPLUS_PCM;
+        break;
+    case ML_AUDIO_OUTPUT_PULSEAUDIO:
+        /* PulseAudio capability was independently probed before player setup. */
+        break;
+    default:
+        set_error(test, "audio_output_format_not_supported",
+                  test->audio_route.output_format);
+        goto done;
+    }
+    if (test->audio_route.runtime_requirements != 0) {
+        set_error(test, "audio_route_capability_unverified",
+                  (int)test->audio_route.runtime_requirements);
+        goto done;
+    }
+    /* Converter and output initialization follows successful capability checks. */
+    if (prepare_audio_route(test) != 0) {
+        set_error(test, "audio_route_prepare_failed",
+                  test->audio_route.processing);
+        goto done;
+    }
 
     if (!test->disable_preroll) {
         if (!wait_for(test, ready_predicate, LOCAL_ESPLUS_SETUP_TIMEOUT_MS)) {
@@ -1257,6 +1294,11 @@ static int prepare_audio_route(local_esplus_test *test)
             output_format == ML_AUDIO_OUTPUT_AC3 ? 0 : -1;
 
     if (output_format == ML_AUDIO_OUTPUT_PULSEAUDIO) {
+        /* Confirm and open the actual output device before initializing its
+         * decoder. Any decoder failure closes this provisional sink. */
+        if (pulseaudio_backend_open(48000, output_channels, NULL, NULL) != 0)
+            goto done;
+        test->pulse_audio_active = 1;
         if (processing == ML_AUDIO_PROCESS_OPUS_TO_PULSEAUDIO) {
             OPUS_MULTISTREAM_CONFIGURATION config;
             if (build_opus_configuration(test, &config) != 0 ||
@@ -1271,10 +1313,8 @@ static int prepare_audio_route(local_esplus_test *test)
         } else {
             goto done;
         }
-        if (dolby_pcm_decoder_set_upmix_enabled(test->upmix_enabled) != 0 ||
-            pulseaudio_backend_open(48000, output_channels, NULL, NULL) != 0)
+        if (dolby_pcm_decoder_set_upmix_enabled(test->upmix_enabled) != 0)
             goto done;
-        test->pulse_audio_active = 1;
         rc = 0;
         goto done;
     }
@@ -1449,9 +1489,16 @@ static int validate_input(local_esplus_test *test,
     routeRequest.sample_rate = audio_sample_rate;
     routeRequest.requested_output_channels = requested_output_channels;
     routeRequest.channel_layout = dolby_channel_layout;
-    routeCapabilities.opus_decoder = ML_AUDIO_CAP_AVAILABLE;
-    routeCapabilities.ac3_decoder = ML_AUDIO_CAP_AVAILABLE;
-    routeCapabilities.eac3_encoder = ML_AUDIO_CAP_AVAILABLE;
+    routeCapabilities.opus_decoder =
+        dolby_pcm_decoder_has_opus_decoder()
+            ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
+    routeCapabilities.ac3_decoder =
+        dolby_pcm_decoder_has_ac3_decoder()
+            ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
+    routeCapabilities.eac3_encoder =
+        opus_eac3_transcoder_has_eac3_encoder()
+            ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
+    /* ESPlus codec registration and PulseAudio are checked on the worker. */
     routeStatus = ml_audio_resolve_route(&routeRequest, &routeCapabilities,
                                          &test->audio_route);
     if (routeStatus != ML_AUDIO_ROUTE_OK) return -15;
