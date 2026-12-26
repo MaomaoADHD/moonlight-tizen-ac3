@@ -28,8 +28,9 @@ typedef struct {
  *
  * audio_codec: 1 = AC-3, 2 = Opus.
  * audio_playback_mode: saved playback mode resolved by audio_route_policy.
- * Only compressed OPUS/AC-3 output routes are currently attached to this worker;
- * PCM, E-AC-3 and PulseAudio selections fail closed until their converters are wired.
+ * The shared resolver selects the output route. This worker supports compressed
+ * OPUS/AC-3, Opus/AC-3->PCM, Opus->E-AC-3 and Opus/AC-3->PulseAudio.
+ * Unsupported combinations fail closed; no route is silently changed to DIRECT.
  * For Opus, codec_data must contain the OpusHead configuration for this track.
  */
 /* Negative start results:

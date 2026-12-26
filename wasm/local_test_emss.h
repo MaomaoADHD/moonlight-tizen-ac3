@@ -26,9 +26,9 @@ extern "C" {
  * -14 source listener; -15 media attachment; -16 feeder initialization;
  * -17 worker creation; -20 empty packet stream; -21 timestamp range overflow;
  * -22 unknown playback mode; -23 route resolver rejected the combination;
- * -24 the resolved route requires a converter not yet attached to this worker.
- * Such routes fail explicitly; the original compressed input is never sent
- * through a different route as a fallback.
+ * -24 the resolved route is not implemented by this worker. Supported
+ * compressed OPUS/AC-3 and converted Opus->PCM/E-AC-3 routes execute as resolved;
+ * every other route fails explicitly without substituting compressed passthrough.
  */
 int ml_local_emss_test_start(
     const uint8_t *video_data, size_t video_size, const char *video_index_json,
