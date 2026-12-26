@@ -1,0 +1,183 @@
+(function(global) {
+  'use strict';
+  var FILES = {
+    video: 'LFE-SBR-video.h264',
+    ac3: 'LFE-SBR-audio.ac3',
+    opus: 'LFE-SBR-audio.opus',
+    videoIndex: 'LFE-SBR-video-index.json',
+    ac3Index: 'LFE-SBR-ac3-index.json',
+    opusIndex: 'LFE-SBR-opus-index.json'
+  };
+  var activeEngine = null;
+  var activeWmpLease = null;
+
+  function sharedRoot() {
+    if (!global.tizen || !global.tizen.application ||
+        typeof global.tizen.application.getAppSharedURI !== 'function' ||
+        !global.tizen.filesystem || typeof global.tizen.filesystem.openFile !== 'function')
+      throw new Error('Tizen shared-resource filesystem API is unavailable');
+    var uri = global.tizen.application.getAppSharedURI(null);
+    if (typeof uri !== 'string' || uri.indexOf('file://') !== 0)
+      throw new Error('Tizen returned an invalid application shared-resource URI');
+    var path = decodeURI(uri.substring(7));
+    if (path.charAt(path.length - 1) !== '/') path += '/';
+    return path + 'res/local-test/';
+  }
+
+  function readFile(path, binary) {
+    var handle = null;
+    try {
+      handle = global.tizen.filesystem.openFile(path, 'r');
+      var value = binary ? handle.readData() : handle.readString();
+      if (binary ? (!(value instanceof Uint8Array) || !value.length)
+                 : (typeof value !== 'string' || !value.length))
+        throw new Error('Shared local-test resource is empty or has an invalid type: ' + path);
+      return value;
+    } finally {
+      if (handle) {
+        try { handle.close(); } catch (ignored) {}
+      }
+    }
+  }
+
+  function load(codec) {
+    var key = codec === 'AC-3' || codec === 'ac3' || codec === 1 ? 'ac3' :
+      (codec === 'Opus' || codec === 'opus' || codec === 2 ? 'opus' : null);
+    if (!key) return Promise.reject(new Error('Unsupported local-test audio codec'));
+    try {
+      var root = sharedRoot();
+      var assets = {
+        videoData: readFile(root + FILES.video, true),
+        audioData: readFile(root + FILES[key], true),
+        videoIndex: readFile(root + FILES.videoIndex, false),
+        audioIndex: readFile(root + FILES[key + 'Index'], false),
+        audioCodec: key === 'ac3' ? 1 : 2
+      };
+      var vi = JSON.parse(assets.videoIndex);
+      var ai = JSON.parse(assets.audioIndex);
+      if (vi.codec !== 'h264' || vi.media_size !== assets.videoData.length ||
+          vi.packet_count !== vi.packets.length)
+        throw new Error('Shared H.264 media and packet index do not match');
+      if (ai.codec !== key || ai.media_size !== assets.audioData.length ||
+          ai.packet_count !== ai.packets.length || ai.channels !== 6 || ai.sample_rate !== 48000)
+        throw new Error('Selected audio media and packet index do not match');
+      return Promise.resolve(assets);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  function requestedChannels(config) {
+    if (config === 'Stereo') return 2;
+    if (config === '51Surround') return 6;
+    if (config === '71Surround') return 8;
+    throw new Error('Unknown persisted audio channel configuration: ' + config);
+  }
+
+  function alloc(Module, bytes) {
+    var ptr = Module._malloc(bytes.length);
+    if (!ptr) throw new Error('WASM allocation failed for a local-test resource');
+    Module.HEAPU8.set(bytes, ptr);
+    return ptr;
+  }
+
+  function startEmss(assets, settings) {
+    var Module = global.Module;
+    if (!Module || typeof Module._ml_local_emss_test_start !== 'function' ||
+        typeof Module._malloc !== 'function' || typeof Module._free !== 'function')
+      throw new Error('EMSS local-test entry points are unavailable');
+    var encoder = new TextEncoder();
+    var pointers = [];
+    try {
+      var videoPtr = alloc(Module, assets.videoData); pointers.push(videoPtr);
+      var audioPtr = alloc(Module, assets.audioData); pointers.push(audioPtr);
+      var videoIndexPtr = alloc(Module, encoder.encode(assets.videoIndex + '\0')); pointers.push(videoIndexPtr);
+      var audioIndexPtr = alloc(Module, encoder.encode(assets.audioIndex + '\0')); pointers.push(audioIndexPtr);
+      var result = Module._ml_local_emss_test_start(
+        videoPtr, assets.videoData.length, videoIndexPtr,
+        audioPtr, assets.audioData.length, audioIndexPtr,
+        assets.audioCodec, 0, 6, requestedChannels(settings.audioConfig),
+        settings.dolbyChannelLayout, settings.audioPlaybackMode,
+        settings.opticalOutputEnabled ? 1 : 0);
+      if (result !== 0) throw new Error('EMSS local-test start failed: ' + result);
+      activeEngine = 'EMSS';
+      return {engine: activeEngine, state: 1};
+    } finally {
+      pointers.forEach(function(ptr) { Module._free(ptr); });
+    }
+  }
+
+  function startEsplus(assets, settings) {
+    var transport = global.ESPlusPlayerTransport;
+    if (!transport || typeof transport.beginLocalTest !== 'function' ||
+        typeof transport.startLocalTest !== 'function')
+      throw new Error('ESPlus local-test transport is unavailable');
+    return transport.beginLocalTest().then(function(result) {
+      activeWmpLease = result.lease;
+      return transport.startLocalTest({
+        audioCodec: assets.audioCodec,
+        audioPlaybackMode: settings.audioPlaybackMode,
+        audioConfig: settings.audioConfig,
+        dolbyPassthroughEnabled: !!settings.dolbyPassthroughEnabled,
+        dolbyChannelLayout: settings.dolbyChannelLayout,
+        opticalOutputEnabled: !!settings.opticalOutputEnabled,
+        legacyModeEnabled: !!settings.legacyModeEnabled,
+        gameModeEnabled: !!settings.gameModeEnabled,
+        audioSyncEnabled: !!settings.audioSyncEnabled,
+        videoSyncEnabled: !!settings.videoSyncEnabled
+      });
+    }).then(function(result) {
+      activeEngine = 'ESPLUSPLAYER';
+      return result;
+    }).catch(function(error) {
+      if (!activeWmpLease) throw error;
+      var lease = activeWmpLease;
+      activeWmpLease = null;
+      return transport.endLocalTest(lease).catch(function() {}).then(function() { throw error; });
+    });
+  }
+
+  global.MoonlightLocalAudioTest = {
+    load: load,
+    start: function(codec, settings) {
+      settings = settings || {};
+      if (activeEngine) return Promise.reject(new Error('A local audio test is already active'));
+      return load(codec).then(function(assets) {
+        var engine = settings.streamingEngine === 'WMP' ? 'ESPLUSPLAYER' : settings.streamingEngine;
+        if (engine === 'EMSS') return startEmss(assets, settings);
+        if (engine === 'ESPLUSPLAYER') return startEsplus(assets, settings);
+        throw new Error('Unsupported selected streaming engine: ' + engine);
+      });
+    },
+    stop: function() {
+      if (activeEngine === 'EMSS') {
+        if (global.Module && typeof global.Module._ml_local_emss_test_stop === 'function')
+          global.Module._ml_local_emss_test_stop();
+        activeEngine = null;
+        return Promise.resolve({stopping: true});
+      }
+      if (activeEngine === 'ESPLUSPLAYER') {
+        var transport = global.ESPlusPlayerTransport;
+        var lease = activeWmpLease;
+        return transport.stopLocalTest().then(function(result) {
+          activeEngine = null; activeWmpLease = null;
+          return transport.endLocalTest(lease).then(function() { return result; });
+        }, function(error) {
+          activeEngine = null; activeWmpLease = null;
+          return transport.endLocalTest(lease).catch(function() {}).then(function() { throw error; });
+        });
+      }
+      return Promise.resolve({stopping: false});
+    },
+    state: function() {
+      if (activeEngine === 'EMSS') {
+        var Module = global.Module;
+        if (!Module || typeof Module._ml_local_emss_test_state !== 'function')
+          throw new Error('EMSS local-test state API is unavailable');
+        return Promise.resolve({engine: activeEngine, state: Module._ml_local_emss_test_state()});
+      }
+      if (activeEngine === 'ESPLUSPLAYER') return global.ESPlusPlayerTransport.localTestStatus();
+      return Promise.resolve({engine: null, state: 0});
+    }
+  };
+})(window);
