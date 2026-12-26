@@ -339,6 +339,9 @@ local_test_authorization = body(
 require("startSessionPending || startSessionAccepted || sessionAcceptedForRelease" in local_test_authorization and
         "sessionLifecycleActive || startSessionAccepted || sessionAcceptedForRelease" not in local_test_authorization,
         "the local-test lease must own its prepared WMP lifecycle without being mistaken for a streaming session")
+wasm_cmake = (ROOT / "CMakeLists.txt").read_text()
+require("EXPORTED_FUNCTIONS=['_main','_malloc','_free']" in wasm_cmake,
+        "the Emscripten build must export malloc/free for JavaScript-to-WASM fixture transfer")
 require('src="platform/local_test_assets.js"' in html,
         "the shared local-test loader must be loaded by the WebApp")
 require("res/wgt/static/res/LFE-SBR-" not in asset_bridge,
