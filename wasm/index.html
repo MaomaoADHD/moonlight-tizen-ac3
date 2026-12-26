@@ -1108,9 +1108,15 @@
         <pre id="localAudioTestError" class="local-audio-test-error" hidden></pre>
       </div>
       <div class="mdl-dialog__actions">
-        <button type="button" id="localAudioTestPlay" class="mdl-button mdl-js-button mdl-button--raised mdl-button--colored mdl-js-ripple-effect" data-i18n="Play">Play</button>
-        <button type="button" id="localAudioTestStop" class="mdl-button mdl-js-button mdl-button--raised mdl-js-ripple-effect" data-i18n="Stop" disabled>Stop</button>
-        <button type="button" id="localAudioTestClose" class="mdl-button mdl-js-button mdl-button--raised mdl-js-ripple-effect" data-i18n="Close">Close</button>
+        <button type="button" id="localAudioTestPlay" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Play" data-i18n-aria-label="Play" title="Play" data-i18n-title="Play">
+          <i class="material-icons" aria-hidden="true">play_arrow</i>
+        </button>
+        <button type="button" id="localAudioTestStop" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Stop" data-i18n-aria-label="Stop" title="Stop" data-i18n-title="Stop" disabled>
+          <i class="material-icons" aria-hidden="true">stop</i>
+        </button>
+        <button type="button" id="localAudioTestClose" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Close" data-i18n-aria-label="Close" title="Close" data-i18n-title="Close">
+          <i class="material-icons" aria-hidden="true">close</i>
+        </button>
       </div>
     </dialog>
   </div>
