@@ -1087,19 +1087,18 @@
     <div id="restoreDefaultsTooltip" class="mdl-tooltip" for="restoreDefaultsBtn" data-i18n="Restore Defaults">Restore Defaults</div>
   <div id="localAudioTestOverlay" class="dialog-overlay local-audio-test-overlay">
     <dialog id="localAudioTestDialog" class="mdl-dialog local-audio-test-dialog">
-      <h3 class="mdl-dialog__title" data-i18n="Local Sound Test">Local Sound Test</h3>
+      <h3 class="mdl-dialog__title" data-i18n="Sound Test">Sound Test</h3>
       <div class="mdl-dialog__content local-audio-test-content">
-        <p data-i18n="Select AC-3 or Opus, then select Play.">Select AC-3 or Opus, then select Play.</p>
+        <p data-i18n="Select the sound format you want to test.">Select the sound format you want to test.</p>
         <div id="localAudioTestVideoSlot" class="local-audio-test-video-slot">
           <video id="localAudioTestVideo" autoplay tabindex="-1" aria-hidden="true"></video>
         </div>
         <div class="local-audio-test-track">
-          <label data-i18n="Audio track">Audio track</label>
           <div class="local-audio-test-codec-menu">
-            <button type="button" id="selectLocalAudioTestCodec" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="AC-3">AC-3</button>
+            <button type="button" id="selectLocalAudioTestCodec" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="AC-3">Dolby Digital (5.1)</button>
             <ul class="localAudioTestCodecMenu mdl-menu mdl-menu--bottom-left mdl-js-menu mdl-js-ripple-effect" for="selectLocalAudioTestCodec">
-              <li class="mdl-menu__item" data-value="AC-3">AC-3</li>
-              <li class="mdl-menu__item" data-value="Opus">Opus</li>
+              <li class="mdl-menu__item" data-value="AC-3">Dolby Digital (5.1)</li>
+              <li class="mdl-menu__item" data-value="Opus">Opus (5.1)</li>
             </ul>
           </div>
         </div>
