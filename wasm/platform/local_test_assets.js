@@ -227,11 +227,20 @@
         var transport = global.ESPlusPlayerTransport;
         var lease = activeWmpLease;
         return transport.stopLocalTest().then(function(result) {
-          activeEngine = null; activeWmpLease = null;
-          return transport.endLocalTest(lease).then(function() { return result; });
+          return transport.endLocalTest(lease).then(function() {
+            activeEngine = null;
+            activeWmpLease = null;
+            return result;
+          });
         }, function(error) {
-          activeEngine = null; activeWmpLease = null;
-          return transport.endLocalTest(lease).catch(function() {}).then(function() { throw error; });
+          // Even if the stop command fails, release the test-owned WMP lifecycle.
+          // Keep the lease intact if release itself fails so a later Close attempt
+          // can retry cleanup instead of losing ownership of a live service.
+          return transport.endLocalTest(lease).then(function() {
+            activeEngine = null;
+            activeWmpLease = null;
+            throw error;
+          });
         });
       }
       return Promise.resolve({stopping: false});
