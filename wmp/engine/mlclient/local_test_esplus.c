@@ -1421,6 +1421,8 @@ static int validate_input(local_esplus_test *test,
                           const uint8_t *audio_codec_data,
                           size_t audio_codec_data_size,
                           ml_audio_playback_mode audio_playback_mode,
+                          int dolby_passthrough_enabled,
+                          ml_audio_channel_layout dolby_channel_layout,
                           int optical_output_enabled)
 {
     size_t i;
@@ -1433,6 +1435,8 @@ static int validate_input(local_esplus_test *test,
     if (requested_output_channels != 2 && requested_output_channels != 6 &&
         requested_output_channels != 8) return -4;
     if (audio_sample_rate != 48000) return -5;
+    if (dolby_channel_layout < ML_AUDIO_LAYOUT_DEFAULT ||
+        dolby_channel_layout > ML_AUDIO_LAYOUT_DISCRETE) return -5;
 
     memset(&routeRequest, 0, sizeof(routeRequest));
     memset(&routeCapabilities, 0, sizeof(routeCapabilities));
@@ -1440,11 +1444,11 @@ static int validate_input(local_esplus_test *test,
     routeRequest.source = audio_codec == 1
         ? ML_AUDIO_SOURCE_AC3_51 : ML_AUDIO_SOURCE_OPUS_51;
     routeRequest.playback_mode = audio_playback_mode;
-    routeRequest.dolby_passthrough_enabled = optical_output_enabled != 0;
+    routeRequest.dolby_passthrough_enabled = dolby_passthrough_enabled != 0;
     routeRequest.channels = audio_channels;
     routeRequest.sample_rate = audio_sample_rate;
     routeRequest.requested_output_channels = requested_output_channels;
-    routeRequest.channel_layout = ML_AUDIO_LAYOUT_DEFAULT;
+    routeRequest.channel_layout = dolby_channel_layout;
     routeCapabilities.opus_decoder = ML_AUDIO_CAP_AVAILABLE;
     routeCapabilities.ac3_decoder = ML_AUDIO_CAP_AVAILABLE;
     routeCapabilities.eac3_encoder = ML_AUDIO_CAP_AVAILABLE;
@@ -1523,8 +1527,9 @@ int ml_local_esplus_test_start(
     const ml_local_esplus_packet_index *audio_index, size_t audio_count,
     int audio_codec, int audio_channels, int requested_output_channels,
     int audio_sample_rate, const uint8_t *audio_codec_data, size_t audio_codec_data_size,
-    ml_audio_playback_mode audio_playback_mode, int optical_output_enabled,
-    int legacy_mode_enabled, int game_mode_enabled,
+    ml_audio_playback_mode audio_playback_mode,
+    int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,
+    int optical_output_enabled, int legacy_mode_enabled, int game_mode_enabled,
     int audio_sync_enabled, int video_sync_enabled)
 {
     int rc;
@@ -1570,8 +1575,8 @@ int ml_local_esplus_test_start(
                         audio_data, audio_size, audio_index, audio_count,
                         audio_codec, audio_channels, requested_output_channels,
                         audio_sample_rate, audio_codec_data, audio_codec_data_size,
-                        audio_playback_mode,
-                        optical_output_enabled);
+                        audio_playback_mode, dolby_passthrough_enabled,
+                        dolby_channel_layout, optical_output_enabled);
     if (rc != 0) {
         set_error(&g_test, "invalid_local_test_input", rc);
         cleanup_payloads(&g_test);

@@ -288,8 +288,9 @@ int ml_engine_local_esplus_test_start(
     int audio_codec, int audio_channels, int requested_output_channels,
     int audio_sample_rate,
     const uint8_t *audio_codec_data, size_t audio_codec_data_size,
-    ml_audio_playback_mode audio_playback_mode, int optical_output_enabled,
-    int legacy_mode_enabled, int game_mode_enabled,
+    ml_audio_playback_mode audio_playback_mode,
+    int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,
+    int optical_output_enabled, int legacy_mode_enabled, int game_mode_enabled,
     int audio_sync_enabled, int video_sync_enabled);
 void ml_engine_local_esplus_test_stop(void);
 int ml_engine_local_esplus_test_state(void);
