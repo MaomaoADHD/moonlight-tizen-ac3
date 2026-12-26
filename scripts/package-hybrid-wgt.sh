@@ -217,6 +217,25 @@ test -s wmp/dotnet-host/lib/libmlengine_legacy.so
 test -s wmp/dotnet-host/lib/libmlengine_tizen10.so
 mkdir -p "$wmp_service_project/res/lib"
 cp wmp/dotnet-host/lib/libmlengine_legacy.so wmp/dotnet-host/lib/libmlengine_tizen10.so "$wmp_service_project/res/lib/"
+# Keep the autonomous local A/V fixture beside the native engine in the WMP
+# service package. The service has its own resource directory and cannot read
+# files from the Web WGT's private package directory.
+local_test_assets=(
+  LFE-SBR-video.h264
+  LFE-SBR-audio.ac3
+  LFE-SBR-audio.opus
+  LFE-SBR-video-index.json
+  LFE-SBR-ac3-index.json
+  LFE-SBR-opus-index.json
+)
+mkdir -p "$wmp_service_project/res/local-test"
+for asset in "${local_test_assets[@]}"; do
+  test -s "res/$asset" || {
+    echo "::error::Missing local-test media asset: res/$asset"
+    exit 1
+  }
+  cp "res/$asset" "$wmp_service_project/res/local-test/$asset"
+done
 cat > "$wmp_service_project/tizen_dotnet_project.yaml" <<YAML
 csproj_file: WmpService.csproj
 profile: tv-samsung
@@ -236,6 +255,12 @@ files:
   - tizen-manifest.xml
   - res/lib/libmlengine_legacy.so
   - res/lib/libmlengine_tizen10.so
+  - res/local-test/LFE-SBR-video.h264
+  - res/local-test/LFE-SBR-audio.ac3
+  - res/local-test/LFE-SBR-audio.opus
+  - res/local-test/LFE-SBR-video-index.json
+  - res/local-test/LFE-SBR-ac3-index.json
+  - res/local-test/LFE-SBR-opus-index.json
   - shared/res/WmpService.png
 deps: []
 YAML
