@@ -808,5 +808,15 @@
   "Enables the previous version of the native engine. Game Mode, Video Sync and Audio Sync settings will not be available while this mode is enabled. This mode may improve compatibility with older devices or help when experimenting with configurations that do not work with the current version of the native engine.": "Включает предыдущую версию встроенного движка. В этом режиме настройки игрового режима, синхронизации видео и синхронизации звука будут недоступны. Этот режим может улучшить совместимость со старыми устройствами или позволить попробовать конфигурации, которые не работают с текущей версией встроенного движка.",
   "The EMSS streaming engine is recommended and should work on all TVs running TizenOS 6.0 or later. Use the Native streaming engine if you want to try it on your TV and evaluate its performance. Its implementation is still experimental, and optimal results are not guaranteed on all models.": "Рекомендуется использовать движок воспроизведения EMSS; он должен работать на всех телевизорах с TizenOS 6.0 или выше. Используйте нативный движок воспроизведения, если хотите опробовать его на своем телевизоре и оценить его работу. Его реализация пока является экспериментальной, поэтому оптимальная работа не гарантируется на всех моделях.",
   "Remaining time: %1$s": "Осталось времени: %1$s",
-  "TV Audio output mode: %1$s": "Режим аудиовыхода телевизора: %1$s"
+  "TV Audio output mode: %1$s": "Режим аудиовыхода телевизора: %1$s",
+  "Local Sound Test": "Локальная проверка звука",
+  "Audio track": "Аудиодорожка",
+  "Select the audio track to play through the TV's current audio configuration.": "Выберите аудиодорожку для воспроизведения с текущими настройками звука телевизора.",
+  "Preparing the local sound test...": "Подготовка локальной проверки звука...",
+  "Playing the test video...": "Воспроизведение тестового видео...",
+  "Stopping playback and releasing resources...": "Остановка воспроизведения и освобождение ресурсов...",
+  "Playback finished.": "Воспроизведение завершено.",
+  "The local sound test could not be completed.": "Не удалось выполнить локальную проверку звука.",
+  "Technical error:": "Техническая ошибка:",
+  "Select AC-3 or Opus, then select Play.": "Выберите AC-3 или Opus, затем нажмите «Воспроизвести»."
 }
