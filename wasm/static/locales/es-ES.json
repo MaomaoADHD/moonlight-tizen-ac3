@@ -807,5 +807,15 @@
   "Enables the previous version of the native engine. Game Mode, Video Sync and Audio Sync settings will not be available while this mode is enabled. This mode may improve compatibility with older devices or help when experimenting with configurations that do not work with the current version of the native engine.": "Activa la versión anterior del motor nativo. Mientras este modo esté activado, no estarán disponibles los ajustes de Modo de juego, sincronización de vídeo ni sincronización de audio. Este modo puede mejorar la compatibilidad con dispositivos antiguos o permitir probar configuraciones que no funcionan con la versión actual del motor nativo.",
   "The EMSS streaming engine is recommended and should work on all TVs running TizenOS 6.0 or later. Use the Native streaming engine if you want to try it on your TV and evaluate its performance. Its implementation is still experimental, and optimal results are not guaranteed on all models.": "El motor de reproducción EMSS es el recomendado y debería funcionar en todos los televisores con TizenOS 6.0 o superior. Utilice el motor de reproducción nativo si quiere probarlo en su televisor y valorar su funcionamiento. Su implementación es aún experimental y no está garantizado que funcione con resultados óptimos en todos los modelos.",
   "Remaining time: %1$s": "Tiempo restante: %1$s",
-  "TV Audio output mode: %1$s": "Modo de salida de audio del TV: %1$s"
+  "TV Audio output mode: %1$s": "Modo de salida de audio del TV: %1$s",
+  "Local Sound Test": "Prueba local de sonido",
+  "Audio track": "Pista de audio",
+  "Select the audio track to play through the TV's current audio configuration.": "Selecciona la pista de audio que se reproducirá con la configuración de sonido actual del televisor.",
+  "Preparing the local sound test...": "Preparando la prueba local de sonido...",
+  "Playing the test video...": "Reproduciendo el vídeo de prueba...",
+  "Stopping playback and releasing resources...": "Deteniendo la reproducción y liberando los recursos...",
+  "Playback finished.": "La reproducción ha terminado.",
+  "The local sound test could not be completed.": "No se ha podido completar la prueba local de sonido.",
+  "Technical error:": "Error técnico:",
+  "Select AC-3 or Opus, then select Play.": "Selecciona AC-3 u Opus y pulsa Reproducir."
 }
