@@ -360,15 +360,8 @@ set(EMSCRIPTEN_OUTPUT_FILES
 install(TARGETS moonlight-wasm RUNTIME DESTINATION widget)
 install(FILES ${EMSCRIPTEN_OUTPUT_FILES} DESTINATION widget OPTIONAL)
 install(DIRECTORY wasm/static DESTINATION widget)
-install(FILES
-    res/LFE-SBR-video.h264
-    res/LFE-SBR-audio.ac3
-    res/LFE-SBR-audio.opus
-    res/LFE-SBR-video-index.json
-    res/LFE-SBR-ac3-index.json
-    res/LFE-SBR-opus-index.json
-    DESTINATION widget/static/res
-)
+# Local audio-test assets are staged once in the hybrid package's shared/res
+# directory by scripts/package-hybrid-wgt.sh. Do not copy them into res/wgt.
 install(DIRECTORY wasm/platform DESTINATION widget)
 install(DIRECTORY res/service DESTINATION widget)
 install(FILES wasm/index.html DESTINATION widget)
