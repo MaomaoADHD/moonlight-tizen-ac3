@@ -1244,14 +1244,14 @@ static int prepare_audio_route(local_esplus_test *test)
         return 0;
 
     if (output_format == ML_AUDIO_OUTPUT_PULSEAUDIO) {
-        if (processing == ML_AUDIO_PROCESS_OPUS_TO_PCM) {
+        if (processing == ML_AUDIO_PROCESS_OPUS_TO_PULSEAUDIO) {
             OPUS_MULTISTREAM_CONFIGURATION config;
             if (build_opus_configuration(test, &config) != 0 ||
                 dolby_pcm_decoder_init_pulseaudio_opus_with_preskip(
                     &config, output_channels, 48000,
                     test->opus_pre_skip_samples) != 0)
                 goto done;
-        } else if (processing == ML_AUDIO_PROCESS_AC3_TO_PCM) {
+        } else if (processing == ML_AUDIO_PROCESS_AC3_TO_PULSEAUDIO) {
             if (dolby_pcm_decoder_init_pulseaudio(
                     0, output_channels, 48000) != 0)
                 goto done;
