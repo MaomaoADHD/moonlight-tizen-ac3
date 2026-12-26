@@ -543,12 +543,20 @@ public:
         const ml_audio_route_status routeStatus =
             ml_audio_resolve_route(&routeRequest, &routeCapabilities, &m_audioRoute);
         if (routeStatus != ML_AUDIO_ROUTE_OK) return -23;
-        if (m_audioRoute.processing != ML_AUDIO_PROCESS_NONE ||
-            (m_audioRoute.output_format != ML_AUDIO_OUTPUT_OPUS &&
-             m_audioRoute.output_format != ML_AUDIO_OUTPUT_AC3)) {
-            // The resolver's decision is authoritative. Until the matching
-            // packet converter is attached to this worker, fail rather than
-            // feeding the original compressed packets into a different route.
+        const bool compressedRoute =
+            m_audioRoute.processing == ML_AUDIO_PROCESS_NONE &&
+            (m_audioRoute.output_format == ML_AUDIO_OUTPUT_OPUS ||
+             m_audioRoute.output_format == ML_AUDIO_OUTPUT_AC3);
+        const bool convertedOpusRoute =
+            audioCodec == 2 &&
+            ((m_audioRoute.processing == ML_AUDIO_PROCESS_OPUS_TO_PCM &&
+              m_audioRoute.output_format == ML_AUDIO_OUTPUT_PCM_S16) ||
+             (m_audioRoute.processing == ML_AUDIO_PROCESS_OPUS_TO_EAC3 &&
+              m_audioRoute.output_format == ML_AUDIO_OUTPUT_EAC3));
+        if (!compressedRoute && !convertedOpusRoute) {
+            // The resolver's decision is authoritative. This worker currently
+            // executes compressed OPUS/AC-3 and converted Opus->PCM/E-AC-3.
+            // Every other route fails closed; it is never changed to passthrough.
             return -24;
         }
 

@@ -48,6 +48,11 @@ require("prepareAudioRoute() && addAudioTrack()" in emss and
         "m_opusPcmDecoder.InitializeOpus(" in emss and
         "m_opusDolbyTranscoder.Initialize(" in emss,
         "EMSS local test must execute the resolved PCM/E-AC-3 conversion route instead of rejecting it")
+require("const bool convertedOpusRoute" in emss and
+        "ML_AUDIO_PROCESS_OPUS_TO_PCM" in emss and
+        "ML_AUDIO_PROCESS_OPUS_TO_EAC3" in emss and
+        "!compressedRoute && !convertedOpusRoute" in emss,
+        "EMSS must accept only the compressed routes and Opus conversions it actually executes")
 require("ml_audio_resolve_route(" in route_policy_impl and
         "ML_AUDIO_ENGINE_EMSS" in route_policy,
         "the shared deterministic route policy must remain the production resolver contract")
