@@ -4,6 +4,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+int opus_eac3_transcoder_has_eac3_encoder(void);
 int opus_eac3_transcoder_init(const void *opus_configuration, int channels);
 int opus_eac3_transcoder_init_with_preskip(const void *opus_configuration,
     int output_channels, uint16_t pre_skip_samples);
