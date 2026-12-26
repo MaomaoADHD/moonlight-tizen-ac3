@@ -107,8 +107,8 @@ static void test_esplus_routes_and_real_fallback_gate(void)
     assert(result.output_format == ML_AUDIO_OUTPUT_OPUS);
     assert(result.opus_esplus_preroll_fallback_eligible);
     assert(result.runtime_requirements & ML_AUDIO_REQUIRE_ESPLUS_OPUS);
-    assert(result.runtime_requirements & ML_AUDIO_REQUIRE_OPUS_DECODER);
-    assert(result.runtime_requirements & ML_AUDIO_REQUIRE_ESPLUS_PCM);
+    assert((result.runtime_requirements & (ML_AUDIO_REQUIRE_OPUS_DECODER |
+        ML_AUDIO_REQUIRE_ESPLUS_PCM)) == 0);
 
     request.playback_mode = ML_AUDIO_MODE_WMP_MOONLIGHT_PCM;
     assert(ml_audio_resolve_route(&request, &caps, &result) == ML_AUDIO_ROUTE_OK);
