@@ -302,4 +302,41 @@ for token in ("submit_packet(&g_test, &audio)", "callback_ready(",
     require(token in esplus_harness,
             f"ESPlus production-core lifecycle path is not exercised: {token}")
 
+# Both production engines must consume the single hybrid shared/res asset set.
+asset_bridge = (ROOT / "wasm/platform/local_test_assets.js").read_text()
+wmp_transport = (ROOT / "wasm/platform/wmp_transport.js").read_text()
+host_protocol = (ROOT / "wmp/dotnet-host/HostProtocol.cs").read_text()
+engine_api = (ROOT / "wmp/dotnet-host/EngineApi.cs").read_text()
+html = (ROOT / "wasm/index.html").read_text()
+for asset_name in (
+    "LFE-SBR-video.h264", "LFE-SBR-audio.ac3", "LFE-SBR-audio.opus",
+    "LFE-SBR-video-index.json", "LFE-SBR-ac3-index.json",
+    "LFE-SBR-opus-index.json",
+):
+    require(asset_name in asset_bridge and asset_name in host_protocol,
+            f"shared local-test asset is not wired into both consumers: {asset_name}")
+require("getAppSharedURI(null)" in asset_bridge and
+        "tizen.filesystem.openFile(path, 'r')" in asset_bridge and
+        "readDataNonBlocking" in asset_bridge and
+        "readStringNonBlocking" in asset_bridge,
+        "EMSS must read binary media and JSON indexes from Tizen shared/res using Tizen 5.0 filesystem APIs")
+require("Application.Current.DirectoryInfo.SharedResource" in host_protocol and
+        'Path.Combine(sharedResource, "local-test")' in host_protocol and
+        "File.ReadAllBytes" in host_protocol,
+        "ESPlus must read the selected fixture directly from the service SharedResource directory")
+require("ml_engine_local_esplus_test_start" in engine_api and
+        "LocalEsplusTestStart" in engine_api and
+        "case \"local_test_start\"" in host_protocol and
+        "case \"local_test_stop\"" in host_protocol and
+        "case \"local_test_status\"" in host_protocol,
+        "the WMP bridge must invoke and control the existing native ESPlus local-test worker")
+require("local_test_start" in wmp_transport and
+        "localTestLifecycleLease" in wmp_transport and
+        "startFromPersistedPreferences" in asset_bridge,
+        "ESPlus local-test commands must require the explicit WMP lifecycle lease and use saved preferences")
+require('src="platform/local_test_assets.js"' in html,
+        "the shared local-test loader must be loaded by the WebApp")
+require("res/wgt/static/res/LFE-SBR-" not in asset_bridge,
+        "the local-test loader must not use a private duplicate of shared assets")
+
 print("Local EMSS/ESPlus source-contract checks passed.")
