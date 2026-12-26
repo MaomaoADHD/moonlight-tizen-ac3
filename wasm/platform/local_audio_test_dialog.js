@@ -1,0 +1,160 @@
+(function(global) {
+  'use strict';
+  var dialog, overlay, codec, playButton, stopButton, closeButton, status, errorPanel;
+  var opened = false, busy = false, startPromise = null, monitorTimer = null;
+  var operationPromise = null, closeRequested = false;
+
+  function t(key) { return typeof global.t === 'function' ? global.t(key) : key; }
+  function setStatus(key) { status.textContent = t(key); }
+  function showError(error) {
+    var detail = error && error.message ? error.message : String(error || t('The local sound test could not be completed.'));
+    errorPanel.textContent = t('Technical error:') + ' ' + detail;
+    errorPanel.hidden = false;
+    setStatus('The local sound test could not be completed.');
+  }
+  function clearError() { errorPanel.textContent = ''; errorPanel.hidden = true; }
+  function setBusy(value) {
+    busy = value;
+    playButton.disabled = value || !!startPromise;
+    stopButton.disabled = value || !startPromise;
+    codec.disabled = value || !!startPromise;
+    closeButton.disabled = false;
+  }
+  function delay(ms) { return new Promise(function(resolve) { global.setTimeout(resolve, ms); }); }
+
+  function pollUntilStopped(deadline) {
+    return global.MoonlightLocalAudioTest.state().then(function(result) {
+      var state = result && typeof result.state === 'number' ? result.state : 0;
+      if (state === 0 || state === 4 || state === 5)
+        return {state: state, error: result && result.error ? result.error : ''};
+      if (Date.now() >= deadline)
+        throw new Error('Timed out waiting for the local audio/video worker to release its resources (state ' + state + ')');
+      return delay(100).then(function() { return pollUntilStopped(deadline); });
+    });
+  }
+
+  function finishClose() {
+    if (!opened) return;
+    opened = false;
+    if (monitorTimer !== null) { global.clearTimeout(monitorTimer); monitorTimer = null; }
+    global.Navigation.pop();
+    global.isDialogOpen = false;
+    global.fadeOutUiElement(global.jQuery(overlay), function() {
+      global.closeUiDialog(dialog, function() { global.jQuery(overlay).remove(); });
+    });
+    global.setTimeout(function() {
+      global.Navigation.switch();
+      var trigger = global.document.getElementById('localAudioTestBtn');
+      if (trigger && typeof global.focusElement === 'function') global.focusElement(trigger);
+    }, 250);
+  }
+
+  function stopPlayback(closeAfter) {
+    if (operationPromise) { closeRequested = closeRequested || closeAfter; return operationPromise; }
+    closeRequested = !!closeAfter;
+    setBusy(true);
+    setStatus('Stopping playback and releasing resources...');
+    if (monitorTimer !== null) { global.clearTimeout(monitorTimer); monitorTimer = null; }
+    var waitForStart = startPromise ? startPromise.catch(function() {}) : Promise.resolve();
+    operationPromise = waitForStart.then(function() {
+      return global.MoonlightLocalAudioTest.stop();
+    }).then(function() {
+      return pollUntilStopped(Date.now() + 20000);
+    }).then(function(result) {
+      startPromise = null;
+      if (result.state === 5 || result.error) showError(result.error || t('The local sound test could not be completed.'));
+      else { clearError(); setStatus('Playback finished.'); }
+      setBusy(false);
+      if (closeRequested) finishClose();
+      return result;
+    }).catch(function(error) {
+      showError(error);
+      setBusy(false);
+      throw error;
+    }).then(function(result) {
+      operationPromise = null;
+      return result;
+    }, function(error) {
+      operationPromise = null;
+      throw error;
+    });
+    return operationPromise;
+  }
+
+  function monitorPlayback() {
+    if (!opened || !startPromise || busy) return;
+    global.MoonlightLocalAudioTest.state().then(function(result) {
+      if (!opened || !startPromise) return;
+      if (result && result.state === 4) {
+        startPromise = null; setBusy(false); setStatus('Playback finished.'); return;
+      }
+      if (result && result.state === 5) {
+        startPromise = null; setBusy(false);
+        showError(result.error || t('The local sound test could not be completed.'));
+        return;
+      }
+      monitorTimer = global.setTimeout(monitorPlayback, 250);
+    }).catch(function(error) {
+      showError(error);
+      monitorTimer = global.setTimeout(monitorPlayback, 500);
+    });
+  }
+
+  function play() {
+    if (busy || startPromise) return;
+    clearError(); setBusy(true); setStatus('Preparing the local sound test...');
+    startPromise = global.MoonlightLocalAudioTest.startFromPersistedPreferences(codec.value);
+    startPromise.then(function() {
+      if (!opened) return;
+      setBusy(false); stopButton.disabled = false; codec.disabled = true;
+      setStatus('Playing the test video...'); monitorPlayback();
+    }).catch(function(error) {
+      startPromise = null; setBusy(false); codec.disabled = false; showError(error);
+    });
+  }
+
+  function close() {
+    if (operationPromise) { closeRequested = true; return; }
+    stopPlayback(true).catch(function() {});
+  }
+
+  var navigationView = {
+    controls: ['localAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop', 'localAudioTestClose'],
+    view: {current: function() { return navigationView.controls[navigationView.view.index]; }, index: 0},
+    up: function() { this.view.index = (this.view.index + this.controls.length - 1) % this.controls.length; global.focusElement(this.view.current()); },
+    down: function() { this.view.index = (this.view.index + 1) % this.controls.length; global.focusElement(this.view.current()); },
+    left: function() { if (this.view.current() === 'localAudioTestCodec' && codec.selectedIndex > 0) codec.selectedIndex--; },
+    right: function() { if (this.view.current() === 'localAudioTestCodec' && codec.selectedIndex < codec.options.length - 1) codec.selectedIndex++; },
+    accept: function() { var el = global.document.getElementById(this.view.current()); if (el && !el.disabled) el.click(); },
+    back: close, press: function() {},
+    switch: function() { global.focusElement(this.view.current()); },
+    enter: function() { global.mark(this.view.current()); global.setTimeout(function() { global.focusElement('localAudioTestCodec'); }, 100); },
+    leave: function() { global.unmark(this.view.current()); }
+  };
+
+  function open() {
+    if (opened || global.isInGame) return;
+    dialog = global.document.getElementById('localAudioTestDialog');
+    overlay = global.document.getElementById('localAudioTestOverlay');
+    codec = global.document.getElementById('localAudioTestCodec');
+    playButton = global.document.getElementById('localAudioTestPlay');
+    stopButton = global.document.getElementById('localAudioTestStop');
+    closeButton = global.document.getElementById('localAudioTestClose');
+    status = global.document.getElementById('localAudioTestStatus');
+    errorPanel = global.document.getElementById('localAudioTestError');
+    if (!dialog || !overlay || !global.MoonlightLocalAudioTest) return;
+    opened = true; closeRequested = false; startPromise = null; operationPromise = null;
+    setBusy(false); clearError(); setStatus('Select AC-3 or Opus, then select Play.');
+    global.fadeInUiElement(global.jQuery(overlay), 'flex');
+    global.showUiDialog(dialog); global.isDialogOpen = true;
+    global.Navigation.push(navigationView);
+    playButton.onclick = play;
+    stopButton.onclick = function() { stopPlayback(false).catch(function() {}); };
+    closeButton.onclick = close;
+  }
+
+  global.addEventListener('load', function() {
+    var trigger = global.document.getElementById('localAudioTestBtn');
+    if (trigger) trigger.addEventListener('click', open);
+  });
+})(window);
