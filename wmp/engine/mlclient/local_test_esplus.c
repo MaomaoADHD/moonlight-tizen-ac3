@@ -135,6 +135,10 @@ typedef struct {
     local_video_description video;
 } local_esplus_test;
 
+static int prepare_audio_route(local_esplus_test *test);
+static const ml_local_test_packet *audio_packets_for_feeder(
+    local_esplus_test *test, size_t *count);
+
 static local_esplus_test g_test = {
     .control_mutex = PTHREAD_MUTEX_INITIALIZER,
     .feeder_mutex = PTHREAD_MUTEX_INITIALIZER,
