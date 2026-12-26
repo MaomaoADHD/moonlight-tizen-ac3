@@ -37,13 +37,13 @@
     if (!opened) return;
     opened = false;
     if (monitorTimer !== null) { global.clearTimeout(monitorTimer); monitorTimer = null; }
-    global.Navigation.pop();
+    Navigation.pop();
     global.isDialogOpen = false;
     global.fadeOutUiElement(global.jQuery(overlay), function() {
       global.closeUiDialog(dialog, function() { global.jQuery(overlay).remove(); });
     });
     global.setTimeout(function() {
-      global.Navigation.switch();
+      Navigation.switch();
       var trigger = global.document.getElementById('localAudioTestBtn');
       if (trigger && typeof global.focusElement === 'function') global.focusElement(trigger);
     }, 250);
@@ -147,7 +147,7 @@
     setBusy(false); clearError(); setStatus('Select AC-3 or Opus, then select Play.');
     global.fadeInUiElement(global.jQuery(overlay), 'flex');
     global.showUiDialog(dialog); global.isDialogOpen = true;
-    global.Navigation.push(navigationView);
+    Navigation.push(navigationView);
     playButton.onclick = play;
     stopButton.onclick = function() { stopPlayback(false).catch(function() {}); };
     closeButton.onclick = close;
