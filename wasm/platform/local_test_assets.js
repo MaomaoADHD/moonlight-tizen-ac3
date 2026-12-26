@@ -144,13 +144,13 @@
         audioCodec: assets.audioCodec,
         audioPlaybackMode: settings.audioPlaybackMode,
         audioConfig: settings.audioConfig,
-        dolbyPassthroughEnabled: !!settings.dolbyPassthroughEnabled,
+        dolbyPassthroughEnabled: !!(settings.dolbyPassthroughEnabled != null ? settings.dolbyPassthroughEnabled : settings.opticalOutputEnabled),
         dolbyChannelLayout: settings.dolbyChannelLayout,
         opticalOutputEnabled: !!settings.opticalOutputEnabled,
-        legacyModeEnabled: !!settings.legacyModeEnabled,
+        legacyModeEnabled: !!(settings.legacyModeEnabled != null ? settings.legacyModeEnabled : settings.legacyMode),
         gameModeEnabled: !!settings.gameModeEnabled,
         audioSyncEnabled: !!settings.audioSyncEnabled,
-        videoSyncEnabled: !!settings.videoSyncEnabled
+        videoSyncEnabled: !!(settings.videoSyncEnabled != null ? settings.videoSyncEnabled : settings.videoSync)
       });
     }).then(function(result) {
       activeEngine = 'ESPLUSPLAYER';
