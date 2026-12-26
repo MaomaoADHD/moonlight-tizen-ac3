@@ -806,5 +806,15 @@
   "- Ignores small movements of the gamepad stick within the selected radius.": "- Ignores small movements of the gamepad stick within the selected radius.",
   "Enables the previous version of the native engine. Game Mode, Video Sync and Audio Sync settings will not be available while this mode is enabled. This mode may improve compatibility with older devices or help when experimenting with configurations that do not work with the current version of the native engine.": "Enables the previous version of the native engine. Game Mode, Video Sync and Audio Sync settings will not be available while this mode is enabled. This mode may improve compatibility with older devices or help when experimenting with configurations that do not work with the current version of the native engine.",
   "Remaining time: %1$s": "Remaining time: %1$s",
-  "TV Audio output mode: %1$s": "TV Audio output mode: %1$s"
+  "TV Audio output mode: %1$s": "TV Audio output mode: %1$s",
+  "Local Sound Test": "Local Sound Test",
+  "Audio track": "Audio track",
+  "Select the audio track to play through the TV's current audio configuration.": "Select the audio track to play through the TV's current audio configuration.",
+  "Preparing the local sound test...": "Preparing the local sound test...",
+  "Playing the test video...": "Playing the test video...",
+  "Stopping playback and releasing resources...": "Stopping playback and releasing resources...",
+  "Playback finished.": "Playback finished.",
+  "The local sound test could not be completed.": "The local sound test could not be completed.",
+  "Technical error:": "Technical error:",
+  "Select AC-3 or Opus, then select Play.": "Select AC-3 or Opus, then select Play."
 }
