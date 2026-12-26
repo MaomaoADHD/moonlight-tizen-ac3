@@ -246,7 +246,18 @@
         if (state === 4 || state === 5) activeEngine = null;
         return Promise.resolve({engine: activeEngine, state: state, error: error});
       }
-      if (activeEngine === 'ESPLUSPLAYER') return global.ESPlusPlayerTransport.localTestStatus();
+      if (activeEngine === 'ESPLUSPLAYER') {
+        return global.ESPlusPlayerTransport.localTestStatus().then(function(response) {
+          if (!response || response.status !== 'ok' || !response.payload ||
+              typeof response.payload.state !== 'number') {
+            throw new Error('ESPlus local-test status response is invalid');
+          }
+          var state = response.payload.state;
+          var error = typeof response.payload.error === 'string' ? response.payload.error : '';
+          if (state === 4 || state === 5) activeEngine = null;
+          return {engine: activeEngine, state: state, error: error};
+        });
+      }
       return Promise.resolve({engine: null, state: 0});
     }
   };
