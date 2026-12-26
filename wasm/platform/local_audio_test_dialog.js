@@ -1,6 +1,6 @@
 (function(global) {
   'use strict';
-  var dialog, overlay, codec, playButton, stopButton, closeButton, status, errorPanel;
+  var dialog, overlay, codecButton, playButton, stopButton, closeButton, status, errorPanel;
   var opened = false, busy = false, startPromise = null, monitorTimer = null;
   var operationPromise = null, closeRequested = false;
 
@@ -17,7 +17,7 @@
     busy = value;
     playButton.disabled = value || !!startPromise;
     stopButton.disabled = value || !startPromise;
-    codec.disabled = value || !!startPromise;
+    codecButton.disabled = value || !!startPromise;
     closeButton.disabled = false;
   }
   function delay(ms) { return new Promise(function(resolve) { global.setTimeout(resolve, ms); }); }
@@ -106,13 +106,13 @@
   function play() {
     if (busy || startPromise) return;
     clearError(); setBusy(true); setStatus('Preparing the local sound test...');
-    startPromise = global.MoonlightLocalAudioTest.startFromPersistedPreferences(codec.value);
+    startPromise = global.MoonlightLocalAudioTest.startFromPersistedPreferences(codecButton.getAttribute('data-value'));
     startPromise.then(function() {
       if (!opened) return;
-      setBusy(false); stopButton.disabled = false; codec.disabled = true;
+      setBusy(false); stopButton.disabled = false; codecButton.disabled = true;
       setStatus('Playing the test video...'); monitorPlayback();
     }).catch(function(error) {
-      startPromise = null; setBusy(false); codec.disabled = false; showError(error);
+      startPromise = null; setBusy(false); codecButton.disabled = false; showError(error);
     });
   }
 
@@ -122,16 +122,16 @@
   }
 
   var navigationView = {
-    controls: ['localAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop', 'localAudioTestClose'],
+    controls: ['selectLocalAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop', 'localAudioTestClose'],
     view: {current: function() { return navigationView.controls[navigationView.view.index]; }, index: 0},
     up: function() { this.view.index = (this.view.index + this.controls.length - 1) % this.controls.length; global.focusElement(this.view.current()); },
     down: function() { this.view.index = (this.view.index + 1) % this.controls.length; global.focusElement(this.view.current()); },
-    left: function() { if (this.view.current() === 'localAudioTestCodec' && codec.selectedIndex > 0) codec.selectedIndex--; },
-    right: function() { if (this.view.current() === 'localAudioTestCodec' && codec.selectedIndex < codec.options.length - 1) codec.selectedIndex++; },
+    left: function() {  },
+    right: function() {  },
     accept: function() { var el = global.document.getElementById(this.view.current()); if (el && !el.disabled) el.click(); },
     back: close, press: function() {},
     switch: function() { global.focusElement(this.view.current()); },
-    enter: function() { global.mark(this.view.current()); global.setTimeout(function() { global.focusElement('localAudioTestCodec'); }, 100); },
+    enter: function() { global.mark(this.view.current()); global.setTimeout(function() { global.focusElement('selectLocalAudioTestCodec'); }, 100); },
     leave: function() { global.unmark(this.view.current()); }
   };
 
@@ -139,7 +139,7 @@
     if (opened || global.isInGame) return;
     dialog = global.document.getElementById('localAudioTestDialog');
     overlay = global.document.getElementById('localAudioTestOverlay');
-    codec = global.document.getElementById('localAudioTestCodec');
+    codecButton = global.document.getElementById('selectLocalAudioTestCodec');
     playButton = global.document.getElementById('localAudioTestPlay');
     stopButton = global.document.getElementById('localAudioTestStop');
     closeButton = global.document.getElementById('localAudioTestClose');
@@ -151,6 +151,12 @@
     global.fadeInUiElement(global.jQuery(overlay), 'flex');
     global.showUiDialog(dialog); global.isDialogOpen = true;
     Navigation.push(navigationView);
+    global.document.querySelectorAll('.localAudioTestCodecMenu .mdl-menu__item').forEach(function(item) {
+      item.onclick = function() {
+        codecButton.setAttribute('data-value', item.getAttribute('data-value'));
+        codecButton.textContent = item.textContent;
+      };
+    });
     playButton.onclick = play;
     stopButton.onclick = function() { stopPlayback(false).catch(function() {}); };
     closeButton.onclick = close;
