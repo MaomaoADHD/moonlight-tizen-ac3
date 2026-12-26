@@ -195,6 +195,26 @@ cp wmp/dotnet-host/tizen-manifest.xml "$wmp_service_project/tizen-manifest.xml"
 mkdir -p "$wmp_service_project/shared/res"
 cp res/icon.png "$wmp_service_project/shared/res/WmpService.png"
 test -s "$wmp_service_project/shared/res/WmpService.png"
+
+# Stage the local-test media exactly once in the hybrid package's shared
+# resource directory. The web app and WMP service read this same package-level
+# shared/res tree through their respective Tizen APIs.
+local_test_assets=(
+  LFE-SBR-video.h264
+  LFE-SBR-audio.ac3
+  LFE-SBR-audio.opus
+  LFE-SBR-video-index.json
+  LFE-SBR-ac3-index.json
+  LFE-SBR-opus-index.json
+)
+mkdir -p "$wmp_service_project/shared/res/local-test"
+for asset in "${local_test_assets[@]}"; do
+  test -s "res/$asset" || {
+    echo "::error::Missing generated local-test asset: res/$asset"
+    exit 1
+  }
+  cp "res/$asset" "$wmp_service_project/shared/res/local-test/$asset"
+done
 python3 - "$wmp_service_project/tizen-manifest.xml" "$web_project/config.xml" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
@@ -237,6 +257,12 @@ files:
   - res/lib/libmlengine_legacy.so
   - res/lib/libmlengine_tizen10.so
   - shared/res/WmpService.png
+  - shared/res/local-test/LFE-SBR-video.h264
+  - shared/res/local-test/LFE-SBR-audio.ac3
+  - shared/res/local-test/LFE-SBR-audio.opus
+  - shared/res/local-test/LFE-SBR-video-index.json
+  - shared/res/local-test/LFE-SBR-ac3-index.json
+  - shared/res/local-test/LFE-SBR-opus-index.json
 deps: []
 YAML
 
@@ -604,6 +630,12 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         "bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so",
         "res/lib/libmlengine_tizen10.so",
         "shared/res/WmpService.png",
+        "shared/res/local-test/LFE-SBR-video.h264",
+        "shared/res/local-test/LFE-SBR-audio.ac3",
+        "shared/res/local-test/LFE-SBR-audio.opus",
+        "shared/res/local-test/LFE-SBR-video-index.json",
+        "shared/res/local-test/LFE-SBR-ac3-index.json",
+        "shared/res/local-test/LFE-SBR-opus-index.json",
         "res/wgt/config.xml", "res/wgt/index.html",
         "res/wgt/moonlight-wasm.js", "res/wgt/moonlight-wasm.wasm",
         "res/wgt/service/service.js",
