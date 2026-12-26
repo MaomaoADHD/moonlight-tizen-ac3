@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Runtime.InteropServices;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
 using System.Threading;
 using Tizen.Applications;
 using Tizen.Applications.Messages;
@@ -65,6 +67,46 @@ namespace MoonlightWmpHost
             internal string MessageId;
             internal string Token;
         }
+
+        [DataContract]
+        private sealed class LocalTestIndex
+        {
+            [DataMember(Name = "codec")] internal string Codec;
+            [DataMember(Name = "media_size")] internal long MediaSize;
+            [DataMember(Name = "packet_count")] internal long PacketCount;
+            [DataMember(Name = "channels")] internal int Channels;
+            [DataMember(Name = "sample_rate")] internal int SampleRate;
+            [DataMember(Name = "codec_data_hex")] internal string CodecDataHex;
+            [DataMember(Name = "packets")] internal LocalTestPacketIndex[] Packets;
+        }
+
+        [DataContract]
+        private sealed class LocalTestPacketIndex
+        {
+            [DataMember(Name = "pos")] internal long Position;
+            [DataMember(Name = "size")] internal long Size;
+            [DataMember(Name = "pts_us")] internal long PtsUs;
+            [DataMember(Name = "dts_us")] internal long DtsUs;
+            [DataMember(Name = "duration_us")] internal long DurationUs;
+            [DataMember(Name = "flags")] internal string Flags;
+            [DataMember(Name = "skip_samples")] internal uint SkipSamples;
+            [DataMember(Name = "discard_padding_samples")] internal uint DiscardPaddingSamples;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeLocalTestPacketIndex
+        {
+            internal uint Offset;
+            internal uint Size;
+            internal long PtsUs;
+            internal long DtsUs;
+            internal long DurationUs;
+            internal int Keyframe;
+            internal uint SkipSamples;
+            internal uint DiscardPaddingSamples;
+        }
+
+        private static readonly object LocalTestGate = new object();
         private sealed class NetworkTestProgressMessage
         {
             internal string AppId;
@@ -1407,6 +1449,15 @@ namespace MoonlightWmpHost
                     case "get_surround_upmix_status":
                         GetSurroundUpmixStatus(bundle, appId, remotePort, id);
                         return;
+                    case "local_test_start":
+                        StartLocalAudioTest(bundle, appId, remotePort, id);
+                        return;
+                    case "local_test_stop":
+                        StopLocalAudioTest(appId, remotePort, id);
+                        return;
+                    case "local_test_status":
+                        SendLocalAudioTestStatus(appId, remotePort, id);
+                        return;
                     case "set_surround_upmix_enabled":
                         SetSurroundUpmixEnabled(bundle, appId, remotePort, id);
                         return;
@@ -2538,6 +2589,287 @@ namespace MoonlightWmpHost
             }
         }
 
+
+        private static LocalTestIndex ReadLocalTestIndex(string path, string expectedCodec,
+            byte[] media, bool audio)
+        {
+            byte[] json = File.ReadAllBytes(path);
+            var serializer = new DataContractJsonSerializer(typeof(LocalTestIndex));
+            LocalTestIndex index;
+            using (var stream = new MemoryStream(json))
+                index = (LocalTestIndex)serializer.ReadObject(stream);
+
+            if (index == null || index.Codec != expectedCodec ||
+                index.MediaSize != media.LongLength || index.Packets == null ||
+                index.PacketCount != index.Packets.LongLength || index.PacketCount <= 0 ||
+                (audio && (index.Channels != 6 || index.SampleRate != 48000)))
+                throw new InvalidDataException("Local-test index metadata does not match " + path);
+
+            long expectedOffset = 0;
+            foreach (LocalTestPacketIndex packet in index.Packets)
+            {
+                if (packet == null || packet.Position != expectedOffset || packet.Size <= 0 ||
+                    packet.Position < 0 || packet.Size > UInt32.MaxValue ||
+                    packet.Position > media.LongLength ||
+                    packet.Size > media.LongLength - packet.Position ||
+                    packet.DurationUs <= 0 || packet.Position > UInt32.MaxValue)
+                    throw new InvalidDataException("Invalid or non-contiguous packet index in " + path);
+                expectedOffset += packet.Size;
+            }
+            if (expectedOffset != media.LongLength)
+                throw new InvalidDataException("Packet index does not cover the complete media file: " + path);
+            return index;
+        }
+
+        private static NativeLocalTestPacketIndex[] ConvertLocalTestIndex(LocalTestIndex index)
+        {
+            var output = new NativeLocalTestPacketIndex[index.Packets.Length];
+            for (int i = 0; i < output.Length; i++)
+            {
+                LocalTestPacketIndex packet = index.Packets[i];
+                output[i].Offset = checked((uint)packet.Position);
+                output[i].Size = checked((uint)packet.Size);
+                output[i].PtsUs = packet.PtsUs;
+                output[i].DtsUs = packet.DtsUs;
+                output[i].DurationUs = packet.DurationUs;
+                output[i].Keyframe = !String.IsNullOrEmpty(packet.Flags) && packet.Flags[0] == 'K' ? 1 : 0;
+                output[i].SkipSamples = packet.SkipSamples;
+                output[i].DiscardPaddingSamples = packet.DiscardPaddingSamples;
+            }
+            return output;
+        }
+
+        private static byte[] DecodeHex(string value)
+        {
+            if (String.IsNullOrEmpty(value) || (value.Length & 1) != 0)
+                throw new InvalidDataException("Opus index does not contain valid codec_data_hex");
+            var output = new byte[value.Length / 2];
+            for (int i = 0; i < output.Length; i++)
+            {
+                int high = HexDigit(value[i * 2]);
+                int low = HexDigit(value[i * 2 + 1]);
+                if (high < 0 || low < 0)
+                    throw new InvalidDataException("Opus index contains invalid codec_data_hex");
+                output[i] = (byte)((high << 4) | low);
+            }
+            return output;
+        }
+
+        private static int HexDigit(char value)
+        {
+            if (value >= '0' && value <= '9') return value - '0';
+            if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+            if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+            return -1;
+        }
+
+        private static int LocalTestPlaybackMode(string value)
+        {
+            switch (value)
+            {
+                case "WMP_DIRECT": return 9;
+                case "WMP_MOONLIGHT_PCM": return 10;
+                case "WMP_PULSEAUDIO": return 11;
+                default: throw new InvalidDataException("Unsupported ESPlus audio playback mode: " + (value ?? "<null>"));
+            }
+        }
+
+        private static int LocalTestOutputChannels(string value)
+        {
+            switch (value)
+            {
+                case "Stereo": return 2;
+                case "51Surround": return 6;
+                case "71Surround": return 8;
+                default: throw new InvalidDataException("Unsupported saved audio channel configuration: " + (value ?? "<null>"));
+            }
+        }
+
+        private static int LocalTestChannelLayout(string value)
+        {
+            switch (value)
+            {
+                case "Stereo": return 1;
+                case "Surround": return 2;
+                case "3_1": return 3;
+                case "Normal": return 4;
+                case "Back": return 5;
+                case "7_1": return 6;
+                case "Discrete": return 7;
+                default: throw new InvalidDataException("Unsupported saved Dolby channel layout: " + (value ?? "<null>"));
+            }
+        }
+
+        private static void WriteNativeIndex(IntPtr destination, NativeLocalTestPacketIndex[] packets)
+        {
+            int stride = Marshal.SizeOf(typeof(NativeLocalTestPacketIndex));
+            for (int i = 0; i < packets.Length; i++)
+                Marshal.StructureToPtr(packets[i], IntPtr.Add(destination, checked(i * stride)), false);
+        }
+
+        private static void StartLocalAudioTest(Bundle bundle, string appId, string remotePort, string id)
+        {
+            lock (LocalTestGate)
+            {
+                EngineApi engine = _engine;
+                if (engine == null || engine.LocalEsplusTestStart == null ||
+                    engine.LocalEsplusTestStop == null || engine.LocalEsplusTestState == null ||
+                    engine.LocalEsplusTestGetError == null)
+                {
+                    Respond(appId, remotePort, id, "error", "{\"error\":\"local_test_api_unavailable\"}");
+                    return;
+                }
+                lock (Gate)
+                {
+                    if (_workerActive || _stopRequested || engine.Running() != 0)
+                    {
+                        Respond(appId, remotePort, id, "error", "{\"error\":\"streaming_session_active\"}");
+                        return;
+                    }
+                }
+                int currentState = engine.LocalEsplusTestState();
+                if (currentState == 1 || currentState == 2 || currentState == 3)
+                {
+                    Respond(appId, remotePort, id, "error", "{\"error\":\"local_test_already_active\"}");
+                    return;
+                }
+
+                IntPtr videoPtr = IntPtr.Zero, audioPtr = IntPtr.Zero;
+                IntPtr videoIndexPtr = IntPtr.Zero, audioIndexPtr = IntPtr.Zero;
+                IntPtr codecDataPtr = IntPtr.Zero;
+                try
+                {
+                    int codec = Int32.Parse(Arg(bundle, "audioCodec"), CultureInfo.InvariantCulture);
+                    if (codec != 1 && codec != 2)
+                        throw new InvalidDataException("Unsupported selected audio codec");
+                    string codecName = codec == 1 ? "ac3" : "opus";
+                    string sharedResource = Application.Current.DirectoryInfo.SharedResource;
+                    if (String.IsNullOrEmpty(sharedResource))
+                        throw new DirectoryNotFoundException("Tizen returned an empty SharedResource path");
+                    string localRoot = Path.Combine(sharedResource, "local-test");
+                    string videoPath = Path.Combine(localRoot, "LFE-SBR-video.h264");
+                    string audioPath = Path.Combine(localRoot,
+                        codec == 1 ? "LFE-SBR-audio.ac3" : "LFE-SBR-audio.opus");
+                    string videoIndexPath = Path.Combine(localRoot, "LFE-SBR-video-index.json");
+                    string audioIndexPath = Path.Combine(localRoot,
+                        codec == 1 ? "LFE-SBR-ac3-index.json" : "LFE-SBR-opus-index.json");
+
+                    byte[] video = File.ReadAllBytes(videoPath);
+                    byte[] audio = File.ReadAllBytes(audioPath);
+                    LocalTestIndex videoIndex = ReadLocalTestIndex(videoIndexPath, "h264", video, false);
+                    LocalTestIndex audioIndex = ReadLocalTestIndex(audioIndexPath, codecName, audio, true);
+                    if (video.Length == 0 || audio.Length == 0)
+                        throw new InvalidDataException("A selected local-test media resource is empty");
+
+                    byte[] codecData = codec == 2 ? DecodeHex(audioIndex.CodecDataHex) : new byte[0];
+                    NativeLocalTestPacketIndex[] videoPackets = ConvertLocalTestIndex(videoIndex);
+                    NativeLocalTestPacketIndex[] audioPackets = ConvertLocalTestIndex(audioIndex);
+
+                    videoPtr = Marshal.AllocHGlobal(video.Length);
+                    audioPtr = Marshal.AllocHGlobal(audio.Length);
+                    videoIndexPtr = Marshal.AllocHGlobal(checked(videoPackets.Length *
+                        Marshal.SizeOf(typeof(NativeLocalTestPacketIndex))));
+                    audioIndexPtr = Marshal.AllocHGlobal(checked(audioPackets.Length *
+                        Marshal.SizeOf(typeof(NativeLocalTestPacketIndex))));
+                    if (codecData.Length > 0) codecDataPtr = Marshal.AllocHGlobal(codecData.Length);
+                    Marshal.Copy(video, 0, videoPtr, video.Length);
+                    Marshal.Copy(audio, 0, audioPtr, audio.Length);
+                    WriteNativeIndex(videoIndexPtr, videoPackets);
+                    WriteNativeIndex(audioIndexPtr, audioPackets);
+                    if (codecData.Length > 0) Marshal.Copy(codecData, 0, codecDataPtr, codecData.Length);
+
+                    int result = engine.LocalEsplusTestStart(
+                        videoPtr, new UIntPtr((uint)video.Length),
+                        videoIndexPtr, new UIntPtr((uint)videoPackets.Length),
+                        audioPtr, new UIntPtr((uint)audio.Length),
+                        audioIndexPtr, new UIntPtr((uint)audioPackets.Length),
+                        codec, 6, LocalTestOutputChannels(Arg(bundle, "audioConfig")), 48000,
+                        codecDataPtr, new UIntPtr((uint)codecData.Length),
+                        LocalTestPlaybackMode(Arg(bundle, "audioPlaybackMode")),
+                        Arg(bundle, "dolbyPassthroughEnabled") == "true" ? 1 : 0,
+                        LocalTestChannelLayout(Arg(bundle, "dolbyChannelLayout")),
+                        Arg(bundle, "opticalOutputEnabled") == "true" ? 1 : 0,
+                        Arg(bundle, "legacyModeEnabled") == "true" ? 1 : 0,
+                        Arg(bundle, "gameModeEnabled") == "true" ? 1 : 0,
+                        Arg(bundle, "audioSyncEnabled") == "true" ? 1 : 0,
+                        Arg(bundle, "videoSyncEnabled") == "true" ? 1 : 0);
+                    if (result != 0)
+                        throw new InvalidOperationException("Native ESPlus local-test start failed: " +
+                            result.ToString(CultureInfo.InvariantCulture));
+                    Respond(appId, remotePort, id, "ok", "{\"accepted\":true,\"state\":" +
+                        engine.LocalEsplusTestState().ToString(CultureInfo.InvariantCulture) + "}");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("WMP local audio test start failed: " + ex);
+                    Respond(appId, remotePort, id, "error",
+                        "{\"error\":\"local_test_start_failed\",\"message\":" + JsonQuote(ex.Message) + "}");
+                }
+                finally
+                {
+                    if (codecDataPtr != IntPtr.Zero) Marshal.FreeHGlobal(codecDataPtr);
+                    if (audioIndexPtr != IntPtr.Zero) Marshal.FreeHGlobal(audioIndexPtr);
+                    if (videoIndexPtr != IntPtr.Zero) Marshal.FreeHGlobal(videoIndexPtr);
+                    if (audioPtr != IntPtr.Zero) Marshal.FreeHGlobal(audioPtr);
+                    if (videoPtr != IntPtr.Zero) Marshal.FreeHGlobal(videoPtr);
+                }
+            }
+        }
+
+        private static string GetLocalAudioTestError(EngineApi engine)
+        {
+            IntPtr buffer = Marshal.AllocHGlobal(1024);
+            try
+            {
+                for (int i = 0; i < 1024; i++) Marshal.WriteByte(buffer, i, 0);
+                engine.LocalEsplusTestGetError(buffer, new UIntPtr(1024));
+                byte[] bytes = new byte[1024];
+                Marshal.Copy(buffer, bytes, 0, bytes.Length);
+                int length = Array.IndexOf(bytes, (byte)0);
+                if (length < 0) length = bytes.Length;
+                return Encoding.UTF8.GetString(bytes, 0, length);
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+
+        private static void SendLocalAudioTestStatus(string appId, string remotePort, string id)
+        {
+            EngineApi engine = _engine;
+            if (engine == null || engine.LocalEsplusTestState == null ||
+                engine.LocalEsplusTestGetError == null)
+            {
+                Respond(appId, remotePort, id, "error", "{\"error\":\"local_test_api_unavailable\"}");
+                return;
+            }
+            int state = engine.LocalEsplusTestState();
+            string error = GetLocalAudioTestError(engine);
+            Respond(appId, remotePort, id, "ok", "{\"state\":" +
+                state.ToString(CultureInfo.InvariantCulture) + ",\"error\":" + JsonQuote(error) + "}");
+        }
+
+        private static void StopLocalAudioTest(string appId, string remotePort, string id)
+        {
+            lock (LocalTestGate)
+            {
+                EngineApi engine = _engine;
+                if (engine == null || engine.LocalEsplusTestStop == null)
+                {
+                    Respond(appId, remotePort, id, "error", "{\"error\":\"local_test_api_unavailable\"}");
+                    return;
+                }
+                try
+                {
+                    engine.LocalEsplusTestStop();
+                    Respond(appId, remotePort, id, "ok", "{\"stopped\":true}");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("WMP local audio test stop failed: " + ex);
+                    Respond(appId, remotePort, id, "error",
+                        "{\"error\":\"local_test_stop_failed\",\"message\":" + JsonQuote(ex.Message) + "}");
+                }
+            }
+        }
 
         private static void StopSession(string appId, string remotePort, string id)
         {
