@@ -114,6 +114,21 @@
     return ptr;
   }
 
+  function emssError(Module) {
+    if (typeof Module._ml_local_emss_test_get_error !== 'function')
+      throw new Error('EMSS local-test error API is unavailable');
+    var capacity = 1024;
+    var pointer = Module._malloc(capacity);
+    if (!pointer) throw new Error('WASM allocation failed for the EMSS error buffer');
+    try {
+      var length = Module._ml_local_emss_test_get_error(pointer, capacity);
+      var count = Math.max(0, Math.min(Number(length) || 0, capacity - 1));
+      return new TextDecoder('utf-8').decode(Module.HEAPU8.slice(pointer, pointer + count));
+    } finally {
+      Module._free(pointer);
+    }
+  }
+
   function startEmss(assets, settings) {
     var Module = global.Module;
     if (!Module || typeof Module._ml_local_emss_test_start !== 'function' ||
@@ -216,8 +231,9 @@
         if (!Module || typeof Module._ml_local_emss_test_state !== 'function')
           throw new Error('EMSS local-test state API is unavailable');
         var state = Module._ml_local_emss_test_state();
+        var error = emssError(Module);
         if (state === 4 || state === 5) activeEngine = null;
-        return Promise.resolve({engine: activeEngine, state: state});
+        return Promise.resolve({engine: activeEngine, state: state, error: error});
       }
       if (activeEngine === 'ESPLUSPLAYER') return global.ESPlusPlayerTransport.localTestStatus();
       return Promise.resolve({engine: null, state: 0});
