@@ -101,13 +101,11 @@ const windowObject = {
   tizen: tizen,
   Module: moduleApi,
   ESPlusPlayerTransport: transport,
-  readStreamingSettingsSnapshot: function() {
-    return Promise.resolve({
-      streamingEngine: 'EMSS', audioBackend: 'EMSS',
-      audioPlaybackMode: 'EMSS_OPUS_HARDWARE',
-      audioConfig: '51Surround', dolbyChannelLayout: 'Normal',
-      opticalOutputEnabled: false, audioSync: true, videoSync: true
-    });
+  configSummarySnapshot: {
+    streamingEngine: 'EMSS', audioBackend: 'EMSS',
+    audioPlaybackMode: 'EMSS_OPUS_HARDWARE',
+    audioConfig: '51Surround', dolbyChannelLayout: 'Normal',
+    opticalOutputEnabled: false, audioSync: true, videoSync: true
   }
 };
 const context = {
@@ -160,16 +158,14 @@ async function main() {
   assert.strictEqual(ac3.audioCodec, 1);
   assert.deepStrictEqual(Array.from(ac3.audioData), Array.from(ac3Data));
 
-  windowObject.readStreamingSettingsSnapshot = function() {
-    return Promise.resolve({
-      streamingEngine: 'ESPLUSPLAYER',
-      audioPlaybackMode: 'WMP_DIRECT',
-      audioConfig: '51Surround',
-      dolbyPassthroughEnabled: true,
-      dolbyChannelLayout: 'Back',
-      opticalOutputEnabled: true,
-      legacyMode: true, gameMode: true, audioSync: true, videoSync: false
-    });
+  windowObject.configSummarySnapshot = {
+    streamingEngine: 'ESPLUSPLAYER',
+    audioPlaybackMode: 'WMP_DIRECT',
+    audioConfig: '51Surround',
+    dolbyPassthroughEnabled: true,
+    dolbyChannelLayout: 'Back',
+    opticalOutputEnabled: true,
+    legacyMode: true, gameMode: true, audioSync: true, videoSync: false
   };
   await windowObject.MoonlightLocalAudioTest.startFromPersistedPreferences('AC-3');
   const startCall = transportCalls.filter(call => typeof call === 'object' && call.start)[0];
