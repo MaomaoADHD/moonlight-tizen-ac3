@@ -349,9 +349,9 @@ bool OpusDolbyTranscoder::EnsureBypassShadow() {
   AVChannelLayout outputLayout = {};
   AVChannelLayout inputLayout = {};
   int result = av_channel_layout_from_mask(&outputLayout, m_ChannelLayout);
+  const uint64_t inputChannelLayout = m_InputChannels == 8 ? AV_CH_LAYOUT_7POINT1 :
+    (m_InputChannels == 6 ? AV_CH_LAYOUT_5POINT1_BACK : AV_CH_LAYOUT_STEREO);
   if (result >= 0)
-    const uint64_t inputChannelLayout = m_InputChannels == 8 ? AV_CH_LAYOUT_7POINT1 :
-      (m_InputChannels == 6 ? AV_CH_LAYOUT_5POINT1_BACK : AV_CH_LAYOUT_STEREO);
     result = av_channel_layout_from_mask(&inputLayout, inputChannelLayout);
   if (result >= 0) {
     result = swr_alloc_set_opts2(&m_BypassResampler,

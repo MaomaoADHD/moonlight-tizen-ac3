@@ -6,7 +6,7 @@
 #include "local_test_feeder.h"
 #include "dolby_pcm_decoder.h"
 #include "opus_eac3_transcoder.h"
-#include "Limelight.h"
+#include "../../../moonlight-common-c/src/Limelight.h"
 #include "../../../moonlight-common-c/src/FfmpegOpusMapping.h"
 
 #include <dlfcn.h>
