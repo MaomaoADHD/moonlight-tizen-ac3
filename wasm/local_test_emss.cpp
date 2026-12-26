@@ -742,7 +742,12 @@ private:
             setError("audio_output_disabled");
             return false;
         }
-        if (m_audioRoute.processing == ML_AUDIO_PROCESS_NONE) return true;
+        if (m_audioRoute.processing == ML_AUDIO_PROCESS_NONE) {
+            if (m_audioRoute.output_format == ML_AUDIO_OUTPUT_OPUS ||
+                m_audioRoute.output_format == ML_AUDIO_OUTPUT_AC3) return true;
+            setError("audio_output_processing_mismatch");
+            return false;
+        }
         if (m_audioCodec != 2 || m_audioPackets.empty() ||
             m_audioCodecData.empty()) {
             setError("audio_conversion_input_unavailable");

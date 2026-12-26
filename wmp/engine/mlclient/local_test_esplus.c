@@ -1249,7 +1249,8 @@ static int prepare_audio_route(local_esplus_test *test)
     if (output_format == ML_AUDIO_OUTPUT_NONE || output_channels <= 0)
         return -1;
     if (processing == ML_AUDIO_PROCESS_NONE)
-        return 0;
+        return output_format == ML_AUDIO_OUTPUT_OPUS ||
+            output_format == ML_AUDIO_OUTPUT_AC3 ? 0 : -1;
 
     if (output_format == ML_AUDIO_OUTPUT_PULSEAUDIO) {
         if (processing == ML_AUDIO_PROCESS_OPUS_TO_PULSEAUDIO) {
