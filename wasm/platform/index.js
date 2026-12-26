@@ -1396,6 +1396,7 @@ function attachListeners() {
   registerMenu('selectAmbientBackground', Views.AmbientBackgroundMenu);
   registerMenu('selectAudioBackend', Views.SelectAudioBackendMenu);
   registerMenu('selectAudio', Views.SelectAudioMenu);
+  registerMenu('selectLocalAudioTestCodec', Views.SelectLocalAudioTestCodecMenu, true);
   registerMenu('selectMouseEmulationStick', Views.SelectMouseEmulationStickMenu);
   registerMenu('selectDolbyChannelLayout', Views.SelectDolbyChannelLayoutMenu);
   registerMenu('selectAudioJitter', Views.SelectAudioJitterMenu);
