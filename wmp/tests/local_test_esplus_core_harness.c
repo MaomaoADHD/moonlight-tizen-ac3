@@ -12,6 +12,15 @@
 #include <stdio.h>
 #include <string.h>
 
+extern void fake_audio_reset(void);
+extern int fake_pcm_opus_init_calls;
+extern int fake_pcm_pulse_init_calls;
+extern int fake_pcm_process_calls;
+extern int fake_eac3_init_calls;
+extern int fake_eac3_process_calls;
+extern int fake_output_channels;
+extern uint16_t fake_preskip_samples;
+
 static int mock_start_calls;
 static int mock_submit_calls;
 static int mock_submit_sequence[8];
@@ -86,6 +95,127 @@ static void reset_test_state(void)
     memset(mock_pts, 0, sizeof(mock_pts));
     memset(mock_duration, 0, sizeof(mock_duration));
     mock_submit_status = WMP_ESPLUS_SUBMIT_SUCCESS;
+}
+
+static void initialize_opus_test_input(local_esplus_test *test,
+                                         ml_local_test_packet *packet,
+                                         uint8_t *head)
+{
+    static const uint8_t opus_packet[] = {0x7f, 0xe0, 0x01};
+    memset(test, 0, sizeof(*test));
+    memset(head, 0, 27);
+    memcpy(head, "OpusHead", 8);
+    head[8] = 1;
+    head[9] = 6;
+    head[10] = 120;
+    head[11] = 0;
+    head[12] = 0x80;
+    head[13] = 0xbb;
+    head[18] = 1;
+    head[19] = 4;
+    head[20] = 2;
+    head[21] = 0;
+    head[22] = 4;
+    head[23] = 1;
+    head[24] = 2;
+    head[25] = 3;
+    head[26] = 5;
+
+    packet->stream = ML_LOCAL_TEST_AUDIO;
+    packet->data = opus_packet;
+    packet->size = sizeof(opus_packet);
+    packet->pts_us = -3000;
+    packet->dts_us = -3000;
+    packet->duration_us = 5000;
+    packet->keyframe = 0;
+    packet->skip_samples = 0;
+    packet->discard_padding_samples = 0;
+
+    test->audio_codec = 2;
+    test->audio_channels = 6;
+    test->requested_output_channels = 6;
+    test->audio_sample_rate = 48000;
+    test->audio_codec_data = head;
+    test->audio_codec_data_size = 27;
+    test->opus_pre_skip_samples = 120;
+    test->audio_packets = packet;
+    test->audio_count = 1;
+    test->audio_route.output_channels = 6;
+    test->audio_route.output_sample_rate = 48000;
+    test->upmix_enabled = 0;
+    atomic_init(&test->stop_requested, 0);
+}
+
+static void test_opus_pcm_route_uses_pre_skip_and_converted_packets(void)
+{
+    local_esplus_test test;
+    ml_local_test_packet input;
+    uint8_t head[27];
+    size_t count = 0;
+    const ml_local_test_packet *packets;
+
+    initialize_opus_test_input(&test, &input, head);
+    test.audio_route.output_format = ML_AUDIO_OUTPUT_PCM_S16;
+    test.audio_route.processing = ML_AUDIO_PROCESS_OPUS_TO_PCM;
+    fake_audio_reset();
+
+    assert(prepare_audio_route(&test) == 0);
+    assert(fake_pcm_opus_init_calls == 1);
+    assert(fake_pcm_process_calls == 1);
+    assert(fake_preskip_samples == 120);
+    assert(fake_output_channels == 6);
+    packets = audio_packets_for_feeder(&test, &count);
+    assert(count == 1 && packets == test.converted_audio_packets);
+    assert(packets[0].pts_us == -500);
+    assert(packets[0].duration_us == 5000);
+    assert(packets[0].size == 240u * 6u * sizeof(int16_t));
+    free(test.converted_audio_data);
+    free(test.converted_audio_packets);
+}
+
+static void test_opus_eac3_route_uses_pre_skip_and_encoder_timeline(void)
+{
+    local_esplus_test test;
+    ml_local_test_packet input;
+    uint8_t head[27];
+    size_t count = 0;
+    const ml_local_test_packet *packets;
+
+    initialize_opus_test_input(&test, &input, head);
+    test.audio_route.output_format = ML_AUDIO_OUTPUT_EAC3;
+    test.audio_route.processing = ML_AUDIO_PROCESS_OPUS_TO_EAC3;
+    fake_audio_reset();
+
+    assert(prepare_audio_route(&test) == 0);
+    assert(fake_eac3_init_calls == 1);
+    assert(fake_eac3_process_calls == 1);
+    assert(fake_preskip_samples == 120);
+    packets = audio_packets_for_feeder(&test, &count);
+    assert(count == 1 && packets == test.converted_audio_packets);
+    assert(packets[0].pts_us == -500);
+    assert(packets[0].duration_us == 32000);
+    free(test.converted_audio_data);
+    free(test.converted_audio_packets);
+}
+
+static void test_pulseaudio_route_uses_decoder_without_esplus_audio_track(void)
+{
+    local_esplus_test test;
+    ml_local_test_packet input;
+    uint8_t head[27];
+
+    initialize_opus_test_input(&test, &input, head);
+    test.audio_route.output_format = ML_AUDIO_OUTPUT_PULSEAUDIO;
+    test.audio_route.processing = ML_AUDIO_PROCESS_OPUS_TO_PCM;
+    test.audio_route.output_channels = 2;
+    fake_audio_reset();
+
+    assert(prepare_audio_route(&test) == 0);
+    assert(test.pulse_audio_active == 1);
+    assert(test.converted_audio_packets == NULL);
+    assert(fake_pcm_pulse_init_calls == 1);
+    assert(submit_audio_packet(&test, &input) == 0);
+    assert(fake_pcm_process_calls == 1);
 }
 
 static void test_audio_preroll_waits_for_video_start(void)
@@ -221,6 +351,9 @@ static void test_stop_during_startup_wakes_waiters(void)
 int main(void)
 {
     test_audio_preroll_waits_for_video_start();
+    test_opus_pcm_route_uses_pre_skip_and_converted_packets();
+    test_opus_eac3_route_uses_pre_skip_and_encoder_timeline();
+    test_pulseaudio_route_uses_decoder_without_esplus_audio_track();
     test_opus_end_trim_duration_reaches_native_packet();
     test_prepare_and_error_callbacks_are_generation_scoped();
     test_late_prepare_callback_after_stop_is_ignored();
