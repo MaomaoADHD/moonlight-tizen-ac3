@@ -327,6 +327,7 @@ set_target_properties(moonlight-wasm
              -s TOTAL_MEMORY=134217728 \
              -s TOTAL_STACK=16777216 \
              -s NO_EXIT_RUNTIME=1 \
+             -s EXPORTED_FUNCTIONS=['_main','_malloc','_free'] \
              -s USE_PTHREADS=1 \
              -s PTHREAD_POOL_SIZE=8 \
              -s WASM=1 \
