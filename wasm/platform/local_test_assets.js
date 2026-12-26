@@ -254,7 +254,9 @@
           }
           var state = response.payload.state;
           var error = typeof response.payload.error === 'string' ? response.payload.error : '';
-          if (state === 4 || state === 5) activeEngine = null;
+          // Keep the WMP lifecycle lease until stop() has stopped the player and
+          // endLocalTest() has released the service. A terminal playback state
+          // alone does not release the auxiliary service.
           return {engine: activeEngine, state: state, error: error};
         });
       }
