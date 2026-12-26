@@ -40,6 +40,8 @@ void fake_audio_reset(void)
 
 int ml_engine_get_surround_upmix_status(void) { return 0; }
 
+int dolby_pcm_decoder_has_opus_decoder(void) { return 1; }
+int dolby_pcm_decoder_has_ac3_decoder(void) { return 1; }
 int dolby_pcm_decoder_init(int eac3, int channels)
 {
     (void)eac3;
@@ -115,6 +117,7 @@ int dolby_pcm_decoder_process(const uint8_t *data, int size, int stats,
 uint32_t dolby_pcm_decoder_average_latency_us(void) { return 0; }
 void dolby_pcm_decoder_cleanup(void) {}
 
+int opus_eac3_transcoder_has_eac3_encoder(void) { return 1; }
 int opus_eac3_transcoder_init_with_preskip(
     const void *configuration, int channels, uint16_t pre_skip_samples)
 {
@@ -175,6 +178,7 @@ int opus_eac3_transcoder_get_upmix_failure_diagnostic(
 uint32_t opus_eac3_transcoder_average_latency_us(void) { return 0; }
 void opus_eac3_transcoder_cleanup(void) {}
 
+int pulseaudio_backend_probe(void) { return 0; }
 int pulseaudio_backend_open(int sample_rate, int channels,
     pulseaudio_backend_error_cb error_cb, void *userdata)
 {
