@@ -150,6 +150,7 @@
     setBusy(false); clearError(); setStatus('Select AC-3 or Opus, then select Play.');
     global.fadeInUiElement(global.jQuery(overlay), 'flex');
     global.showUiDialog(dialog); global.isDialogOpen = true;
+    navigationView.view.index = 0;
     Navigation.push(navigationView);
     global.document.querySelectorAll('.localAudioTestCodecMenu .mdl-menu__item').forEach(function(item) {
       item.onclick = function() {
