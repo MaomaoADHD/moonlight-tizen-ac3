@@ -44,7 +44,7 @@ require('#include "audio_route_policy.h"' in emss and
         "m_audioRoute.decoding_mode" in emss and
         "m_audioRoute.output_format" in emss,
         "EMSS local test must execute the shared route resolver and use its selected output/decoder mode")
-require("prepareAudioRoute() && addAudioTrack()" in emss and
+require("addAudioTrack() && resolveAudioTrackCapability() &&\n            prepareAudioRoute()" in emss and
         "m_opusPcmDecoder.InitializeOpus(" in emss and
         "m_opusDolbyTranscoder.Initialize(" in emss,
         "EMSS local test must execute the resolved PCM/E-AC-3 conversion route instead of rejecting it")
@@ -53,6 +53,11 @@ require("const bool convertedOpusRoute" in emss and
         "ML_AUDIO_PROCESS_OPUS_TO_EAC3" in emss and
         "!compressedRoute && !convertedOpusRoute" in emss,
         "EMSS must accept only the compressed routes and Opus conversions it actually executes")
+require("avcodec_find_decoder(AV_CODEC_ID_OPUS)" in emss and
+        "avcodec_find_encoder(AV_CODEC_ID_EAC3)" in emss and
+        "resolveAudioTrackCapability()" in emss and
+        "m_audioRoute.runtime_requirements != 0" in emss,
+        "EMSS must verify FFmpeg and platform track capabilities before conversion initialization")
 require("ml_audio_resolve_route(" in route_policy_impl and
         "ML_AUDIO_ENGINE_EMSS" in route_policy,
         "the shared deterministic route policy must remain the production resolver contract")
@@ -117,6 +122,14 @@ require("prepare_audio_route(test)" in esplus and
         "opus_eac3_transcoder_process_with_trim(" in esplus and
         "audio_direct" not in esplus,
         "ESPlus local test must execute the resolved PCM/E-AC-3/PulseAudio route without substituting DIRECT")
+require("dolby_pcm_decoder_has_opus_decoder()" in esplus and
+        "dolby_pcm_decoder_has_ac3_decoder()" in esplus and
+        "opus_eac3_transcoder_has_eac3_encoder()" in esplus and
+        "pulseaudio_backend_probe()" in esplus and
+        "audio_route.runtime_requirements != 0" in esplus,
+        "ESPlus must verify software codecs, PulseAudio and firmware track registration before converter setup")
+require(esplus.find("register_streams(test)") < esplus.find("prepare_audio_route(test)"),
+        "ESPlus must confirm the selected firmware output codec before initializing converters")
 require("pthread_create(&g_test.worker, NULL, worker_main, &g_test)" in esplus,
         "ESPlus local test must create its own worker")
 require("feeder_config.video = test->video_packets + feeder_video_start" in esplus and
