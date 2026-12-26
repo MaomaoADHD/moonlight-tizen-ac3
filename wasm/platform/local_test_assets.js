@@ -165,6 +165,9 @@
   }
 
   function startEsplus(codec, settings) {
+    var codecId;
+    try { codecId = audioCodecId(codec); }
+    catch (error) { return Promise.reject(error); }
     var transport = global.ESPlusPlayerTransport;
     if (!transport || typeof transport.beginLocalTest !== 'function' ||
         typeof transport.startLocalTest !== 'function')
@@ -172,7 +175,7 @@
     return transport.beginLocalTest().then(function(result) {
       activeWmpLease = result.lease;
       return transport.startLocalTest({
-        audioCodec: audioCodecId(codec),
+        audioCodec: codecId,
         audioPlaybackMode: settings.audioPlaybackMode,
         audioConfig: settings.audioConfig,
         dolbyPassthroughEnabled: !!(settings.dolbyPassthroughEnabled != null ? settings.dolbyPassthroughEnabled : settings.opticalOutputEnabled),
