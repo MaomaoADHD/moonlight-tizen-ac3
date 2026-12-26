@@ -162,6 +162,7 @@ async function main() {
   assert.strictEqual(ac3.audioCodec, 1);
   assert.deepStrictEqual(Array.from(ac3.audioData), Array.from(ac3Data));
 
+  const openedBeforeEsplusStart = opened.length;
   windowObject.configSummarySnapshot = {
     streamingEngine: 'ESPLUSPLAYER',
     audioPlaybackMode: 'WMP_DIRECT',
@@ -172,6 +173,8 @@ async function main() {
     legacyMode: true, gameMode: true, audioSync: true, videoSync: false
   };
   await windowObject.MoonlightLocalAudioTest.startFromPersistedPreferences('AC-3');
+  assert.strictEqual(opened.length, openedBeforeEsplusStart,
+    'ESPlus must read shared assets in its native service, not copy them through the WebApp');
   const startCall = transportCalls.filter(call => typeof call === 'object' && call.start)[0];
   assert.ok(startCall);
   assert.strictEqual(startCall.start.audioCodec, 1);
