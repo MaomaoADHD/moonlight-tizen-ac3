@@ -61,10 +61,17 @@
     });
   }
 
+  function audioCodecId(codec) {
+    if (codec === 'AC-3' || codec === 'ac3' || codec === 1) return 1;
+    if (codec === 'Opus' || codec === 'opus' || codec === 2) return 2;
+    throw new Error('Unsupported local-test audio codec');
+  }
+
   function load(codec) {
-    var key = codec === 'AC-3' || codec === 'ac3' || codec === 1 ? 'ac3' :
-      (codec === 'Opus' || codec === 'opus' || codec === 2 ? 'opus' : null);
-    if (!key) return Promise.reject(new Error('Unsupported local-test audio codec'));
+    var codecId;
+    try { codecId = audioCodecId(codec); }
+    catch (error) { return Promise.reject(error); }
+    var key = codecId === 1 ? 'ac3' : 'opus';
     try {
       var root = sharedRoot();
       return Promise.all([
@@ -76,7 +83,7 @@
         var assets = {
           videoData: values[0], audioData: values[1],
           videoIndex: values[2], audioIndex: values[3],
-          audioCodec: key === 'ac3' ? 1 : 2
+          audioCodec: codecId
         };
         var vi = JSON.parse(assets.videoIndex);
         var ai = JSON.parse(assets.audioIndex);
@@ -157,7 +164,7 @@
     }
   }
 
-  function startEsplus(assets, settings) {
+  function startEsplus(codec, settings) {
     var transport = global.ESPlusPlayerTransport;
     if (!transport || typeof transport.beginLocalTest !== 'function' ||
         typeof transport.startLocalTest !== 'function')
@@ -165,7 +172,7 @@
     return transport.beginLocalTest().then(function(result) {
       activeWmpLease = result.lease;
       return transport.startLocalTest({
-        audioCodec: assets.audioCodec,
+        audioCodec: audioCodecId(codec),
         audioPlaybackMode: settings.audioPlaybackMode,
         audioConfig: settings.audioConfig,
         dolbyPassthroughEnabled: !!(settings.dolbyPassthroughEnabled != null ? settings.dolbyPassthroughEnabled : settings.opticalOutputEnabled),
@@ -192,12 +199,11 @@
     start: function(codec, settings) {
       settings = settings || {};
       if (activeEngine) return Promise.reject(new Error('A local audio test is already active'));
-      return load(codec).then(function(assets) {
-        var engine = settings.streamingEngine === 'WMP' ? 'ESPLUSPLAYER' : settings.streamingEngine;
-        if (engine === 'EMSS') return startEmss(assets, settings);
-        if (engine === 'ESPLUSPLAYER') return startEsplus(assets, settings);
-        throw new Error('Unsupported selected streaming engine: ' + engine);
-      });
+      var engine = settings.streamingEngine === 'WMP' ? 'ESPLUSPLAYER' : settings.streamingEngine;
+      if (engine === 'EMSS')
+        return load(codec).then(function(assets) { return startEmss(assets, settings); });
+      if (engine === 'ESPLUSPLAYER') return startEsplus(codec, settings);
+      return Promise.reject(new Error('Unsupported selected streaming engine: ' + engine));
     },
     startFromPersistedPreferences: function(codec) {
       return Promise.resolve(global.configSummaryRefreshPromise || null).then(function() {
