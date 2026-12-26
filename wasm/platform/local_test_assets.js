@@ -155,8 +155,8 @@
         dolbyChannelLayout: settings.dolbyChannelLayout,
         opticalOutputEnabled: !!settings.opticalOutputEnabled,
         legacyModeEnabled: !!(settings.legacyModeEnabled != null ? settings.legacyModeEnabled : settings.legacyMode),
-        gameModeEnabled: !!settings.gameModeEnabled,
-        audioSyncEnabled: !!settings.audioSyncEnabled,
+        gameModeEnabled: !!(settings.gameModeEnabled != null ? settings.gameModeEnabled : settings.gameMode),
+        audioSyncEnabled: !!(settings.audioSyncEnabled != null ? settings.audioSyncEnabled : settings.audioSync),
         videoSyncEnabled: !!(settings.videoSyncEnabled != null ? settings.videoSyncEnabled : settings.videoSync)
       });
     }).then(function(result) {
