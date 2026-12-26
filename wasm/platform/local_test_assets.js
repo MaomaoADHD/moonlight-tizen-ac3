@@ -126,11 +126,13 @@
       var audioPtr = alloc(Module, assets.audioData); pointers.push(audioPtr);
       var videoIndexPtr = alloc(Module, encoder.encode(assets.videoIndex + '\0')); pointers.push(videoIndexPtr);
       var audioIndexPtr = alloc(Module, encoder.encode(assets.audioIndex + '\0')); pointers.push(audioIndexPtr);
+      var layoutPtr = alloc(Module, encoder.encode(String(settings.dolbyChannelLayout || '') + '\0')); pointers.push(layoutPtr);
+      var playbackModePtr = alloc(Module, encoder.encode(String(settings.audioPlaybackMode || '') + '\0')); pointers.push(playbackModePtr);
       var result = Module._ml_local_emss_test_start(
         videoPtr, assets.videoData.length, videoIndexPtr,
         audioPtr, assets.audioData.length, audioIndexPtr,
         assets.audioCodec, emssBackend(settings), 6, requestedChannels(settings.audioConfig),
-        settings.dolbyChannelLayout, settings.audioPlaybackMode,
+        layoutPtr, playbackModePtr,
         settings.opticalOutputEnabled ? 1 : 0);
       if (result !== 0) throw new Error('EMSS local-test start failed: ' + result);
       activeEngine = 'EMSS';
