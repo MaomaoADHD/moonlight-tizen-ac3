@@ -71,7 +71,7 @@ require("config.video = m_videoPackets.data()" in emss and
         "const auto& audioPackets = m_convertedAudioPackets.empty()" in emss and
         "config.audio = audioPackets.data()" in emss and
         "config.audio_count = audioPackets.size()" in emss and
-        "prepareAudioRoute() && addAudioTrack()" in emss,
+        "addAudioTrack() && resolveAudioTrackCapability() &&\n            prepareAudioRoute()" in emss,
         "EMSS feeder must receive the resolved audio route after any required conversion")
 require("m_opusPcmDecoder.Decode(" in emss and
         "m_opusDolbyTranscoder.Transcode(" in emss and
