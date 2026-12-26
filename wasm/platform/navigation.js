@@ -2285,6 +2285,28 @@ const Views = {
       unmark(this.view.current());
     },
   },
+  SelectLocalAudioTestCodecMenu: {
+    isActive: () => isPopupMenuActive('selectLocalAudioTestCodec'),
+    view: new ListView(() => document.querySelectorAll('.localAudioTestCodecMenu .mdl-menu__item:not([hidden])')),
+    up: function() { this.view.prevOption(); },
+    down: function() { this.view.nextOption(); },
+    left: function() {},
+    right: function() {},
+    accept: function() {
+      clickElement(this.view.current());
+      closeActiveVisibleMenu();
+      setTimeout(() => focusElement('selectLocalAudioTestCodec'), 250);
+    },
+    back: function() {
+      closePopupMenu('selectLocalAudioTestCodec');
+      closeActiveVisibleMenu();
+      focusElement('selectLocalAudioTestCodec');
+    },
+    press: function() {},
+    switch: function() {},
+    enter: function() { markSelectedMenuItem(this.view, 'selectLocalAudioTestCodec'); },
+    leave: function() { unmark(this.view.current()); },
+  },
   SelectDolbyChannelLayoutMenu: {
     isActive: () => isPopupMenuActive('dolbyChannelLayoutMenu'),
     view: new ListView(() => document.querySelectorAll('.dolbyChannelLayoutMenu .mdl-menu__item:not([hidden])')),
