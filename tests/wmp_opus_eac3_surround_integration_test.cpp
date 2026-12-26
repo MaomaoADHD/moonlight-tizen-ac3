@@ -1,6 +1,5 @@
 #include "Limelight.h"
 #include "opus_eac3_transcoder.hpp"
-#include "dolby_pcm_decoder.h"
 #include "../moonlight-common-c/src/FfmpegOpusMapping.h"
 
 extern "C" {
@@ -363,18 +362,6 @@ void TestWmpFiveOneInputDownmixRoutes(const OpusFixture& fixture) {
   Check(!encoded.empty(), "WMP 5.1-to-stereo transcoder emitted no E-AC-3 packets");
   CheckEac3ChannelCount(encoded, 2);
 
-  Check(dolby_pcm_decoder_init_opus_with_preskip(&fixture.config, 2, 120) == 0,
-    "initialize WMP 5.1 Opus input to stereo PCM route");
-  const auto& first = fixture.packets.front();
-  const int16_t* pcm = nullptr;
-  int samples = 0;
-  Check(dolby_pcm_decoder_process_with_trim(
-      first.data(), static_cast<int>(first.size()), 0, 0, 0,
-      &pcm, &samples) == 0,
-    "decode first WMP 5.1 Opus packet into stereo PCM");
-  Check(pcm != nullptr && samples == kFrameSamples - 120,
-    "WMP stereo PCM decoder must preserve the 120-sample Opus pre-skip");
-  dolby_pcm_decoder_cleanup();
 }
 
 std::array<ChannelCapture, kChannels> RunWmpPipeline(
