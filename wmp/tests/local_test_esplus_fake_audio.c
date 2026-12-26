@@ -1,6 +1,7 @@
 #include "dolby_pcm_decoder.h"
 #include "opus_eac3_transcoder.h"
 #include "mlengine.h"
+#include "engine_pulseaudio.h"
 
 #include <string.h>
 
@@ -13,6 +14,9 @@ int fake_eac3_process_calls;
 int fake_upmix_enabled;
 uint16_t fake_preskip_samples;
 int fake_output_channels;
+int fake_pulseaudio_open_calls;
+int fake_pulseaudio_write_calls;
+int fake_pulseaudio_close_calls;
 
 static int16_t fake_pcm[240 * 8];
 static const uint8_t fake_eac3_packet[] = {0x0b, 0x77, 0x00, 0x00, 0x00, 0x00};
@@ -28,6 +32,9 @@ void fake_audio_reset(void)
     fake_upmix_enabled = 0;
     fake_preskip_samples = 0;
     fake_output_channels = 0;
+    fake_pulseaudio_open_calls = 0;
+    fake_pulseaudio_write_calls = 0;
+    fake_pulseaudio_close_calls = 0;
     memset(fake_pcm, 0, sizeof(fake_pcm));
 }
 
@@ -167,3 +174,24 @@ int opus_eac3_transcoder_get_upmix_failure_diagnostic(
 }
 uint32_t opus_eac3_transcoder_average_latency_us(void) { return 0; }
 void opus_eac3_transcoder_cleanup(void) {}
+
+int pulseaudio_backend_open(int sample_rate, int channels,
+    pulseaudio_backend_error_cb error_cb, void *userdata)
+{
+    (void)sample_rate; (void)channels; (void)error_cb; (void)userdata;
+    ++fake_pulseaudio_open_calls;
+    return 0;
+}
+int pulseaudio_backend_write(const int16_t *pcm, int samples_per_channel)
+{
+    (void)pcm; (void)samples_per_channel;
+    ++fake_pulseaudio_write_calls;
+    return 0;
+}
+void pulseaudio_backend_close(void) { ++fake_pulseaudio_close_calls; }
+void pulseaudio_backend_get_last_error(char *operation, size_t operation_size,
+    int *error_code)
+{
+    if (operation && operation_size) operation[0] = '\0';
+    if (error_code) *error_code = 0;
+}

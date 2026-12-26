@@ -19,6 +19,8 @@ extern int fake_pcm_process_calls;
 extern int fake_eac3_init_calls;
 extern int fake_eac3_process_calls;
 extern int fake_output_channels;
+extern int fake_pulseaudio_open_calls;
+extern int fake_pulseaudio_write_calls;
 extern uint16_t fake_preskip_samples;
 
 static int mock_start_calls;
@@ -216,6 +218,8 @@ static void test_pulseaudio_route_uses_decoder_without_esplus_audio_track(void)
     assert(fake_pcm_pulse_init_calls == 1);
     assert(submit_audio_packet(&test, &input) == 0);
     assert(fake_pcm_process_calls == 1);
+    assert(fake_pulseaudio_open_calls == 1);
+    assert(fake_pulseaudio_write_calls == 1);
 }
 
 static void test_audio_preroll_waits_for_video_start(void)
