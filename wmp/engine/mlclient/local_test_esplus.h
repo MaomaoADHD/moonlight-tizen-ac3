@@ -41,7 +41,8 @@ typedef struct {
  * -11 worker creation failure; -13 PTS range cannot be represented by the
  * ESPlus timestamp API; -15 the shared route resolver rejected the request;
  * -16 audio output is disabled; -17 the resolved route needs a converter not
- * yet attached to the local-test worker. No route is silently substituted.
+ * yet attached to the local-test worker; -18 invalid local display rectangle.
+ * No route is silently substituted.
  */
 int ml_local_esplus_test_start(
     const uint8_t *video_data, size_t video_size,
