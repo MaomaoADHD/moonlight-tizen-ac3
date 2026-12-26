@@ -823,7 +823,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 /* =============================
    Navigation Menu
 ============================= */
-#settingsBtn, #refreshHostsBtn, #regenerateAppImagesBtn, #gamepadTestBtn, #supportBtn, #restoreDefaultsBtn {
+#settingsBtn, #refreshHostsBtn, #regenerateAppImagesBtn, #gamepadTestBtn, #localAudioTestBtn, #supportBtn, #restoreDefaultsBtn {
     background-color: var(--theme-surface);    width: 50px;
     height: 50px;
     margin: 0 10px;
@@ -866,13 +866,14 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     margin: 0 8px 0 -4px;
     font-size: 32px !important;
 }
-#refreshHostsBtn, #regenerateAppImagesBtn, #gamepadTestBtn {
+#refreshHostsBtn, #regenerateAppImagesBtn, #gamepadTestBtn, #localAudioTestBtn {
     text-align: center;
     line-height: 50px;
 }
 #refreshHostsBtn .navigation-button-icons,
 #regenerateAppImagesBtn .navigation-button-icons,
-#gamepadTestBtn .navigation-button-icons {
+#gamepadTestBtn .navigation-button-icons,
+#localAudioTestBtn .navigation-button-icons {
     display: inline-block;
     width: 32px;
     margin: 0;
@@ -3727,22 +3728,8 @@ html:not(.streaming-active) body * {
     font-family: monospace;
     font-size: 1rem;
 }
-#localAudioTestBtn {
-    width: 56px;
-    min-width: 56px;
-    height: 56px;
-    margin-top: 8px;
-    padding: 0;
-    border-radius: 50%;
-    color: var(--theme-text-primary);
-    background-color: var(--theme-surface);
-}
-#localAudioTestBtn .material-icons {
-    font-size: 30px;
-    line-height: 56px;
-}
-#localAudioTestBtn.hovered, #localAudioTestBtn:focus, #localAudioTestBtn:hover {
-    outline: 2px solid var(--theme-focus, currentColor);
+#localAudioTestBtn .navigation-button-icons {
+    font-size: 32px !important;
 }
 @media (max-width: 700px) {
     .mdl-dialog.local-audio-test-dialog { width: calc(100vw - 32px); }
