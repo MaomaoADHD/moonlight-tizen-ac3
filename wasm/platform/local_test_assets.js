@@ -185,11 +185,11 @@
       });
     },
     startFromPersistedPreferences: function(codec) {
-      if (typeof global.readStreamingSettingsSnapshot !== 'function')
-        return Promise.reject(new Error('Persisted streaming preferences are unavailable'));
-      return global.readStreamingSettingsSnapshot().then(function(settings) {
-        return global.MoonlightLocalAudioTest.start(codec, settings);
-      });
+      var settings = global.configSummarySnapshot;
+      if (!settings || !settings.streamingEngine || !settings.audioPlaybackMode ||
+          !settings.audioConfig || !settings.dolbyChannelLayout)
+        return Promise.reject(new Error('The persisted streaming settings snapshot is not ready'));
+      return global.MoonlightLocalAudioTest.start(codec, settings);
     },
     stop: function() {
       if (activeEngine === 'EMSS') {
