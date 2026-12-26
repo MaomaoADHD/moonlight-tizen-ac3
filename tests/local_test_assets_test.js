@@ -136,8 +136,15 @@ async function main() {
   assert.strictEqual(emssStartArgs[7], 0, 'persisted EMSS backend must be retained');
   assert.strictEqual(emssStartArgs[8], 6);
   assert.strictEqual(emssStartArgs[9], 6);
-  assert.strictEqual(emssStartArgs[10], 0, 'Dolby layout must remain the persisted value');
-  assert.strictEqual(emssStartArgs[11], 'EMSS_OPUS_HARDWARE');
+  function readCString(pointer) {
+    let end = pointer;
+    while (heap[end] !== 0) end++;
+    return new TextDecoder().decode(heap.slice(pointer, end));
+  }
+  assert.strictEqual(readCString(emssStartArgs[10]), 'Normal',
+    'Dolby layout must remain the persisted value');
+  assert.strictEqual(readCString(emssStartArgs[11]), 'EMSS_OPUS_HARDWARE');
+  assert.strictEqual(emssStartArgs[12], 0);
   const heap = moduleApi.HEAPU8;
   assert.deepStrictEqual(Array.from(heap.slice(emssStartArgs[0], emssStartArgs[0] + videoData.length)),
     Array.from(videoData));
