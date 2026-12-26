@@ -32,8 +32,6 @@
 
 #define LOCAL_ESPLUS_SETUP_TIMEOUT_MS 10000
 #define LOCAL_ESPLUS_BACKPRESSURE_TIMEOUT_MS 1000
-#define LOCAL_ESPLUS_VIDEO_WIDTH 640
-#define LOCAL_ESPLUS_VIDEO_HEIGHT 360
 
 typedef struct {
     int width;
@@ -42,8 +40,8 @@ typedef struct {
 } local_video_description;
 
 typedef struct {
-    int width;
-    int height;
+    int x, y, width, height;
+    int viewport_width, viewport_height;
     int rc;
 } local_window_request;
 
@@ -133,6 +131,8 @@ typedef struct {
     uint8_t *audio_codec_data;
     size_t audio_codec_data_size;
     local_video_description video;
+    int video_x, video_y, video_width, video_height;
+    int viewport_width, viewport_height;
 } local_esplus_test;
 
 static int prepare_audio_route(local_esplus_test *test);
@@ -543,7 +543,7 @@ static void *create_window_main(void *opaque)
     local_window_request *request = (local_window_request *)opaque;
     local_ecore_context *ctx = &g_test.ecore;
     int screen_width = 0, screen_height = 0;
-    int video_width, video_height;
+    int video_x, video_y, video_width, video_height;
     wmp_esplus_call_result_t result;
 
     if (ctx->ecore_wl2_init() <= 0) {
@@ -575,18 +575,31 @@ static void *create_window_main(void *opaque)
     ctx->display_flush(ctx->display);
     if (ctx->display_sync) ctx->display_sync(ctx->display);
 
-    video_width = request->width < LOCAL_ESPLUS_VIDEO_WIDTH
-        ? request->width : LOCAL_ESPLUS_VIDEO_WIDTH;
-    video_height = request->height < LOCAL_ESPLUS_VIDEO_HEIGHT
-        ? request->height : LOCAL_ESPLUS_VIDEO_HEIGHT;
-    if (video_width > screen_width) video_width = screen_width;
-    if (video_height > screen_height) video_height = screen_height;
-
+    if (request->viewport_width <= 0 || request->viewport_height <= 0 ||
+        request->x < 0 || request->y < 0 ||
+        request->width <= 0 || request->height <= 0 ||
+        (int64_t)request->x + request->width > request->viewport_width ||
+        (int64_t)request->y + request->height > request->viewport_height) {
+        request->rc = -5;
+        return NULL;
+    }
+    video_x = (int)(((int64_t)request->x * screen_width +
+                     request->viewport_width / 2) / request->viewport_width);
+    video_y = (int)(((int64_t)request->y * screen_height +
+                     request->viewport_height / 2) / request->viewport_height);
+    video_width = (int)(((int64_t)request->width * screen_width +
+                         request->viewport_width / 2) / request->viewport_width);
+    video_height = (int)(((int64_t)request->height * screen_height +
+                          request->viewport_height / 2) / request->viewport_height);
+    if (video_x < 0 || video_y < 0 || video_width <= 0 || video_height <= 0 ||
+        (int64_t)video_x + video_width > screen_width ||
+        (int64_t)video_y + video_height > screen_height) {
+        request->rc = -5;
+        return NULL;
+    }
     result = wmp_esplus_adapter_set_ecore_display(
         &g_test.adapter, 1 /* OVERLAY */, ctx->window,
-        (screen_width - video_width) / 2,
-        (screen_height - video_height) / 2,
-        video_width, video_height);
+        video_x, video_y, video_width, video_height);
     if (result.status != WMP_ESPLUS_CALL_SUCCESS) {
         request->rc = -4;
         return NULL;
@@ -634,8 +647,12 @@ static int create_video_window(local_esplus_test *test)
     init_result = test->ecore.ecore_init();
     if (init_result <= 0) return -2;
     test->ecore.ecore_initialized = 1;
-    request.width = test->video.width;
-    request.height = test->video.height;
+    request.x = test->video_x;
+    request.y = test->video_y;
+    request.width = test->video_width;
+    request.height = test->video_height;
+    request.viewport_width = test->viewport_width;
+    request.viewport_height = test->viewport_height;
     request.rc = -99;
     test->ecore.main_loop_thread_safe_call_sync(create_window_main, &request);
     if (request.rc < 0) return request.rc;
@@ -1577,9 +1594,17 @@ int ml_local_esplus_test_start(
     ml_audio_playback_mode audio_playback_mode,
     int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,
     int optical_output_enabled, int legacy_mode_enabled, int game_mode_enabled,
-    int audio_sync_enabled, int video_sync_enabled)
+    int audio_sync_enabled, int video_sync_enabled,
+    int video_x, int video_y, int video_width, int video_height,
+    int viewport_width, int viewport_height)
 {
     int rc;
+    if (video_x < 0 || video_y < 0 || video_width != 480 ||
+        video_height != 360 || viewport_width <= 0 || viewport_height <= 0 ||
+        (int64_t)video_x + video_width > viewport_width ||
+        (int64_t)video_y + video_height > viewport_height)
+        return -18;
+
     pthread_mutex_lock(&g_test.control_mutex);
     if (g_test.worker_started) {
         if (!atomic_load_explicit(&g_test.worker_finished, memory_order_acquire)) {
@@ -1602,6 +1627,12 @@ int ml_local_esplus_test_start(
     g_test.bound = 0;
     g_test.player = NULL;
     g_test.video_submitted = 0;
+    g_test.video_x = video_x;
+    g_test.video_y = video_y;
+    g_test.video_width = video_width;
+    g_test.video_height = video_height;
+    g_test.viewport_width = viewport_width;
+    g_test.viewport_height = viewport_height;
     g_test.legacy_mode_enabled = legacy_mode_enabled != 0;
     g_test.game_mode_enabled = game_mode_enabled != 0;
     g_test.audio_sync_enabled = audio_sync_enabled != 0;

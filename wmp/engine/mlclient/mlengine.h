@@ -291,7 +291,9 @@ int ml_engine_local_esplus_test_start(
     ml_audio_playback_mode audio_playback_mode,
     int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,
     int optical_output_enabled, int legacy_mode_enabled, int game_mode_enabled,
-    int audio_sync_enabled, int video_sync_enabled);
+    int audio_sync_enabled, int video_sync_enabled,
+    int video_x, int video_y, int video_width, int video_height,
+    int viewport_width, int viewport_height);
 void ml_engine_local_esplus_test_stop(void);
 int ml_engine_local_esplus_test_state(void);
 size_t ml_engine_local_esplus_test_get_error(char *buffer, size_t capacity);
