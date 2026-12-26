@@ -25,19 +25,40 @@
   }
 
   function readFile(path, binary) {
-    var handle = null;
-    try {
-      handle = global.tizen.filesystem.openFile(path, 'r');
-      var value = binary ? handle.readData() : handle.readString();
-      if (binary ? (!(value instanceof Uint8Array) || !value.length)
-                 : (typeof value !== 'string' || !value.length))
-        throw new Error('Shared local-test resource is empty or has an invalid type: ' + path);
-      return value;
-    } finally {
-      if (handle) {
-        try { handle.close(); } catch (ignored) {}
+    return new Promise(function(resolve, reject) {
+      var handle = null;
+      var settled = false;
+      function finish(error, value) {
+        if (settled) return;
+        settled = true;
+        if (handle) {
+          try { handle.close(); } catch (closeError) {
+            if (!error) error = closeError;
+          }
+        }
+        if (error) reject(error);
+        else if (binary ? (!(value instanceof Uint8Array) || !value.length)
+                        : (typeof value !== 'string' || !value.length))
+          reject(new Error('Shared local-test resource is empty or has an invalid type: ' + path));
+        else resolve(value);
       }
-    }
+      try {
+        handle = global.tizen.filesystem.openFile(path, 'r');
+        if (binary) {
+          if (typeof handle.readDataNonBlocking !== 'function')
+            throw new Error('Tizen 5.0 binary file reader is unavailable');
+          handle.readDataNonBlocking(function(value) { finish(null, value); },
+            function(error) { finish(error); });
+        } else {
+          if (typeof handle.readStringNonBlocking !== 'function')
+            throw new Error('Tizen 5.0 text file reader is unavailable');
+          handle.readStringNonBlocking(function(value) { finish(null, value); },
+            function(error) { finish(error); });
+        }
+      } catch (error) {
+        finish(error);
+      }
+    });
   }
 
   function load(codec) {
@@ -46,22 +67,27 @@
     if (!key) return Promise.reject(new Error('Unsupported local-test audio codec'));
     try {
       var root = sharedRoot();
-      var assets = {
-        videoData: readFile(root + FILES.video, true),
-        audioData: readFile(root + FILES[key], true),
-        videoIndex: readFile(root + FILES.videoIndex, false),
-        audioIndex: readFile(root + FILES[key + 'Index'], false),
-        audioCodec: key === 'ac3' ? 1 : 2
-      };
-      var vi = JSON.parse(assets.videoIndex);
-      var ai = JSON.parse(assets.audioIndex);
-      if (vi.codec !== 'h264' || vi.media_size !== assets.videoData.length ||
-          vi.packet_count !== vi.packets.length)
-        throw new Error('Shared H.264 media and packet index do not match');
-      if (ai.codec !== key || ai.media_size !== assets.audioData.length ||
-          ai.packet_count !== ai.packets.length || ai.channels !== 6 || ai.sample_rate !== 48000)
-        throw new Error('Selected audio media and packet index do not match');
-      return Promise.resolve(assets);
+      return Promise.all([
+        readFile(root + FILES.video, true),
+        readFile(root + FILES[key], true),
+        readFile(root + FILES.videoIndex, false),
+        readFile(root + FILES[key + 'Index'], false)
+      ]).then(function(values) {
+        var assets = {
+          videoData: values[0], audioData: values[1],
+          videoIndex: values[2], audioIndex: values[3],
+          audioCodec: key === 'ac3' ? 1 : 2
+        };
+        var vi = JSON.parse(assets.videoIndex);
+        var ai = JSON.parse(assets.audioIndex);
+        if (vi.codec !== 'h264' || vi.media_size !== assets.videoData.length ||
+            vi.packet_count !== vi.packets.length)
+          throw new Error('Shared H.264 media and packet index do not match');
+        if (ai.codec !== key || ai.media_size !== assets.audioData.length ||
+            ai.packet_count !== ai.packets.length || ai.channels !== 6 || ai.sample_rate !== 48000)
+          throw new Error('Selected audio media and packet index do not match');
+        return assets;
+      });
     } catch (error) {
       return Promise.reject(error);
     }
@@ -153,7 +179,6 @@
       if (activeEngine === 'EMSS') {
         if (global.Module && typeof global.Module._ml_local_emss_test_stop === 'function')
           global.Module._ml_local_emss_test_stop();
-        activeEngine = null;
         return Promise.resolve({stopping: true});
       }
       if (activeEngine === 'ESPLUSPLAYER') {
@@ -174,7 +199,9 @@
         var Module = global.Module;
         if (!Module || typeof Module._ml_local_emss_test_state !== 'function')
           throw new Error('EMSS local-test state API is unavailable');
-        return Promise.resolve({engine: activeEngine, state: Module._ml_local_emss_test_state()});
+        var state = Module._ml_local_emss_test_state();
+        if (state === 4 || state === 5) activeEngine = null;
+        return Promise.resolve({engine: activeEngine, state: state});
       }
       if (activeEngine === 'ESPLUSPLAYER') return global.ESPlusPlayerTransport.localTestStatus();
       return Promise.resolve({engine: null, state: 0});
