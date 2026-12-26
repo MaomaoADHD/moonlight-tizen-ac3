@@ -793,6 +793,11 @@
             </div>
           </div>
           <div id="advancedSettings" class="settings-options">
+            <div class="setting-option" id="localAudioTestOption">
+              <label data-i18n="Local Sound Test">Local Sound Test</label>
+              <span class="mdl-list__item-text-body" data-i18n="Select the audio track to play through the TV&#39;s current audio configuration.">Select the audio track to play through the TV's current audio configuration.</span>
+              <div><button type="button" id="localAudioTestBtn" class="mdl-button mdl-js-button mdl-button--raised mdl-button--colored mdl-js-ripple-effect" data-i18n="Local Sound Test">Local Sound Test</button></div>
+            </div>
 
             <div class="setting-option">
               <label><span data-i18n="Streaming engine">Streaming engine</span>
@@ -1064,6 +1069,7 @@
   <script type="text/javascript" src="platform/screensaver.js"></script>
   <script type="text/javascript" src="platform/navigation.js"></script>
   <script type="text/javascript" src="platform/remote_controller.js"></script>
+  <script type="text/javascript" src="platform/local_audio_test_dialog.js"></script>
   <script type="text/javascript" src="static/js/utils.js"></script>
   <!-- Network discovery scripts are loaded on demand after known hosts are checked. -->
   <div id="popup-layer">
@@ -1080,6 +1086,29 @@
     <div id="regenerateAppImagesTooltip" class="mdl-tooltip" for="regenerateAppImagesBtn" data-i18n="Regenerate app image thumbnails">Regenerate app image thumbnails</div>
     <div id="supportTooltip" class="mdl-tooltip" for="supportBtn" data-i18n="Support">Support</div>
     <div id="restoreDefaultsTooltip" class="mdl-tooltip" for="restoreDefaultsBtn" data-i18n="Restore Defaults">Restore Defaults</div>
+  <div id="localAudioTestOverlay" class="dialog-overlay local-audio-test-overlay">
+    <dialog id="localAudioTestDialog" class="mdl-dialog local-audio-test-dialog">
+      <h3 class="mdl-dialog__title" data-i18n="Local Sound Test">Local Sound Test</h3>
+      <div class="mdl-dialog__content local-audio-test-content">
+        <p data-i18n="Select AC-3 or Opus, then select Play.">Select AC-3 or Opus, then select Play.</p>
+        <div class="local-audio-test-track">
+          <label for="localAudioTestCodec" data-i18n="Audio track">Audio track</label>
+          <select id="localAudioTestCodec" class="local-audio-test-select" tabindex="0">
+            <option value="AC-3">AC-3</option>
+            <option value="Opus">Opus</option>
+          </select>
+        </div>
+        <p id="localAudioTestStatus" class="local-audio-test-status" role="status" aria-live="polite"></p>
+        <pre id="localAudioTestError" class="local-audio-test-error" hidden></pre>
+      </div>
+      <div class="mdl-dialog__actions">
+        <button type="button" id="localAudioTestPlay" class="mdl-button mdl-js-button mdl-button--raised mdl-button--colored mdl-js-ripple-effect" data-i18n="Play">Play</button>
+        <button type="button" id="localAudioTestStop" class="mdl-button mdl-js-button mdl-button--raised mdl-js-ripple-effect" data-i18n="Stop" disabled>Stop</button>
+        <button type="button" id="localAudioTestClose" class="mdl-button mdl-js-button mdl-button--raised mdl-js-ripple-effect" data-i18n="Close">Close</button>
+      </div>
+    </dialog>
+  </div>
+
   <div id="addHostDialogOverlay" class="dialog-overlay">
     <dialog id="addHostDialog" class="mdl-dialog">
       <h3 id="addHostDialogTitle" class="mdl-dialog__title" data-i18n="Add Host">Add Host</h3>
