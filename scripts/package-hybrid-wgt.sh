@@ -363,12 +363,13 @@ with zipfile.ZipFile(sys.argv[1]) as package:
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
     if pdb_files:
         raise SystemExit("WMP TPK contains forbidden debug symbol files: " + ", ".join(pdb_files))
-    required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "shared/res/WmpService.png", "tizen-manifest.xml"}
+    required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "shared/res/WmpService.png", "tizen-manifest.xml", "shared/res/local-test/LFE-SBR-video.h264", "shared/res/local-test/LFE-SBR-audio.ac3", "shared/res/local-test/LFE-SBR-audio.opus", "shared/res/local-test/LFE-SBR-video-index.json", "shared/res/local-test/LFE-SBR-ac3-index.json", "shared/res/local-test/LFE-SBR-opus-index.json"}
     missing = sorted(required - names)
     if missing:
         raise SystemExit("WMP TPK is missing: " + ", ".join(missing))
-    if not package.read("bin/MoonlightHost.dll") or not package.read("res/lib/libmlengine_legacy.so") or not package.read("res/lib/libmlengine_tizen10.so"):
-        raise SystemExit("WMP TPK contains an empty managed host or engine library")
+    nonempty = ["bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so"] + sorted(required - {"tizen-manifest.xml"})
+    if any(not package.read(name) for name in nonempty):
+        raise SystemExit("WMP TPK contains an empty required managed, native, or shared resource")
     manifest = ET.fromstring(package.read("tizen-manifest.xml"))
     apps = [n for n in manifest.iter() if n.tag.endswith("service-application")]
     app_by_id = {app.get("appid"): app for app in apps}
@@ -643,6 +644,23 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
     missing = sorted(required - names)
     if missing:
         raise SystemExit("Final signed hybrid WGT missing: " + ", ".join(missing))
+    duplicated_test_assets = sorted(
+        "res/wgt/static/res/" + name
+        for name in (
+            "LFE-SBR-video.h264",
+            "LFE-SBR-audio.ac3",
+            "LFE-SBR-audio.opus",
+            "LFE-SBR-video-index.json",
+            "LFE-SBR-ac3-index.json",
+            "LFE-SBR-opus-index.json",
+        )
+        if "res/wgt/static/res/" + name in names
+    )
+    if duplicated_test_assets:
+        raise SystemExit(
+            "Local-test assets must exist only in shared/res, not in the Web payload: "
+            + ", ".join(duplicated_test_assets)
+        )
 
     ds = "{http://www.w3.org/2000/09/xmldsig#}"
     for signature_name in ("author-signature.xml", "signature1.xml"):
