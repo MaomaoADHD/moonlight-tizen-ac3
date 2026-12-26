@@ -50,11 +50,17 @@ public:
   }
 
   bool InitializeOpus(const OPUS_MULTISTREAM_CONFIGURATION* config, int channels) {
-    return InitializeOpus(config, channels, 48000, true);
+    return InitializeOpus(config, channels, 48000, true, 0);
   }
 
   bool InitializeOpus(const OPUS_MULTISTREAM_CONFIGURATION* config, int channels,
                       int outputSampleRate, bool prepareUpmix) {
+    return InitializeOpus(config, channels, outputSampleRate, prepareUpmix, 0);
+  }
+
+  bool InitializeOpus(const OPUS_MULTISTREAM_CONFIGURATION* config, int channels,
+                      int outputSampleRate, bool prepareUpmix,
+                      uint16_t preSkipSamples) {
     Cleanup();
     if (!config || channels != config->channelCount ||
         (channels != 1 && channels != 2 && channels != 6 && channels != 8) ||
@@ -75,7 +81,8 @@ public:
     uint8_t* head = m_Context->extradata;
     std::memcpy(head, "OpusHead", 8);
     head[8] = 1; head[9] = static_cast<uint8_t>(channels);
-    head[10] = head[11] = 0;
+    head[10] = static_cast<uint8_t>(preSkipSamples & 0xff);
+    head[11] = static_cast<uint8_t>((preSkipSamples >> 8) & 0xff);
     head[12] = 0x80; head[13] = 0xBB; head[14] = head[15] = 0;
     head[16] = head[17] = 0;
     head[18] = channels <= 2 ? 0 : 255;
@@ -133,7 +140,8 @@ public:
   }
 
   bool Decode(const uint8_t* data, int size, std::vector<int16_t>& pcm,
-              int& samples, bool stats) {
+              int& samples, bool stats, uint32_t skipSamples = 0,
+              uint32_t discardPaddingSamples = 0) {
     const bool upmixEnabled = m_UpmixEnabled.load(std::memory_order_acquire);
     pcm.clear();
     samples = 0;
@@ -147,6 +155,19 @@ public:
       return false;
     }
     std::memcpy(packet->data, data, static_cast<size_t>(size));
+    if (skipSamples != 0 || discardPaddingSamples != 0) {
+      uint8_t* trim = av_packet_new_side_data(packet, AV_PKT_DATA_SKIP_SAMPLES, 10);
+      if (!trim) {
+        av_packet_free(&packet);
+        return false;
+      }
+      for (int i = 0; i < 4; ++i) {
+        trim[i] = static_cast<uint8_t>((skipSamples >> (i * 8)) & 0xff);
+        trim[4 + i] = static_cast<uint8_t>((discardPaddingSamples >> (i * 8)) & 0xff);
+      }
+      trim[8] = 0;
+      trim[9] = 0;
+    }
     const int sent = avcodec_send_packet(m_Context, packet);
     av_packet_free(&packet);
     if (sent < 0) return false;
@@ -572,16 +593,22 @@ private:
 /* The manually mapped host does not run C++ global constructors. */
 static DolbyPcmDecoder* s_decoder;
 static std::vector<int16_t>* s_pcm;
-extern "C" int dolby_pcm_decoder_init_opus(const void* opusConfiguration, int channels) {
+extern "C" int dolby_pcm_decoder_init_opus_with_preskip(
+    const void* opusConfiguration, int channels, uint16_t preSkipSamples) {
   dolby_pcm_decoder_cleanup();
   s_decoder = new (std::nothrow) DolbyPcmDecoder();
   s_pcm = new (std::nothrow) std::vector<int16_t>();
   if (!s_decoder || !s_pcm ||
       !s_decoder->InitializeOpus(
-        static_cast<const OPUS_MULTISTREAM_CONFIGURATION*>(opusConfiguration), channels)) {
+        static_cast<const OPUS_MULTISTREAM_CONFIGURATION*>(opusConfiguration),
+        channels, 48000, true, preSkipSamples)) {
     dolby_pcm_decoder_cleanup(); return -1;
   }
   return 0;
+}
+extern "C" int dolby_pcm_decoder_init_opus(
+    const void* opusConfiguration, int channels) {
+  return dolby_pcm_decoder_init_opus_with_preskip(opusConfiguration, channels, 0);
 }
 extern "C" int dolby_pcm_decoder_init(int eac3, int channels) {
   dolby_pcm_decoder_cleanup();
@@ -592,18 +619,24 @@ extern "C" int dolby_pcm_decoder_init(int eac3, int channels) {
   }
   return 0;
 }
-extern "C" int dolby_pcm_decoder_init_pulseaudio_opus(
-    const void* opusConfiguration, int channels, int outputSampleRate) {
+extern "C" int dolby_pcm_decoder_init_pulseaudio_opus_with_preskip(
+    const void* opusConfiguration, int channels, int outputSampleRate,
+    uint16_t preSkipSamples) {
   dolby_pcm_decoder_cleanup();
   s_decoder = new (std::nothrow) DolbyPcmDecoder();
   s_pcm = new (std::nothrow) std::vector<int16_t>();
   if (!s_decoder || !s_pcm ||
       !s_decoder->InitializeOpus(
         static_cast<const OPUS_MULTISTREAM_CONFIGURATION*>(opusConfiguration),
-        channels, outputSampleRate, true)) {
+        channels, outputSampleRate, true, preSkipSamples)) {
     dolby_pcm_decoder_cleanup(); return -1;
   }
   return 0;
+}
+extern "C" int dolby_pcm_decoder_init_pulseaudio_opus(
+    const void* opusConfiguration, int channels, int outputSampleRate) {
+  return dolby_pcm_decoder_init_pulseaudio_opus_with_preskip(
+      opusConfiguration, channels, outputSampleRate, 0);
 }
 extern "C" int dolby_pcm_decoder_init_pulseaudio(
     int eac3, int channels, int outputSampleRate) {
@@ -627,13 +660,20 @@ extern "C" int dolby_pcm_decoder_get_upmix_failure(int* failureCode, uint32_t* f
   *failureCount = s_decoder->UpmixFailureCount();
   return 0;
 }
-extern "C" int dolby_pcm_decoder_process(const uint8_t* data, int size, int stats,
-    const int16_t** pcm, int* samples) {
+extern "C" int dolby_pcm_decoder_process_with_trim(
+    const uint8_t* data, int size, int stats, uint32_t skipSamples,
+    uint32_t discardPaddingSamples, const int16_t** pcm, int* samples) {
   if (!pcm || !samples || !s_decoder || !s_pcm) return -1;
   *pcm = nullptr; *samples = 0;
-  if (!s_decoder->Decode(data, size, *s_pcm, *samples, stats != 0)) return -1;
+  if (!s_decoder->Decode(data, size, *s_pcm, *samples, stats != 0,
+                         skipSamples, discardPaddingSamples)) return -1;
   *pcm = s_pcm->empty() ? nullptr : s_pcm->data();
   return 0;
+}
+extern "C" int dolby_pcm_decoder_process(const uint8_t* data, int size, int stats,
+    const int16_t** pcm, int* samples) {
+  return dolby_pcm_decoder_process_with_trim(
+      data, size, stats, 0, 0, pcm, samples);
 }
 extern "C" uint32_t dolby_pcm_decoder_average_latency_us(void) {
   return s_decoder ? s_decoder->AverageUs() : 0;
