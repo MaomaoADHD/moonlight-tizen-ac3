@@ -334,6 +334,9 @@ require("local_test_start" in wmp_transport and
         "localTestLifecycleLease" in wmp_transport and
         "startFromPersistedPreferences" in asset_bridge,
         "ESPlus local-test commands must require the explicit WMP lifecycle lease and use saved preferences")
+require("startSessionPending || startSessionAccepted || sessionAcceptedForRelease" in wmp_transport and
+        "sessionLifecycleActive || startSessionAccepted || sessionAcceptedForRelease" not in wmp_transport,
+        "the local-test lease must own its prepared WMP lifecycle without being mistaken for a streaming session")
 require('src="platform/local_test_assets.js"' in html,
         "the shared local-test loader must be loaded by the WebApp")
 require("res/wgt/static/res/LFE-SBR-" not in asset_bridge,
