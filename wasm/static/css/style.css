@@ -2634,7 +2634,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     border: 1px solid #FFA620;
 }
 #selectStreamingEngine, #selectResolution, #selectFramerate, #selectBitrate, #selectLanguage, #selectAmbientBackground, #selectConfigSummaryPosition, #selectUiViewport, #removeAllHostsBtn,
-#selectAudioBackend, #selectAudio, #selectDolbyChannelLayout, #selectAudioJitter, #selectCodec, #selectPerformanceStatsPosition, #selectPerformanceStatsOpacity, #selectMouseEmulationStick, #selectLeftStickDeadzone, #selectRightStickDeadzone, #navigationGuideBtn,
+#selectAudioBackend, #selectAudio, #selectDolbyChannelLayout, #selectLocalAudioTestCodec, #selectAudioJitter, #selectCodec, #selectPerformanceStatsPosition, #selectPerformanceStatsOpacity, #selectMouseEmulationStick, #selectLeftStickDeadzone, #selectRightStickDeadzone, #navigationGuideBtn,
 #checkUpdatesBtn, #restartAppBtn {
     font-size: 1.45rem;
     letter-spacing: 0.5px;
@@ -2760,7 +2760,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 }
 .videoResolutionMenu, .videoFramerateMenu, .videoBitrateMenu, .performanceStatsOpacityMenu,
 .leftStickDeadzoneMenu, .rightStickDeadzoneMenu,
-.languageMenu, .audioBackendMenu, .audioConfigMenu, .dolbyChannelLayoutMenu, .audioJitterMenu,
+.languageMenu, .audioBackendMenu, .audioConfigMenu, .dolbyChannelLayoutMenu, .localAudioTestCodecMenu, .audioJitterMenu,
 .videoCodecMenu, .performanceStatsPositionMenu, .configSummaryPositionMenu, .uiViewportMenu,
 .mouseEmulationStickMenu, .mdl-menu__container {
     width: 59.4% !important;
@@ -2768,7 +2768,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 
 .videoResolutionMenu, .videoFramerateMenu, .videoBitrateMenu, .performanceStatsOpacityMenu,
 .leftStickDeadzoneMenu, .rightStickDeadzoneMenu,
-.languageMenu, .streamingEngineMenu, .ambientBackgroundMenu, .audioBackendMenu, .audioConfigMenu, .dolbyChannelLayoutMenu, .audioJitterMenu,
+.languageMenu, .streamingEngineMenu, .ambientBackgroundMenu, .audioBackendMenu, .audioConfigMenu, .dolbyChannelLayoutMenu, .localAudioTestCodecMenu, .audioJitterMenu,
 .videoCodecMenu, .performanceStatsPositionMenu, .configSummaryPositionMenu, .uiViewportMenu,
 .mouseEmulationStickMenu, .mdl-menu__outline {
     width: 100% !important;
@@ -2891,7 +2891,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 }
 #streamingEngineMenu > #selectStreamingEngine, #videoResolutionMenu > #selectResolution, #videoFramerateMenu > #selectFramerate,
 #videoBitrateMenu > #selectBitrate, #languageMenu > #selectLanguage,
-#ambientBackgroundMenu > #selectAmbientBackground, #configSummaryPositionMenu > #selectConfigSummaryPosition, #uiViewportMenu > #selectUiViewport, #audioBackendMenu > #selectAudioBackend, #audioConfigMenu > #selectAudio,
+#ambientBackgroundMenu > #selectAmbientBackground, #configSummaryPositionMenu > #selectConfigSummaryPosition, #uiViewportMenu > #selectUiViewport, #audioBackendMenu > #selectAudioBackend, #audioConfigMenu > #selectAudio, .local-audio-test-codec-menu > #selectLocalAudioTestCodec,
 #configSummaryPositionMenu > #selectConfigSummaryPosition, #dolbyChannelLayoutMenu > #selectDolbyChannelLayout,
 #audioJitterMenu > #selectAudioJitter, #videoCodecMenu > #selectCodec,
 #performanceStatsPositionMenu > #selectPerformanceStatsPosition,
@@ -3684,13 +3684,39 @@ html:not(.streaming-active) body * {
 .local-audio-test-codec-menu { position: relative; }
 #selectLocalAudioTestCodec {
     min-width: 190px;
+    height: 60px;
     padding: 0 12px;
     color: var(--theme-text-primary);
     border-bottom: 1px solid var(--theme-border);
     text-align: left;
-    font-size: 1.35rem;
+    text-indent: 36px;
+    font-size: 1.45rem;
+    letter-spacing: 0.5px;
+    box-sizing: border-box;
 }
 .localAudioTestCodecMenu { min-width: 190px; }
+.local-audio-test-dialog > .mdl-dialog__actions {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 24px;
+    padding: 8px 16px 16px;
+}
+.local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon {
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    flex: 0 0 56px;
+    margin: 0;
+    padding: 0;
+    border-radius: 50%;
+    color: var(--theme-text-primary);
+    background-color: var(--theme-surface);
+}
+.local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon .material-icons {
+    font-size: 30px;
+    line-height: 56px;
+}
 .local-audio-test-status { min-height: 1.5em; white-space: pre-wrap; }
 .local-audio-test-error {
     max-height: 180px;
