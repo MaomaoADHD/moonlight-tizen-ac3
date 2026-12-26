@@ -7,6 +7,7 @@ cc -std=c11 -Wall -Wextra -Werror -I"$ROOT/common" \
   "$ROOT/common/audio_route_policy.c" "$ROOT/tests/audio_route_policy_test.c" \
   -o "$POLICY_TMP/audio-route-policy-test"
 "$POLICY_TMP/audio-route-policy-test"
+node "$ROOT/tests/local_test_assets_test.js"
 python3 "$ROOT/tests/local_media_engine_contract_test.py"
 bash "$ROOT/wmp/tests/local_test_feeder_test.sh"
 # Exercises both ESPlus ABI families with dynamically loaded mock libraries,
