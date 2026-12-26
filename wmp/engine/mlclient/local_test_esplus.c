@@ -4,6 +4,10 @@
 #include "wmp_esplus_abi.h"
 #include "wmp_esplus_adapter.h"
 #include "local_test_feeder.h"
+#include "dolby_pcm_decoder.h"
+#include "opus_eac3_transcoder.h"
+#include "Limelight.h"
+#include "../../../moonlight-common-c/src/FfmpegOpusMapping.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -100,6 +104,10 @@ typedef struct {
     size_t video_size;
     uint8_t *audio_data;
     size_t audio_size;
+    uint8_t *converted_audio_data;
+    size_t converted_audio_size;
+    ml_local_test_packet *converted_audio_packets;
+    size_t converted_audio_count;
     ml_local_test_packet *video_packets;
     size_t video_count;
     ml_local_test_packet *audio_packets;
@@ -107,6 +115,9 @@ typedef struct {
     int64_t timestamp_origin_us;
     int audio_codec;
     int audio_channels;
+    int requested_output_channels;
+    int upmix_enabled;
+    int pulse_audio_active;
     ml_audio_route_result audio_route;
     uint16_t opus_pre_skip_samples;
     int audio_sample_rate;
@@ -293,11 +304,18 @@ static void cleanup_payloads(local_esplus_test *test)
     free(test->audio_packets);
     free(test->video_data);
     free(test->audio_data);
+    free(test->converted_audio_data);
+    free(test->converted_audio_packets);
     free(test->audio_codec_data);
     test->video_packets = NULL;
     test->audio_packets = NULL;
     test->video_data = NULL;
     test->audio_data = NULL;
+    test->converted_audio_data = NULL;
+    test->converted_audio_packets = NULL;
+    test->converted_audio_size = 0;
+    test->converted_audio_count = 0;
+    test->pulse_audio_active = 0;
     test->audio_codec_data = NULL;
     test->video_count = test->audio_count = 0;
     test->video_size = test->audio_size = 0;
@@ -1091,12 +1109,12 @@ static int validate_input(local_esplus_test *test,
                                          &test->audio_route);
     if (routeStatus != ML_AUDIO_ROUTE_OK) return -15;
     if (test->audio_route.output_format == ML_AUDIO_OUTPUT_NONE) return -16;
-    if (test->audio_route.processing != ML_AUDIO_PROCESS_NONE ||
-        (test->audio_route.output_format != ML_AUDIO_OUTPUT_OPUS &&
-         test->audio_route.output_format != ML_AUDIO_OUTPUT_AC3)) {
-        /* Do not silently substitute compressed DIRECT for the saved route. */
+    if (test->audio_route.output_format != ML_AUDIO_OUTPUT_OPUS &&
+        test->audio_route.output_format != ML_AUDIO_OUTPUT_AC3 &&
+        test->audio_route.output_format != ML_AUDIO_OUTPUT_EAC3 &&
+        test->audio_route.output_format != ML_AUDIO_OUTPUT_PCM_S16 &&
+        test->audio_route.output_format != ML_AUDIO_OUTPUT_PULSEAUDIO)
         return -17;
-    }
     if (audio_codec == 2 &&
         (audio_codec_data_size > UINT32_MAX ||
          !validate_opus_head(audio_codec_data, audio_codec_data_size,
@@ -1149,6 +1167,8 @@ static int validate_input(local_esplus_test *test,
     }
     test->audio_codec = audio_codec;
     test->audio_channels = audio_channels;
+    test->requested_output_channels = requested_output_channels;
+    test->upmix_enabled = (ml_engine_get_surround_upmix_status() & 4) != 0;
     test->audio_sample_rate = audio_sample_rate;
     return 0;
 }
