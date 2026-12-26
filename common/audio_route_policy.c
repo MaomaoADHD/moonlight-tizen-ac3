@@ -254,10 +254,10 @@ static ml_audio_route_status resolve_esplus(
     /* This is an eligibility declaration only. The ESPlus worker must wait
      * for the real NOT_SUPPORTED_FORMAT callback during preroll before using it. */
     result->opus_esplus_preroll_fallback_eligible = 1;
-    if (!capability_check(caps->opus_decoder, ML_AUDIO_REQUIRE_OPUS_DECODER,
-                          &result->runtime_requirements) ||
-        !capability_check(caps->esplus_pcm, ML_AUDIO_REQUIRE_ESPLUS_PCM,
-                          &result->runtime_requirements)) {
+    /* Conditional fallback prerequisites are checked only if ESPlus
+     * actually rejects Opus during preroll and recovery is attempted. */
+    if (caps->opus_decoder == ML_AUDIO_CAP_UNAVAILABLE ||
+        caps->esplus_pcm == ML_AUDIO_CAP_UNAVAILABLE) {
         result->opus_esplus_preroll_fallback_eligible = 0;
     }
     return ML_AUDIO_ROUTE_OK;
