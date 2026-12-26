@@ -1592,6 +1592,8 @@
         command === 'get_tv_audio_diagnostics') return 'diagnostic';
     if (command === 'set_app_lifetime') return 'application-startup';
     if (command === 'shutdown_app') return 'application-shutdown';
+    if (command === 'local_test_start' || command === 'local_test_stop' ||
+        command === 'local_test_status') return 'local-test';
     return null;
   }
 
@@ -1614,6 +1616,10 @@
       throw makeError(command + ' rejected: application backend startup was not explicitly requested');
     if (authorization === 'application-shutdown' && (!applicationShutdownInProgress || !applicationLifetimeActive))
       throw makeError(command + ' rejected: application backend shutdown was not explicitly requested');
+    if (authorization === 'local-test' &&
+        (!localTestLifecycleLease || localTestLifecycleStarting ||
+         sessionLifecycleActive || startSessionAccepted || sessionAcceptedForRelease))
+      throw makeError(command + ' rejected: no exclusive local-test WMP lifecycle lease is active');
     if (command === 'release_session' && !sessionAcceptedForRelease)
       throw makeError(command + ' rejected: there is no accepted WMP session to release');
     if (command === 'cancel_request' && !applicationLifetimeActive && !sessionLifecycleActive)
@@ -1664,7 +1670,9 @@
       command === 'cancel_request' || command === 'probe_esplus' ||
       command === 'stun' || command === 'wake_on_lan' || command === 'probe_host' ||
       command === 'get_surround_upmix_status' ||
-      command === 'set_surround_upmix_enabled';
+      command === 'set_surround_upmix_enabled' ||
+      command === 'local_test_start' || command === 'local_test_stop' ||
+      command === 'local_test_status';
     var requestPayload = payload && typeof payload === 'object' ? Object.assign({}, payload) : {};
     if (engineCommands) {
       try {
@@ -2998,6 +3006,11 @@
       return request('get_tv_audio_diagnostics', {expectedChannels: expectedChannels});
     },
     getSurroundUpmixStatus: function() { return request('get_surround_upmix_status'); },
+    startLocalTest: function(parameters) {
+      return request('local_test_start', parameters || {});
+    },
+    stopLocalTest: function() { return request('local_test_stop'); },
+    localTestStatus: function() { return request('local_test_status'); },
     setSurroundUpmixEnabled: function(enabled) {
       return request('set_surround_upmix_enabled', {enabled: enabled ? 1 : 0});
     },
