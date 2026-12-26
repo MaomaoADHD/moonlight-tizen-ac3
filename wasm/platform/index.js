@@ -3873,6 +3873,8 @@ function updateGamepadTestButtonVisibility() {
     (!hostGrid || window.getComputedStyle(hostGrid).display === 'none');
   var button = document.getElementById('gamepadTestBtn');
   if (button) button.hidden = !(connected && (onHostsView || onAppsView));
+  var localAudioTestButton = document.getElementById('localAudioTestBtn');
+  if (localAudioTestButton) localAudioTestButton.hidden = !(onHostsView || onAppsView);
 }
 
 // Consume gamepad input exclusively while the controller test modal is open.
