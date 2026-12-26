@@ -94,7 +94,7 @@ namespace MoonlightWmpHost
             [DataMember(Name = "discard_padding_samples")] internal uint DiscardPaddingSamples;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
+        [StructLayout(LayoutKind.Sequential, Pack = 8)]
         private struct NativeLocalTestPacketIndex
         {
             internal uint Offset;
@@ -2702,6 +2702,20 @@ namespace MoonlightWmpHost
             }
         }
 
+        private static void ValidateNativeLocalTestPacketIndexLayout()
+        {
+            string[] fields = { "Offset", "Size", "PtsUs", "DtsUs", "DurationUs",
+                "Keyframe", "SkipSamples", "DiscardPaddingSamples" };
+            int[] offsets = { 0, 4, 8, 16, 24, 32, 36, 40 };
+            for (int i = 0; i < fields.Length; i++)
+            {
+                if (Marshal.OffsetOf(typeof(NativeLocalTestPacketIndex), fields[i]).ToInt32() != offsets[i])
+                    throw new InvalidOperationException("Native local-test packet-index ABI offset mismatch at " + fields[i]);
+            }
+            if (Marshal.SizeOf(typeof(NativeLocalTestPacketIndex)) != 48)
+                throw new InvalidOperationException("Native local-test packet-index ABI size mismatch");
+        }
+
         private static void WriteNativeIndex(IntPtr destination, NativeLocalTestPacketIndex[] packets)
         {
             int stride = Marshal.SizeOf(typeof(NativeLocalTestPacketIndex));
@@ -2771,6 +2785,7 @@ namespace MoonlightWmpHost
                         throw new InvalidDataException("A selected local-test media resource is empty");
 
                     byte[] codecData = codec == 2 ? DecodeHex(audioIndex.CodecDataHex) : new byte[0];
+                    ValidateNativeLocalTestPacketIndexLayout();
                     NativeLocalTestPacketIndex[] videoPackets = ConvertLocalTestIndex(videoIndex);
                     NativeLocalTestPacketIndex[] audioPackets = ConvertLocalTestIndex(audioIndex);
 
