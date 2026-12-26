@@ -2711,6 +2711,13 @@ namespace MoonlightWmpHost
         {
             lock (LocalTestGate)
             {
+                if (!App.InitializeEngine(Arg(bundle, "engineVariant")))
+                {
+                    Respond(appId, remotePort, id, "error",
+                        "{\\"error\\":\\"native_engine_unavailable\\",\\"detail\\":" +
+                        JsonQuote(_loadError) + "}");
+                    return;
+                }
                 EngineApi engine = _engine;
                 if (engine == null || engine.LocalEsplusTestStart == null ||
                     engine.LocalEsplusTestStop == null || engine.LocalEsplusTestState == null ||
