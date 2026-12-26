@@ -1544,7 +1544,7 @@ function loadConfigSummarySettings(callback) {
 // until both pointer hover and keyboard focus have left the activated button.
 function installNavigationTooltipActionHiding() {
   const navigationButtonSelector =
-    '#goBackBtn, #settingsBtn, #refreshHostsBtn, #gamepadTestBtn, #regenerateAppImagesBtn, ' +
+    '#goBackBtn, #settingsBtn, #refreshHostsBtn, #gamepadTestBtn, #localAudioTestBtn, #regenerateAppImagesBtn, ' +
     '#supportBtn, #restoreDefaultsBtn, #updateAppBtn';
 
   document.addEventListener('click', function(event) {
