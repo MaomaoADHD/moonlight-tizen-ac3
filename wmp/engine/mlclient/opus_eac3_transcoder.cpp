@@ -56,14 +56,16 @@ OpusDolbyTranscoder::~OpusDolbyTranscoder() {
 
 void OpusDolbyTranscoder::SetUpmixEnabled(bool enabled) {
   if (enabled && m_UpmixFailed.load(std::memory_order_acquire)) return;
-  m_UpmixEnabled.store(enabled && m_Channels > 2, std::memory_order_release);
+  m_UpmixEnabled.store(enabled && m_InputChannels >= 6 && m_Channels >= 6,
+    std::memory_order_release);
 }
 
 bool OpusDolbyTranscoder::Initialize(
   const void* opusConfiguration,
   int outputChannels,
   bool useBackSurround,
-  bool eac3
+  bool eac3,
+  uint16_t preSkipSamples
 ) {
   Cleanup();
   m_UpmixFilter.ResetFailureDiagnostic();
@@ -86,7 +88,6 @@ bool OpusDolbyTranscoder::Initialize(
     static_cast<const OPUS_MULTISTREAM_CONFIGURATION*>(opusConfiguration);
   if (opusConfig == nullptr ||
       (opusConfig->channelCount != 2 && opusConfig->channelCount != 6 && opusConfig->channelCount != 8) ||
-      opusConfig->channelCount != outputChannels ||
       (outputChannels != 2 && outputChannels != 6 && outputChannels != 8) ||
       (outputChannels == 8 && !eac3) ||
       opusConfig->streams <= 0 ||
@@ -96,6 +97,7 @@ bool OpusDolbyTranscoder::Initialize(
     return false;
   }
 
+  m_InputChannels = opusConfig->channelCount;
   m_Channels = outputChannels;
   m_ChannelLayout = outputChannels == 2 ? AV_CH_LAYOUT_STEREO :
     (outputChannels == 8 ? AV_CH_LAYOUT_7POINT1 :
@@ -126,7 +128,8 @@ bool OpusDolbyTranscoder::Initialize(
   // FFmpeg 9.0.2 libopusdec applies its six-channel Vorbis permutation even
   // to mapping family 255. Compensate the host mapping in OpusHead so decoded
   // AVFrame planes retain the channel order negotiated by Moonlight.
-  const int extradataSize = outputChannels == 2 ? 19 : 21 + outputChannels;
+  const int inputChannels = m_InputChannels;
+  const int extradataSize = inputChannels == 2 ? 19 : 21 + inputChannels;
 #ifdef MOONLIGHT_UPMIX_TESTING
   testInitializeStage = 4;
 #endif
@@ -140,27 +143,27 @@ bool OpusDolbyTranscoder::Initialize(
   uint8_t* head = m_DecoderContext->extradata;
   std::memcpy(head, "OpusHead", 8);
   head[8] = 1;
-  head[9] = static_cast<uint8_t>(opusConfig->channelCount);
-  head[10] = 0; // Pre-skip: RTP packets begin at the decoded stream start.
-  head[11] = 0;
+  head[9] = static_cast<uint8_t>(inputChannels);
+  head[10] = static_cast<uint8_t>(preSkipSamples & 0xff);
+  head[11] = static_cast<uint8_t>((preSkipSamples >> 8) & 0xff);
   head[12] = 0x80; // 48000 Hz, little-endian input sample rate.
   head[13] = 0xBB;
   head[14] = 0;
   head[15] = 0;
   head[16] = 0; // Output gain.
   head[17] = 0;
-  head[18] = outputChannels == 2 ? 0 : 255;
-  if (outputChannels > 2) {
+  head[18] = inputChannels == 2 ? 0 : 255;
+  if (inputChannels > 2) {
     uint8_t compensatedMapping[8] = {};
     head[19] = static_cast<uint8_t>(opusConfig->streams);
     head[20] = static_cast<uint8_t>(opusConfig->coupledStreams);
     if (!MoonlightCompensateFfmpegOpusMapping(
-          opusConfig->mapping, compensatedMapping, outputChannels,
+          opusConfig->mapping, compensatedMapping, inputChannels,
           opusConfig->streams + opusConfig->coupledStreams)) {
       Cleanup();
       return false;
     }
-    for (int i = 0; i < outputChannels; ++i) {
+    for (int i = 0; i < inputChannels; ++i) {
       head[21 + i] = compensatedMapping[i];
     }
   }
@@ -182,19 +185,18 @@ bool OpusDolbyTranscoder::Initialize(
 #ifdef MOONLIGHT_UPMIX_TESTING
   testInitializeStage = 6;
 #endif
-  if (outputChannels == 6 && m_ChannelLayout != AV_CH_LAYOUT_5POINT1_BACK) {
+  const uint64_t inputChannelLayout = inputChannels == 8 ? AV_CH_LAYOUT_7POINT1 :
+    (inputChannels == 6 ? AV_CH_LAYOUT_5POINT1_BACK : AV_CH_LAYOUT_STEREO);
+  if (inputChannelLayout != m_ChannelLayout) {
     AVChannelLayout outputLayout = {};
     AVChannelLayout inputLayout = {};
     int layoutResult = av_channel_layout_from_mask(&outputLayout, m_ChannelLayout);
-    if (layoutResult >= 0) {
-      layoutResult = av_channel_layout_from_mask(&inputLayout, AV_CH_LAYOUT_5POINT1_BACK);
-    }
+    if (layoutResult >= 0)
+      layoutResult = av_channel_layout_from_mask(&inputLayout, inputChannelLayout);
     if (layoutResult >= 0) {
       layoutResult = swr_alloc_set_opts2(
-        &m_Resampler,
-        &outputLayout, AV_SAMPLE_FMT_FLTP, 48000,
-        &inputLayout, AV_SAMPLE_FMT_FLTP, 48000,
-        0, nullptr);
+        &m_Resampler, &outputLayout, AV_SAMPLE_FMT_FLTP, 48000,
+        &inputLayout, AV_SAMPLE_FMT_FLTP, 48000, 0, nullptr);
     }
     av_channel_layout_uninit(&outputLayout);
     av_channel_layout_uninit(&inputLayout);
@@ -348,7 +350,9 @@ bool OpusDolbyTranscoder::EnsureBypassShadow() {
   AVChannelLayout inputLayout = {};
   int result = av_channel_layout_from_mask(&outputLayout, m_ChannelLayout);
   if (result >= 0)
-    result = av_channel_layout_from_mask(&inputLayout, AV_CH_LAYOUT_5POINT1_BACK);
+    const uint64_t inputChannelLayout = m_InputChannels == 8 ? AV_CH_LAYOUT_7POINT1 :
+      (m_InputChannels == 6 ? AV_CH_LAYOUT_5POINT1_BACK : AV_CH_LAYOUT_STEREO);
+    result = av_channel_layout_from_mask(&inputLayout, inputChannelLayout);
   if (result >= 0) {
     result = swr_alloc_set_opts2(&m_BypassResampler,
       &outputLayout, AV_SAMPLE_FMT_FLTP, 48000,
@@ -384,8 +388,8 @@ bool OpusDolbyTranscoder::EnsureInputFormatConverter(const AVFrame* input) {
   // The Opus decoder uses mapping-family-255 channel order (5.1 back).
   // This converter changes sample format only; layout remapping remains in
   // m_Resampler and must not happen as a side effect of format normalization.
-  const uint64_t inputChannelLayout = m_Channels == 8 ? AV_CH_LAYOUT_7POINT1 :
-    (m_Channels == 6 ? AV_CH_LAYOUT_5POINT1_BACK : AV_CH_LAYOUT_STEREO);
+  const uint64_t inputChannelLayout = m_InputChannels == 8 ? AV_CH_LAYOUT_7POINT1 :
+    (m_InputChannels == 6 ? AV_CH_LAYOUT_5POINT1_BACK : AV_CH_LAYOUT_STEREO);
   int result = av_channel_layout_from_mask(&inputLayout, inputChannelLayout);
   if (result >= 0)
     result = av_channel_layout_from_mask(&outputLayout, inputChannelLayout);
@@ -603,7 +607,9 @@ bool OpusDolbyTranscoder::Transcode(
   const uint8_t* data,
   int size,
   std::vector<std::vector<uint8_t>>& encodedPackets,
-  bool collectStats
+  bool collectStats,
+  uint32_t skipSamples,
+  uint32_t discardPaddingSamples
 ) {
   const bool upmixEnabled = m_UpmixEnabled.load(std::memory_order_acquire);
   int exceptionStage = SurroundUpmixStages::TranscoderPacketInput;
@@ -654,6 +660,17 @@ bool OpusDolbyTranscoder::Transcode(
   if (inputPacket.packet == nullptr ||
       av_new_packet(inputPacket.packet, size) < 0) return false;
   std::memcpy(inputPacket.packet->data, data, static_cast<size_t>(size));
+  if (skipSamples != 0 || discardPaddingSamples != 0) {
+    uint8_t* trim = av_packet_new_side_data(
+      inputPacket.packet, AV_PKT_DATA_SKIP_SAMPLES, 10);
+    if (!trim) return false;
+    for (int i = 0; i < 4; ++i) {
+      trim[i] = static_cast<uint8_t>((skipSamples >> (i * 8)) & 0xff);
+      trim[4 + i] = static_cast<uint8_t>((discardPaddingSamples >> (i * 8)) & 0xff);
+    }
+    trim[8] = 0;
+    trim[9] = 0;
+  }
 
   exceptionStage = SurroundUpmixStages::TranscoderDecoderSend;
   const int sendResult = avcodec_send_packet(m_DecoderContext, inputPacket.packet);
@@ -719,7 +736,7 @@ bool OpusDolbyTranscoder::Transcode(
     if (receiveResult < 0 ||
         m_DecodedFrame->format < 0 ||
         av_get_bytes_per_sample(static_cast<AVSampleFormat>(m_DecodedFrame->format)) <= 0 ||
-        m_DecodedFrame->ch_layout.nb_channels != m_Channels ||
+        m_DecodedFrame->ch_layout.nb_channels != m_InputChannels ||
         m_DecodedFrame->sample_rate != 48000 ||
         m_DecodedFrame->nb_samples <= 0) {
       av_frame_unref(m_DecodedFrame);
@@ -728,8 +745,8 @@ bool OpusDolbyTranscoder::Transcode(
 
     // Mapping family 255 preserves Moonlight's Opus channel order. Its 5.1 mapping
     // is back-surround ordered; swresample remaps it when side-surround is selected.
-    const uint64_t inputLayout = m_Channels == 8 ? AV_CH_LAYOUT_7POINT1 :
-      (m_Channels == 6 ? AV_CH_LAYOUT_5POINT1_BACK : AV_CH_LAYOUT_STEREO);
+    const uint64_t inputLayout = m_InputChannels == 8 ? AV_CH_LAYOUT_7POINT1 :
+      (m_InputChannels == 6 ? AV_CH_LAYOUT_5POINT1_BACK : AV_CH_LAYOUT_STEREO);
     exceptionStage = SurroundUpmixStages::TranscoderDecodedLayout;
     av_channel_layout_uninit(&m_DecodedFrame->ch_layout);
     if (av_channel_layout_from_mask(&m_DecodedFrame->ch_layout, inputLayout) < 0) {
@@ -1023,6 +1040,7 @@ void OpusDolbyTranscoder::Cleanup() {
   avcodec_free_context(&m_DecoderContext);
   m_ChannelLayout = 0;
   m_Channels = 0;
+  m_InputChannels = 0;
   m_InputSampleFormat = -1;
   m_NextEncoderPts = 0;
   m_UpmixEnabled.store(false, std::memory_order_relaxed);
@@ -1081,7 +1099,8 @@ extern "C" void opus_eac3_transcoder_test_last_failure_details(
 }
 #endif
 
-extern "C" int opus_eac3_transcoder_init(const void* opusConfiguration, int channels)
+extern "C" int opus_eac3_transcoder_init_with_preskip(
+    const void* opusConfiguration, int channels, uint16_t preSkipSamples)
 {
     opus_eac3_transcoder_cleanup();
     s_nativeTranscoder = new (std::nothrow) OpusDolbyTranscoder();
@@ -1090,11 +1109,18 @@ extern "C" int opus_eac3_transcoder_init(const void* opusConfiguration, int chan
         opus_eac3_transcoder_cleanup();
         return -1;
     }
-    if (!s_nativeTranscoder->Initialize(opusConfiguration, channels, true, true)) {
+    if (!s_nativeTranscoder->Initialize(
+            opusConfiguration, channels, true, true, preSkipSamples)) {
         opus_eac3_transcoder_cleanup();
         return -1;
     }
     return 0;
+}
+
+extern "C" int opus_eac3_transcoder_init(
+    const void* opusConfiguration, int channels)
+{
+    return opus_eac3_transcoder_init_with_preskip(opusConfiguration, channels, 0);
 }
 
 extern "C" int opus_eac3_transcoder_set_upmix_enabled(int enabled)
@@ -1104,8 +1130,9 @@ extern "C" int opus_eac3_transcoder_set_upmix_enabled(int enabled)
     return 0;
 }
 
-extern "C" int opus_eac3_transcoder_process(
+extern "C" int opus_eac3_transcoder_process_with_trim(
     const uint8_t* data, int size, int collectStats,
+    uint32_t skipSamples, uint32_t discardPaddingSamples,
     const uint8_t** packetData, int* packetSizes,
     int packetCapacity, int* packetCount)
 {
@@ -1116,7 +1143,9 @@ extern "C" int opus_eac3_transcoder_process(
     }
     *packetCount = 0;
     s_nativeEncodedPackets->clear();
-    if (!s_nativeTranscoder->Transcode(data, size, *s_nativeEncodedPackets, collectStats != 0)) {
+    if (!s_nativeTranscoder->Transcode(
+            data, size, *s_nativeEncodedPackets, collectStats != 0,
+            skipSamples, discardPaddingSamples)) {
         return -1;
     }
     if (s_nativeEncodedPackets->size() > static_cast<size_t>(packetCapacity)) {
@@ -1129,6 +1158,16 @@ extern "C" int opus_eac3_transcoder_process(
     }
     *packetCount = static_cast<int>(s_nativeEncodedPackets->size());
     return 0;
+}
+
+extern "C" int opus_eac3_transcoder_process(
+    const uint8_t* data, int size, int collectStats,
+    const uint8_t** packetData, int* packetSizes,
+    int packetCapacity, int* packetCount)
+{
+    return opus_eac3_transcoder_process_with_trim(
+        data, size, collectStats, 0, 0, packetData, packetSizes,
+        packetCapacity, packetCount);
 }
 
 extern "C" int opus_eac3_transcoder_frame_samples(void)

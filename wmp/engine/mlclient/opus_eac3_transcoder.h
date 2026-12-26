@@ -5,7 +5,13 @@
 extern "C" {
 #endif
 int opus_eac3_transcoder_init(const void *opus_configuration, int channels);
+int opus_eac3_transcoder_init_with_preskip(const void *opus_configuration,
+    int output_channels, uint16_t pre_skip_samples);
 int opus_eac3_transcoder_process(const uint8_t *data, int size, int collect_stats,
+    const uint8_t **packet_data, int *packet_sizes,
+    int packet_capacity, int *packet_count);
+int opus_eac3_transcoder_process_with_trim(const uint8_t *data, int size,
+    int collect_stats, uint32_t skip_samples, uint32_t discard_padding_samples,
     const uint8_t **packet_data, int *packet_sizes,
     int packet_capacity, int *packet_count);
 int opus_eac3_transcoder_set_upmix_enabled(int enabled);
