@@ -1,0 +1,186 @@
+#!/usr/bin/env node
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const vm = require('vm');
+
+const videoData = Uint8Array.from([1, 2, 3, 4]);
+const ac3Data = Uint8Array.from([5, 6, 7]);
+const opusData = Uint8Array.from([8, 9, 10, 11]);
+function index(codec, data, audio) {
+  return JSON.stringify({
+    codec: codec,
+    time_unit: 'microseconds',
+    media_size: data.length,
+    packet_count: 1,
+    channels: audio ? 6 : undefined,
+    sample_rate: audio ? 48000 : undefined,
+    packets: [{pos: 0, size: data.length, pts_us: 0, dts_us: 0, duration_us: 5000, flags: 'K__'}]
+  });
+}
+const files = {
+  '/package/shared/res/local-test/LFE-SBR-video.h264': videoData,
+  '/package/shared/res/local-test/LFE-SBR-audio.ac3': ac3Data,
+  '/package/shared/res/local-test/LFE-SBR-audio.opus': opusData,
+  '/package/shared/res/local-test/LFE-SBR-video-index.json': index('h264', videoData, false),
+  '/package/shared/res/local-test/LFE-SBR-ac3-index.json': index('ac3', ac3Data, true),
+  '/package/shared/res/local-test/LFE-SBR-opus-index.json': index('opus', opusData, true)
+};
+const opened = [];
+const tizen = {
+  application: {
+    getAppSharedURI: function(id) {
+      assert.strictEqual(id, null);
+      return 'file:///package/shared/';
+    }
+  },
+  filesystem: {
+    openFile: function(path, mode) {
+      assert.strictEqual(mode, 'r');
+      opened.push(path);
+      if (!(path in files)) throw new Error('missing fixture path ' + path);
+      return {
+        readDataNonBlocking: function(success) {
+          success(new Uint8Array(files[path]));
+        },
+        readStringNonBlocking: function(success) {
+          success(files[path]);
+        },
+        close: function() {}
+      };
+    }
+  }
+};
+
+let heapTop = 16;
+let emssState = 0;
+let emssStartArgs = null;
+const moduleApi = {
+  HEAPU8: new Uint8Array(32768),
+  _malloc: function(size) {
+    const ptr = heapTop;
+    heapTop += size;
+    return ptr;
+  },
+  _free: function() {},
+  _ml_local_emss_test_start: function() {
+    const args = Array.prototype.slice.call(arguments);
+    emssStartArgs = args;
+    emssState = 2;
+    return 0;
+  },
+  _ml_local_emss_test_stop: function() { emssState = 3; },
+  _ml_local_emss_test_state: function() { return emssState; }
+};
+const transportCalls = [];
+const lease = {id: 42};
+const transport = {
+  beginLocalTest: function() {
+    transportCalls.push('begin');
+    return Promise.resolve({lease: lease});
+  },
+  startLocalTest: function(payload) {
+    transportCalls.push({start: payload});
+    return Promise.resolve({accepted: true, state: 1});
+  },
+  stopLocalTest: function() {
+    transportCalls.push('stop');
+    return Promise.resolve({stopped: true});
+  },
+  endLocalTest: function(value) {
+    assert.strictEqual(value, lease);
+    transportCalls.push('end');
+    return Promise.resolve({released: true});
+  },
+  localTestStatus: function() {
+    return Promise.resolve({state: 2});
+  }
+};
+const windowObject = {
+  tizen: tizen,
+  Module: moduleApi,
+  ESPlusPlayerTransport: transport,
+  readStreamingSettingsSnapshot: function() {
+    return Promise.resolve({
+      streamingEngine: 'EMSS', audioBackend: 'EMSS',
+      audioPlaybackMode: 'EMSS_OPUS_HARDWARE',
+      audioConfig: '51Surround', dolbyChannelLayout: 'Normal',
+      opticalOutputEnabled: false, audioSync: true, videoSync: true
+    });
+  }
+};
+const context = {
+  window: windowObject,
+  Uint8Array: Uint8Array,
+  TextEncoder: TextEncoder,
+  TextDecoder: TextDecoder,
+  Promise: Promise,
+  JSON: JSON,
+  Error: Error,
+  decodeURI: decodeURI
+};
+vm.runInNewContext(fs.readFileSync('wasm/platform/local_test_assets.js', 'utf8'), context);
+
+async function main() {
+  const opus = await windowObject.MoonlightLocalAudioTest.load('Opus');
+  assert.strictEqual(opus.audioCodec, 2);
+  assert.deepStrictEqual(Array.from(opus.videoData), Array.from(videoData));
+  assert.deepStrictEqual(Array.from(opus.audioData), Array.from(opusData));
+  assert.ok(opened.includes('/package/shared/res/local-test/LFE-SBR-opus-index.json'));
+  assert.ok(!opened.some(path => path.indexOf('/res/wgt/') !== -1));
+
+  await windowObject.MoonlightLocalAudioTest.startFromPersistedPreferences('Opus');
+  assert.ok(emssStartArgs);
+  assert.strictEqual(emssStartArgs[6], 2, 'selected Opus codec must reach EMSS');
+  assert.strictEqual(emssStartArgs[7], 0, 'persisted EMSS backend must be retained');
+  assert.strictEqual(emssStartArgs[8], 6);
+  assert.strictEqual(emssStartArgs[9], 6);
+  assert.strictEqual(emssStartArgs[10], 0, 'Dolby layout must remain the persisted value');
+  assert.strictEqual(emssStartArgs[11], 'EMSS_OPUS_HARDWARE');
+  const heap = moduleApi.HEAPU8;
+  assert.deepStrictEqual(Array.from(heap.slice(emssStartArgs[0], emssStartArgs[0] + videoData.length)),
+    Array.from(videoData));
+  assert.deepStrictEqual(Array.from(heap.slice(emssStartArgs[3], emssStartArgs[3] + opusData.length)),
+    Array.from(opusData));
+  assert.strictEqual((await windowObject.MoonlightLocalAudioTest.state()).state, 2);
+  await windowObject.MoonlightLocalAudioTest.stop();
+  assert.strictEqual((await windowObject.MoonlightLocalAudioTest.state()).state, 3);
+  emssState = 4;
+  assert.strictEqual((await windowObject.MoonlightLocalAudioTest.state()).state, 4);
+
+  const ac3 = await windowObject.MoonlightLocalAudioTest.load('AC-3');
+  assert.strictEqual(ac3.audioCodec, 1);
+  assert.deepStrictEqual(Array.from(ac3.audioData), Array.from(ac3Data));
+
+  windowObject.readStreamingSettingsSnapshot = function() {
+    return Promise.resolve({
+      streamingEngine: 'ESPLUSPLAYER',
+      audioPlaybackMode: 'WMP_DIRECT',
+      audioConfig: '51Surround',
+      dolbyPassthroughEnabled: true,
+      dolbyChannelLayout: 'Back',
+      opticalOutputEnabled: true,
+      legacyMode: true, gameMode: true, audioSync: true, videoSync: false
+    });
+  };
+  await windowObject.MoonlightLocalAudioTest.startFromPersistedPreferences('AC-3');
+  const startCall = transportCalls.filter(call => typeof call === 'object' && call.start)[0];
+  assert.ok(startCall);
+  assert.strictEqual(startCall.start.audioCodec, 1);
+  assert.strictEqual(startCall.start.audioPlaybackMode, 'WMP_DIRECT');
+  assert.strictEqual(startCall.start.dolbyPassthroughEnabled, true);
+  assert.strictEqual(startCall.start.dolbyChannelLayout, 'Back');
+  assert.strictEqual(startCall.start.legacyModeEnabled, true);
+  assert.strictEqual(startCall.start.videoSyncEnabled, false);
+  await windowObject.MoonlightLocalAudioTest.stop();
+  assert.ok(transportCalls.includes('stop'));
+  assert.ok(transportCalls.includes('end'));
+
+  console.log('Shared local-test asset loader and EMSS/ESPlus bridge tests passed.');
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
