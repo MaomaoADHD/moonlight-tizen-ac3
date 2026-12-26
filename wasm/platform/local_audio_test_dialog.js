@@ -164,7 +164,7 @@
     errorPanel = global.document.getElementById('localAudioTestError');
     if (!dialog || !overlay || !global.MoonlightLocalAudioTest) return;
     opened = true; closeRequested = false; startPromise = null; operationPromise = null;
-    setBusy(false); clearError(); setStatus('Select AC-3 or Opus, then select Play.');
+    setBusy(false); clearError(); status.textContent = '';
     global.fadeInUiElement(global.jQuery(overlay), 'flex');
     global.showUiDialog(dialog); global.isDialogOpen = true;
     navigationView.view.index = 0;
