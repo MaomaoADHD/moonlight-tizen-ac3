@@ -3646,3 +3646,46 @@ html:not(.streaming-active) body * {
 }
 
 
+
+/* Local audio/video test dialog. */
+.mdl-dialog.local-audio-test-dialog {
+    width: 620px;
+    max-width: calc(100vw - 48px);
+    min-width: 0;
+    box-sizing: border-box;
+}
+.local-audio-test-dialog .mdl-dialog__content { color: var(--theme-text-primary); }
+.local-audio-test-track {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    margin: 24px 0;
+}
+.local-audio-test-track label { font-size: 1.5rem; color: var(--theme-text-primary); }
+.local-audio-test-select {
+    min-width: 190px;
+    padding: 10px 12px;
+    color: var(--theme-text-primary);
+    background: var(--theme-background);
+    border: 1px solid var(--theme-border);
+    font-size: 1.35rem;
+}
+.local-audio-test-status { min-height: 1.5em; white-space: pre-wrap; }
+.local-audio-test-error {
+    max-height: 180px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    color: var(--theme-error, #d32f2f);
+    font-family: monospace;
+    font-size: 1rem;
+}
+#localAudioTestBtn { margin-top: 8px; }
+#localAudioTestBtn:focus, #localAudioTestBtn:hover {
+    outline: 2px solid var(--theme-focus, currentColor);
+}
+@media (max-width: 700px) {
+    .mdl-dialog.local-audio-test-dialog { width: calc(100vw - 32px); }
+    .local-audio-test-track { gap: 12px; }
+}
