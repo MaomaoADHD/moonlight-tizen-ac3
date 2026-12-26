@@ -192,6 +192,25 @@ namespace MoonlightWmpHost
         internal delegate void StopFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate int LocalEsplusTestStartFn(
+            IntPtr videoData, UIntPtr videoSize, IntPtr videoIndex, UIntPtr videoCount,
+            IntPtr audioData, UIntPtr audioSize, IntPtr audioIndex, UIntPtr audioCount,
+            int audioCodec, int audioChannels, int requestedOutputChannels,
+            int audioSampleRate, IntPtr audioCodecData, UIntPtr audioCodecDataSize,
+            int audioPlaybackMode, int dolbyPassthroughEnabled, int dolbyChannelLayout,
+            int opticalOutputEnabled, int legacyModeEnabled, int gameModeEnabled,
+            int audioSyncEnabled, int videoSyncEnabled);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate void LocalEsplusTestStopFn();
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate int LocalEsplusTestStateFn();
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate UIntPtr LocalEsplusTestGetErrorFn(IntPtr buffer, UIntPtr capacity);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate void SendKeyFn(int keyCode, int keyAction, int modifiers);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -394,6 +413,10 @@ namespace MoonlightWmpHost
         internal readonly VideoReadyFn VideoReady;
         internal readonly VideoStartCompletedFn VideoStartCompleted;
         internal readonly StopFn Stop;
+        internal readonly LocalEsplusTestStartFn LocalEsplusTestStart;
+        internal readonly LocalEsplusTestStopFn LocalEsplusTestStop;
+        internal readonly LocalEsplusTestStateFn LocalEsplusTestState;
+        internal readonly LocalEsplusTestGetErrorFn LocalEsplusTestGetError;
         internal readonly SendKeyFn SendKey;
         internal readonly SendMouseMoveFn SendMouseMove;
         internal readonly SendMouseButtonFn SendMouseButton;
@@ -472,6 +495,14 @@ namespace MoonlightWmpHost
             VideoReady = Bind<VideoReadyFn>(resolve, "ml_engine_video_ready");
             VideoStartCompleted = Bind<VideoStartCompletedFn>(resolve, "ml_engine_video_start_completed");
             Stop = Bind<StopFn>(resolve, "ml_engine_stop");
+            LocalEsplusTestStart = BindOptional<LocalEsplusTestStartFn>(
+                resolve, "ml_engine_local_esplus_test_start");
+            LocalEsplusTestStop = BindOptional<LocalEsplusTestStopFn>(
+                resolve, "ml_engine_local_esplus_test_stop");
+            LocalEsplusTestState = BindOptional<LocalEsplusTestStateFn>(
+                resolve, "ml_engine_local_esplus_test_state");
+            LocalEsplusTestGetError = BindOptional<LocalEsplusTestGetErrorFn>(
+                resolve, "ml_engine_local_esplus_test_get_error");
             SendKey = Bind<SendKeyFn>(resolve, "ml_engine_send_key");
             SendMouseMove = Bind<SendMouseMoveFn>(resolve, "ml_engine_send_mouse_move");
             SendMouseButton = Bind<SendMouseButtonFn>(resolve, "ml_engine_send_mouse_button");
