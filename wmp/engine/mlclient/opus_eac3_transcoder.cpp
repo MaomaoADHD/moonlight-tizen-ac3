@@ -1099,6 +1099,11 @@ extern "C" void opus_eac3_transcoder_test_last_failure_details(
 }
 #endif
 
+extern "C" int opus_eac3_transcoder_has_eac3_encoder(void)
+{
+    return avcodec_find_encoder(AV_CODEC_ID_EAC3) != nullptr;
+}
+
 extern "C" int opus_eac3_transcoder_init_with_preskip(
     const void* opusConfiguration, int channels, uint16_t preSkipSamples)
 {
