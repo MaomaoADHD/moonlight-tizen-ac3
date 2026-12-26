@@ -85,12 +85,15 @@
     if (!opened || !startPromise || busy) return;
     global.MoonlightLocalAudioTest.state().then(function(result) {
       if (!opened || !startPromise) return;
-      if (result && result.state === 4) {
-        startPromise = null; setBusy(false); setStatus('Playback finished.'); return;
-      }
-      if (result && result.state === 5) {
-        startPromise = null; setBusy(false);
-        showError(result.error || t('The local sound test could not be completed.'));
+      if (result && (result.state === 4 || result.state === 5)) {
+        var terminalError = result.state === 5 || !!result.error
+          ? (result.error || t('The local sound test could not be completed())) : '';
+        // ESPlus keeps its WMP lifecycle lease after natural playback completion.
+        // Route terminal states through the same stop + lease-release teardown
+        // used by the Stop and Close buttons.
+        stopPlayback(false).then(function() {
+          if (terminalError) showError(terminalError);
+        }).catch(function() {});
         return;
       }
       monitorTimer = global.setTimeout(monitorPlayback, 250);
