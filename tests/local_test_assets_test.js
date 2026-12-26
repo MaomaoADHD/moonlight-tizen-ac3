@@ -71,7 +71,11 @@ const moduleApi = {
     return 0;
   },
   _ml_local_emss_test_stop: function() { emssState = 3; },
-  _ml_local_emss_test_state: function() { return emssState; }
+  _ml_local_emss_test_state: function() { return emssState; },
+  _ml_local_emss_test_get_error: function(pointer, capacity) {
+    moduleApi.HEAPU8[pointer] = 0;
+    return 0;
+  }
 };
 const transportCalls = [];
 const lease = {id: 42};
