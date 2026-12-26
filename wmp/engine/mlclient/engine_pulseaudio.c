@@ -158,6 +158,37 @@ static int load_api(void)
     return 0;
 }
 
+int pulseaudio_backend_probe(void)
+{
+    static const char *const names[] = {
+        "libcapi-media-audio-io.so.0",
+        "libcapi-media-audio-io.so"
+    };
+    static const char *const symbols[] = {
+        "audio_out_create_new", "audio_out_prepare", "audio_out_unprepare",
+        "audio_out_destroy", "audio_out_write", "audio_out_get_buffer_size"
+    };
+    void *library = NULL;
+    unsigned i;
+    int result = -1;
+
+    /* Private handle: discovery must not mutate or tear down a live backend. */
+    for (i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        library = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
+        if (library != NULL) break;
+    }
+    if (library == NULL) return -1;
+    result = 0;
+    for (i = 0; i < sizeof(symbols) / sizeof(symbols[0]); ++i) {
+        if (dlsym(library, symbols[i]) == NULL) {
+            result = -1;
+            break;
+        }
+    }
+    dlclose(library);
+    return result;
+}
+
 static void free_queue_locked(void)
 {
     pcm_node_t *node = s_head;
