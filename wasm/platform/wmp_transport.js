@@ -1618,7 +1618,7 @@
       throw makeError(command + ' rejected: application backend shutdown was not explicitly requested');
     if (authorization === 'local-test' &&
         (!localTestLifecycleLease || localTestLifecycleStarting ||
-         sessionLifecycleActive || startSessionAccepted || sessionAcceptedForRelease))
+         startSessionPending || startSessionAccepted || sessionAcceptedForRelease))
       throw makeError(command + ' rejected: no exclusive local-test WMP lifecycle lease is active');
     if (command === 'release_session' && !sessionAcceptedForRelease)
       throw makeError(command + ' rejected: there is no accepted WMP session to release');
