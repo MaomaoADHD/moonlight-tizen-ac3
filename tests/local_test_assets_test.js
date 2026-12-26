@@ -98,7 +98,7 @@ const transport = {
     return Promise.resolve({released: true});
   },
   localTestStatus: function() {
-    return Promise.resolve({state: 2});
+    return Promise.resolve({status: 'ok', payload: {state: 2, error: ''}});
   }
 };
 const windowObject = {
@@ -173,6 +173,9 @@ async function main() {
     legacyMode: true, gameMode: true, audioSync: true, videoSync: false
   };
   await windowObject.MoonlightLocalAudioTest.startFromPersistedPreferences('AC-3');
+  const esplusState = await windowObject.MoonlightLocalAudioTest.state();
+  assert.strictEqual(esplusState.engine, 'ESPLUSPLAYER');
+  assert.strictEqual(esplusState.state, 2, 'ESPlus response payload must be normalized for UI polling');
   assert.strictEqual(opened.length, openedBeforeEsplusStart,
     'ESPlus must read shared assets in its native service, not copy them through the WebApp');
   const startCall = transportCalls.filter(call => typeof call === 'object' && call.start)[0];
