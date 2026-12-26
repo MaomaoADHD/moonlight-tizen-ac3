@@ -87,7 +87,7 @@
       if (!opened || !startPromise) return;
       if (result && (result.state === 4 || result.state === 5)) {
         var terminalError = result.state === 5 || !!result.error
-          ? (result.error || t('The local sound test could not be completed())) : '';
+          ? (result.error || t('The local sound test could not be completed.')) : '';
         // ESPlus keeps its WMP lifecycle lease after natural playback completion.
         // Route terminal states through the same stop + lease-release teardown
         // used by the Stop and Close buttons.
