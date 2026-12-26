@@ -596,6 +596,16 @@ private:
 /* The manually mapped host does not run C++ global constructors. */
 static DolbyPcmDecoder* s_decoder;
 static std::vector<int16_t>* s_pcm;
+extern "C" int dolby_pcm_decoder_has_opus_decoder(void)
+{
+    return avcodec_find_decoder(AV_CODEC_ID_OPUS) != nullptr;
+}
+
+extern "C" int dolby_pcm_decoder_has_ac3_decoder(void)
+{
+    return avcodec_find_decoder(AV_CODEC_ID_AC3) != nullptr;
+}
+
 extern "C" int dolby_pcm_decoder_init_opus_with_preskip(
     const void* opusConfiguration, int channels, uint16_t preSkipSamples) {
   dolby_pcm_decoder_cleanup();
