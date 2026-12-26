@@ -3677,7 +3677,7 @@ html:not(.streaming-active) body * {
 .local-audio-test-track {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: center;
     gap: 24px;
     margin: 24px 0;
 }
