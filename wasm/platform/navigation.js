@@ -1216,7 +1216,7 @@ const Views = {
       items.push('settingsBtn', 'refreshHostsBtn');
       const gamepadTestButton = document.getElementById('gamepadTestBtn');
       if (gamepadTestButton && !gamepadTestButton.hidden) items.push('gamepadTestBtn');
-      items.push('supportBtn');
+      items.push('localAudioTestBtn', 'supportBtn');
       return items;
     }),
     up: function() {},
@@ -2550,7 +2550,6 @@ const Views = {
   AdvancedSettings: {
     view: new ListView(() => [
       'selectStreamingEngine',
-      'localAudioTestBtn',
       ...($('#legacyModeOption').is(':visible') ? ['legacyModeBtn'] : []),
       'nudgeEnabledBtn',
       'forceVideoTextureBtn',
@@ -2843,7 +2842,7 @@ const Views = {
       if (regenerateButton && !regenerateButton.hidden) items.push('regenerateAppImagesBtn');
       const gamepadTestButton = document.getElementById('gamepadTestBtn');
       if (gamepadTestButton && !gamepadTestButton.hidden) items.push('gamepadTestBtn');
-      items.push('quitRunningAppBtn');
+      items.push('localAudioTestBtn', 'quitRunningAppBtn');
       return items;
     }),
     up: function() {},
