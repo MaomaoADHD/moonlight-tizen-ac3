@@ -9,8 +9,10 @@ void *ecore_main_loop_thread_safe_call_sync(void *(*callback)(void *), void *dat
 }
 #endif
 #ifdef FAKE_ECORE_WL2
+#include <assert.h>
 static int display_token;
 static int window_token;
+static int window_alpha_enabled;
 int ecore_wl2_init(void) { return 1; }
 int ecore_wl2_shutdown(void) { return 0; }
 void *ecore_wl2_display_connect(const char *name) { (void)name; return &display_token; }
@@ -22,11 +24,19 @@ void *ecore_wl2_window_new(void *display, void *parent,
     if (!display || x < 0 || y < 0 || width <= 0 || height <= 0) return NULL;
     return &window_token;
 }
-void ecore_wl2_window_show(void *window) { (void)window; }
+void ecore_wl2_window_show(void *window)
+{
+    (void)window;
+    assert(window_alpha_enabled && "local-test window must be transparent before it is shown");
+}
 void ecore_wl2_window_lower(void *window) { (void)window; }
 void ecore_wl2_window_activate(void *window) { (void)window; }
 void ecore_wl2_window_alpha_set(void *window, unsigned char alpha)
-{ (void)window; (void)alpha; }
+{
+    (void)window;
+    assert(alpha == 1);
+    window_alpha_enabled = 1;
+}
 void ecore_wl2_window_free(void *window) { (void)window; }
 void ecore_wl2_display_flush(void *display) { (void)display; }
 void ecore_wl2_display_screen_size_get(void *display, int *width, int *height)

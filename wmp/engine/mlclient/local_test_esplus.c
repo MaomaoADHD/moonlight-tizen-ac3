@@ -569,7 +569,10 @@ static void *create_window_main(void *opaque)
         request->rc = -3;
         return NULL;
     }
-    ctx->window_alpha_set(ctx->window, 0);
+    /* This is a fullscreen transparent shell owned only by the local test.
+     * Enable alpha before mapping it so the dialog controls remain visible
+     * outside the ESPlus video rectangle, including during startup. */
+    ctx->window_alpha_set(ctx->window, 1);
     ctx->window_show(ctx->window);
     if (ctx->window_activate) ctx->window_activate(ctx->window);
     ctx->display_flush(ctx->display);
