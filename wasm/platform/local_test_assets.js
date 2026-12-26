@@ -100,6 +100,13 @@
     throw new Error('Unknown persisted audio channel configuration: ' + config);
   }
 
+  function emssBackend(settings) {
+    if (settings.audioBackend === 'EMSS') return 0;
+    if (settings.audioBackend === 'WebAudio') return 1;
+    if (settings.audioBackend === 'Disabled') return 2;
+    throw new Error('Unknown persisted EMSS audio backend: ' + settings.audioBackend);
+  }
+
   function alloc(Module, bytes) {
     var ptr = Module._malloc(bytes.length);
     if (!ptr) throw new Error('WASM allocation failed for a local-test resource');
@@ -122,7 +129,7 @@
       var result = Module._ml_local_emss_test_start(
         videoPtr, assets.videoData.length, videoIndexPtr,
         audioPtr, assets.audioData.length, audioIndexPtr,
-        assets.audioCodec, 0, 6, requestedChannels(settings.audioConfig),
+        assets.audioCodec, emssBackend(settings), 6, requestedChannels(settings.audioConfig),
         settings.dolbyChannelLayout, settings.audioPlaybackMode,
         settings.opticalOutputEnabled ? 1 : 0);
       if (result !== 0) throw new Error('EMSS local-test start failed: ' + result);
@@ -173,6 +180,13 @@
         if (engine === 'EMSS') return startEmss(assets, settings);
         if (engine === 'ESPLUSPLAYER') return startEsplus(assets, settings);
         throw new Error('Unsupported selected streaming engine: ' + engine);
+      });
+    },
+    startFromPersistedPreferences: function(codec) {
+      if (typeof global.readStreamingSettingsSnapshot !== 'function')
+        return Promise.reject(new Error('Persisted streaming preferences are unavailable'));
+      return global.readStreamingSettingsSnapshot().then(function(settings) {
+        return global.MoonlightLocalAudioTest.start(codec, settings);
       });
     },
     stop: function() {
