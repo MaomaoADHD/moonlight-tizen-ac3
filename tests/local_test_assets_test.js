@@ -174,7 +174,11 @@ async function main() {
     opticalOutputEnabled: true,
     legacyMode: true, gameMode: true, audioSync: true, videoSync: false
   };
-  await windowObject.MoonlightLocalAudioTest.startFromPersistedPreferences('AC-3');
+  const presentation = {
+    x: 720, y: 360, width: 480, height: 360,
+    viewportWidth: 1920, viewportHeight: 1080
+  };
+  await windowObject.MoonlightLocalAudioTest.startFromPersistedPreferences('AC-3', presentation);
   const esplusState = await windowObject.MoonlightLocalAudioTest.state();
   assert.strictEqual(esplusState.engine, 'ESPLUSPLAYER');
   assert.strictEqual(esplusState.state, 2, 'ESPlus response payload must be normalized for UI polling');
@@ -188,6 +192,12 @@ async function main() {
   assert.strictEqual(startCall.start.dolbyChannelLayout, 'Back');
   assert.strictEqual(startCall.start.legacyModeEnabled, true);
   assert.strictEqual(startCall.start.videoSyncEnabled, false);
+  assert.strictEqual(startCall.start.videoX, 720);
+  assert.strictEqual(startCall.start.videoY, 360);
+  assert.strictEqual(startCall.start.videoWidth, 480);
+  assert.strictEqual(startCall.start.videoHeight, 360);
+  assert.strictEqual(startCall.start.viewportWidth, 1920);
+  assert.strictEqual(startCall.start.viewportHeight, 1080);
   transportState = 4;
   const terminalEsplusState = await windowObject.MoonlightLocalAudioTest.state();
   assert.strictEqual(terminalEsplusState.state, 4);
