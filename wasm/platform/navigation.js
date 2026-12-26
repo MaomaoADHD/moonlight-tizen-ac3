@@ -2550,6 +2550,7 @@ const Views = {
   AdvancedSettings: {
     view: new ListView(() => [
       'selectStreamingEngine',
+      'localAudioTestBtn',
       ...($('#legacyModeOption').is(':visible') ? ['legacyModeBtn'] : []),
       'nudgeEnabledBtn',
       'forceVideoTextureBtn',
