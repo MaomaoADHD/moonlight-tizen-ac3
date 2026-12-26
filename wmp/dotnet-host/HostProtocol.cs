@@ -2594,7 +2594,8 @@ namespace MoonlightWmpHost
             byte[] media, bool audio)
         {
             byte[] json = File.ReadAllBytes(path);
-            var serializer = new DataContractJsonSerializer(typeof(LocalTestIndex));
+            var serializer = new DataContractJsonSerializer(typeof(LocalTestIndex),
+                new DataContractJsonSerializerSettings { MaxItemsInObjectGraph = 500000 });
             LocalTestIndex index;
             using (var stream = new MemoryStream(json))
                 index = (LocalTestIndex)serializer.ReadObject(stream);
