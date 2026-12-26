@@ -44,9 +44,10 @@ require('#include "audio_route_policy.h"' in emss and
         "m_audioRoute.decoding_mode" in emss and
         "m_audioRoute.output_format" in emss,
         "EMSS local test must execute the shared route resolver and use its selected output/decoder mode")
-require("m_audioRoute.processing != ML_AUDIO_PROCESS_NONE" in emss and
-        "return -24;" in emss,
-        "EMSS local test must fail closed when the resolved processing route has no matching packet converter")
+require("prepareAudioRoute() && addAudioTrack()" in emss and
+        "m_opusPcmDecoder.InitializeOpus(" in emss and
+        "m_opusDolbyTranscoder.Initialize(" in emss,
+        "EMSS local test must execute the resolved PCM/E-AC-3 conversion route instead of rejecting it")
 require("ml_audio_resolve_route(" in route_policy_impl and
         "ML_AUDIO_ENGINE_EMSS" in route_policy,
         "the shared deterministic route policy must remain the production resolver contract")
@@ -106,14 +107,17 @@ require('#include "../../../common/audio_route_policy.h"' in (ROOT / "wmp/engine
 require("packets[i].skip_samples = entry->skip_samples" in esplus and
         "packets[i].discard_padding_samples = entry->discard_padding_samples" in esplus,
         "ESPlus index copying must preserve Opus skip/discard metadata for packet conversion")
-require("test->audio_route.processing != ML_AUDIO_PROCESS_NONE" in esplus and
-        "return -17;" in esplus and "audio_direct" not in esplus,
-        "ESPlus local test must fail closed instead of silently degrading a non-DIRECT route")
+require("prepare_audio_route(test)" in esplus and
+        "dolby_pcm_decoder_process_with_trim(" in esplus and
+        "opus_eac3_transcoder_process_with_trim(" in esplus and
+        "audio_direct" not in esplus,
+        "ESPlus local test must execute the resolved PCM/E-AC-3/PulseAudio route without substituting DIRECT")
 require("pthread_create(&g_test.worker, NULL, worker_main, &g_test)" in esplus,
         "ESPlus local test must create its own worker")
 require("feeder_config.video = test->video_packets + feeder_video_start" in esplus and
-        "feeder_config.audio = test->audio_packets + feeder_audio_start" in esplus,
-        "ESPlus feeder must receive both elementary streams")
+        "audio_packets_for_feeder(test, &audio_packet_count)" in esplus and
+        "feeder_config.audio = audio_packets + feeder_audio_start" in esplus,
+        "ESPlus feeder must receive the selected audio route after conversion when required")
 for callback in ("callback_ready", "callback_prepared", "callback_error",
                  "callback_conflict"):
     require(callback in esplus, f"ESPlus callback missing: {callback}")
