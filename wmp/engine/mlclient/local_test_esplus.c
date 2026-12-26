@@ -698,6 +698,23 @@ static int submit_native_packet(local_esplus_test *test,
     return -1;
 }
 
+static int submit_audio_packet(local_esplus_test *test,
+                                const ml_local_test_packet *packet)
+{
+    if (test->audio_route.output_format == ML_AUDIO_OUTPUT_PULSEAUDIO) {
+        const int16_t *pcm = NULL;
+        int samples_per_channel = 0;
+        if (!test->pulse_audio_active || packet->size > INT_MAX ||
+            dolby_pcm_decoder_process_with_trim(
+                packet->data, (int)packet->size, 0,
+                packet->skip_samples, packet->discard_padding_samples,
+                &pcm, &samples_per_channel) != 0)
+            return -1;
+        return 0;
+    }
+    return submit_native_packet(test, packet);
+}
+
 static int submit_packet(void *opaque, const ml_local_test_packet *packet)
 {
     local_esplus_test *test = (local_esplus_test *)opaque;
@@ -734,13 +751,15 @@ static int submit_packet(void *opaque, const ml_local_test_packet *packet)
         }
         test->started = 1;
         for (i = 0; i < test->pending_audio_count; ++i) {
-            if (submit_native_packet(test, test->pending_audio[i]) != 0)
+            if (submit_audio_packet(test, test->pending_audio[i]) != 0)
                 return -1;
         }
         test->pending_audio_count = 0;
     }
 
-    return submit_native_packet(test, packet);
+    return packet->stream == ML_LOCAL_TEST_AUDIO
+        ? submit_audio_packet(test, packet)
+        : submit_native_packet(test, packet);
 }
 
 enum {
@@ -811,11 +830,35 @@ static int register_streams(local_esplus_test *test)
         return -1;
     }
 
+    if (test->audio_route.output_format == ML_AUDIO_OUTPUT_PULSEAUDIO) {
+        pthread_mutex_lock(&test->state_mutex);
+        test->ready_audio = 1; /* PulseAudio is the output route; ESPlus has no audio track. */
+        pthread_cond_broadcast(&test->state_changed);
+        pthread_mutex_unlock(&test->state_mutex);
+        return 0;
+    }
+
     memset(&audio_info, 0, sizeof(audio_info));
-    audio_info.mime_type = test->audio_route.output_format == ML_AUDIO_OUTPUT_AC3
-        ? WMP_ESPLUS_AUDIO_MIME_AC3 : WMP_ESPLUS_AUDIO_MIME_OPUS;
-    audio_info.bitrate = test->audio_route.output_format == ML_AUDIO_OUTPUT_AC3
-        ? 384000u : 0u;
+    switch (test->audio_route.output_format) {
+    case ML_AUDIO_OUTPUT_AC3:
+        audio_info.mime_type = WMP_ESPLUS_AUDIO_MIME_AC3;
+        audio_info.bitrate = 384000u;
+        break;
+    case ML_AUDIO_OUTPUT_EAC3:
+        audio_info.mime_type = WMP_ESPLUS_AUDIO_MIME_EAC3;
+        audio_info.bitrate = 384000u;
+        break;
+    case ML_AUDIO_OUTPUT_PCM_S16:
+        audio_info.mime_type = WMP_ESPLUS_AUDIO_MIME_PCM_S16LE;
+        break;
+    case ML_AUDIO_OUTPUT_OPUS:
+        audio_info.mime_type = WMP_ESPLUS_AUDIO_MIME_OPUS;
+        break;
+    default:
+        set_error(test, "esplus_audio_output_format_not_supported",
+                  test->audio_route.output_format);
+        return -1;
+    }
     audio_info.channels = (uint32_t)test->audio_route.output_channels;
     audio_info.sample_rate = (uint32_t)test->audio_route.output_sample_rate;
     audio_info.codec_data = test->audio_route.output_format == ML_AUDIO_OUTPUT_OPUS
@@ -847,6 +890,9 @@ static int prime_preroll(local_esplus_test *test,
     const size_t video_prime_count = test->video_count < 3
         ? test->video_count : 3;
     size_t audio_prime_count = 0;
+    size_t audio_packet_count = 0;
+    const ml_local_test_packet *audio_packets =
+        audio_packets_for_feeder(test, &audio_packet_count);
     size_t vi = 0, ai = 0;
     int64_t video_preroll_end;
 
@@ -855,19 +901,21 @@ static int prime_preroll(local_esplus_test *test,
     video_preroll_end = test->video_count > video_prime_count
         ? test->video_packets[video_prime_count].dts_us
         : test->video_packets[video_prime_count - 1].dts_us;
-    while (audio_prime_count < test->audio_count &&
-           test->audio_packets[audio_prime_count].pts_us <= video_preroll_end)
-        ++audio_prime_count;
-    if (audio_prime_count == 0) return -1;
+    if (test->audio_route.output_format != ML_AUDIO_OUTPUT_PULSEAUDIO) {
+        while (audio_prime_count < audio_packet_count &&
+               audio_packets[audio_prime_count].pts_us <= video_preroll_end)
+            ++audio_prime_count;
+        if (audio_prime_count == 0) return -1;
+    }
 
     while (vi < video_prime_count || ai < audio_prime_count) {
         const ml_local_test_packet *packet;
         if (vi >= video_prime_count) {
-            packet = &test->audio_packets[ai++];
+            packet = &audio_packets[ai++];
         } else if (ai >= audio_prime_count) {
             packet = &test->video_packets[vi++];
         } else if (feeder_clock_us(&test->video_packets[vi]) <=
-                   feeder_clock_us(&test->audio_packets[ai])) {
+                   feeder_clock_us(&audio_packets[ai])) {
             packet = &test->video_packets[vi++];
         } else {
             packet = &test->audio_packets[ai++];
@@ -917,6 +965,8 @@ static void teardown_player(local_esplus_test *test)
     test->prepared = 0;
     test->pending_audio_count = 0;
     destroy_video_window(test);
+    dolby_pcm_decoder_cleanup();
+    opus_eac3_transcoder_cleanup();
     cleanup_payloads(test);
 }
 
@@ -939,6 +989,11 @@ static void *worker_main(void *opaque)
     probe = wmp_esplus_probe(&test->api, report, sizeof(report));
     if (probe != WMP_ESPLUS_PROBE_OK) {
         set_error(test, "esplus_probe_failed", (int)probe);
+        goto done;
+    }
+    if (prepare_audio_route(test) != 0) {
+        set_error(test, "audio_route_prepare_failed",
+                  test->audio_route.processing);
         goto done;
     }
 
@@ -1020,8 +1075,13 @@ static void *worker_main(void *opaque)
     memset(&feeder_config, 0, sizeof(feeder_config));
     feeder_config.video = test->video_packets + feeder_video_start;
     feeder_config.video_count = test->video_count - feeder_video_start;
-    feeder_config.audio = test->audio_packets + feeder_audio_start;
-    feeder_config.audio_count = test->audio_count - feeder_audio_start;
+    {
+        size_t audio_packet_count = 0;
+        const ml_local_test_packet *audio_packets =
+            audio_packets_for_feeder(test, &audio_packet_count);
+        feeder_config.audio = audio_packets + feeder_audio_start;
+        feeder_config.audio_count = audio_packet_count - feeder_audio_start;
+    }
     feeder_config.submit = submit_packet;
     feeder_config.userdata = test;
     pthread_mutex_lock(&test->feeder_mutex);
