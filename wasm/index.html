@@ -1092,11 +1092,14 @@
       <div class="mdl-dialog__content local-audio-test-content">
         <p data-i18n="Select AC-3 or Opus, then select Play.">Select AC-3 or Opus, then select Play.</p>
         <div class="local-audio-test-track">
-          <label for="localAudioTestCodec" data-i18n="Audio track">Audio track</label>
-          <select id="localAudioTestCodec" class="local-audio-test-select" tabindex="0">
-            <option value="AC-3">AC-3</option>
-            <option value="Opus">Opus</option>
-          </select>
+          <label data-i18n="Audio track">Audio track</label>
+          <div class="local-audio-test-codec-menu">
+            <button type="button" id="selectLocalAudioTestCodec" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="AC-3">AC-3</button>
+            <ul class="localAudioTestCodecMenu mdl-menu mdl-menu--bottom-left mdl-js-menu mdl-js-ripple-effect" for="selectLocalAudioTestCodec">
+              <li class="mdl-menu__item" data-value="AC-3">AC-3</li>
+              <li class="mdl-menu__item" data-value="Opus">Opus</li>
+            </ul>
+          </div>
         </div>
         <p id="localAudioTestStatus" class="local-audio-test-status" role="status" aria-live="polite"></p>
         <pre id="localAudioTestError" class="local-audio-test-error" hidden></pre>
