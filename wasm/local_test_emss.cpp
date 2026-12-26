@@ -30,6 +30,9 @@
 #include <emscripten/val.h>
 
 #include <h264_stream.h>
+extern "C" {
+#include <libavcodec/avcodec.h>
+}
 
 #include "samsung/wasm/elementary_audio_track_config.h"
 #include "samsung/wasm/elementary_media_packet.h"
@@ -537,9 +540,16 @@ public:
         m_routeChannelLayout = routeChannelLayout;
         routeCapabilities.emss_decoding_mode = version.has_decoding_mode
             ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
-        routeCapabilities.opus_decoder = ML_AUDIO_CAP_AVAILABLE;
-        routeCapabilities.ac3_decoder = ML_AUDIO_CAP_AVAILABLE;
-        routeCapabilities.eac3_encoder = ML_AUDIO_CAP_AVAILABLE;
+        routeCapabilities.opus_decoder =
+            avcodec_find_decoder(AV_CODEC_ID_OPUS) != nullptr
+                ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
+        routeCapabilities.ac3_decoder =
+            avcodec_find_decoder(AV_CODEC_ID_AC3) != nullptr
+                ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
+        routeCapabilities.eac3_encoder =
+            avcodec_find_encoder(AV_CODEC_ID_EAC3) != nullptr
+                ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
+        /* EMSS output-codec support is confirmed by AddTrack below. */
         const ml_audio_route_status routeStatus =
             ml_audio_resolve_route(&routeRequest, &routeCapabilities, &m_audioRoute);
         if (routeStatus != ML_AUDIO_ROUTE_OK) return -23;
@@ -1009,6 +1019,27 @@ private:
         return true;
     }
 
+    bool resolveAudioTrackCapability() {
+        uint32_t requirement = 0;
+        switch (m_audioRoute.output_format) {
+        case ML_AUDIO_OUTPUT_OPUS: requirement = ML_AUDIO_REQUIRE_EMSS_OPUS; break;
+        case ML_AUDIO_OUTPUT_AC3: requirement = ML_AUDIO_REQUIRE_EMSS_AC3; break;
+        case ML_AUDIO_OUTPUT_EAC3: requirement = ML_AUDIO_REQUIRE_EMSS_EAC3; break;
+        case ML_AUDIO_OUTPUT_PCM_S16: requirement = ML_AUDIO_REQUIRE_EMSS_PCM; break;
+        default:
+            setError("audio_output_format_not_supported",
+                     static_cast<int>(m_audioRoute.output_format));
+            return false;
+        }
+        m_audioRoute.runtime_requirements &= ~requirement;
+        if (m_audioRoute.runtime_requirements != 0) {
+            setError("audio_route_capability_unverified",
+                     static_cast<int>(m_audioRoute.runtime_requirements));
+            return false;
+        }
+        return true;
+    }
+
     bool addVideoTrack() {
         const samsung::wasm::ElementaryVideoTrackConfig config{
             m_videoDescription.mime, {},
@@ -1210,8 +1241,10 @@ private:
     }
 
     void workerLoop() {
-        bool ok = prepareAudioRoute() && addAudioTrack() &&
-            addVideoTrack() && openAndPlay();
+        /* AddTrack is the runtime capability check for the exact EMSS output
+         * codec. Perform it before opening any FFmpeg decoder/encoder. */
+        bool ok = addAudioTrack() && resolveAudioTrackCapability() &&
+            prepareAudioRoute() && addVideoTrack() && openAndPlay();
         if (ok && !m_stopRequested.load()) {
             ml_local_test_feeder_config config{};
             config.video = m_videoPackets.data();
