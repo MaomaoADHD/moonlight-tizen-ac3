@@ -164,8 +164,17 @@
     }
   }
 
-  function startEsplus(codec, settings) {
+  function startEsplus(codec, settings, presentation) {
     var codecId;
+    if (!presentation || !Number.isInteger(presentation.x) ||
+        !Number.isInteger(presentation.y) || presentation.width !== 480 ||
+        presentation.height !== 360 || !Number.isInteger(presentation.viewportWidth) ||
+        !Number.isInteger(presentation.viewportHeight) ||
+        presentation.x < 0 || presentation.y < 0 ||
+        presentation.viewportWidth <= 0 || presentation.viewportHeight <= 0 ||
+        presentation.x + presentation.width > presentation.viewportWidth ||
+        presentation.y + presentation.height > presentation.viewportHeight)
+      return Promise.reject(new Error('The ESPlus local video rectangle is invalid'));
     try { codecId = audioCodecId(codec); }
     catch (error) { return Promise.reject(error); }
     var transport = global.ESPlusPlayerTransport;
@@ -184,7 +193,13 @@
         legacyModeEnabled: !!(settings.legacyModeEnabled != null ? settings.legacyModeEnabled : settings.legacyMode),
         gameModeEnabled: !!(settings.gameModeEnabled != null ? settings.gameModeEnabled : settings.gameMode),
         audioSyncEnabled: !!(settings.audioSyncEnabled != null ? settings.audioSyncEnabled : settings.audioSync),
-        videoSyncEnabled: !!(settings.videoSyncEnabled != null ? settings.videoSyncEnabled : settings.videoSync)
+        videoSyncEnabled: !!(settings.videoSyncEnabled != null ? settings.videoSyncEnabled : settings.videoSync),
+        videoX: presentation.x,
+        videoY: presentation.y,
+        videoWidth: presentation.width,
+        videoHeight: presentation.height,
+        viewportWidth: presentation.viewportWidth,
+        viewportHeight: presentation.viewportHeight
       });
     }).then(function(result) {
       activeEngine = 'ESPLUSPLAYER';
@@ -199,22 +214,22 @@
 
   global.MoonlightLocalAudioTest = {
     load: load,
-    start: function(codec, settings) {
+    start: function(codec, settings, presentation) {
       settings = settings || {};
       if (activeEngine) return Promise.reject(new Error('A local audio test is already active'));
       var engine = settings.streamingEngine === 'WMP' ? 'ESPLUSPLAYER' : settings.streamingEngine;
       if (engine === 'EMSS')
         return load(codec).then(function(assets) { return startEmss(assets, settings); });
-      if (engine === 'ESPLUSPLAYER') return startEsplus(codec, settings);
+      if (engine === 'ESPLUSPLAYER') return startEsplus(codec, settings, presentation);
       return Promise.reject(new Error('Unsupported selected streaming engine: ' + engine));
     },
-    startFromPersistedPreferences: function(codec) {
+    startFromPersistedPreferences: function(codec, presentation) {
       return Promise.resolve(global.configSummaryRefreshPromise || null).then(function() {
         var settings = global.configSummarySnapshot;
         if (!settings || !settings.streamingEngine || !settings.audioPlaybackMode ||
             !settings.audioConfig || !settings.dolbyChannelLayout)
           throw new Error('The persisted streaming settings snapshot is not ready');
-        return global.MoonlightLocalAudioTest.start(codec, settings);
+        return global.MoonlightLocalAudioTest.start(codec, settings, presentation);
       });
     },
     stop: function() {

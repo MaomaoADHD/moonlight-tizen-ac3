@@ -106,7 +106,24 @@
   function play() {
     if (busy || startPromise) return;
     clearError(); setBusy(true); setStatus('Preparing the local sound test...');
-    startPromise = global.MoonlightLocalAudioTest.startFromPersistedPreferences(codecButton.getAttribute('data-value'));
+    var videoSlot = global.document.getElementById('localAudioTestVideoSlot');
+    if (!videoSlot) {
+      setBusy(false);
+      showError(new Error('The local video presentation surface is unavailable.'));
+      return;
+    }
+    var rect = videoSlot.getBoundingClientRect();
+    var root = global.document.documentElement;
+    var presentation = {
+      x: Math.round(rect.left),
+      y: Math.round(rect.top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+      viewportWidth: root.clientWidth || global.innerWidth,
+      viewportHeight: root.clientHeight || global.innerHeight
+    };
+    startPromise = global.MoonlightLocalAudioTest.startFromPersistedPreferences(
+      codecButton.getAttribute('data-value'), presentation);
     startPromise.then(function() {
       if (!opened) return;
       setBusy(false); stopButton.disabled = false; codecButton.disabled = true;

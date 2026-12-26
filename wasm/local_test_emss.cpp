@@ -581,7 +581,7 @@ public:
                 ? samsung::wasm::DecodingMode::kSoftware
                 : samsung::wasm::DecodingMode::kHardware);
 
-        m_media.reset(new samsung::html::HTMLMediaElement("wasm_module"));
+        m_media.reset(new samsung::html::HTMLMediaElement("localAudioTestVideo"));
         m_source.reset(new Source(Source::LatencyMode::kLow,
                                   Source::RenderingMode::kMediaElement));
         if (!m_source->IsValid()) {
