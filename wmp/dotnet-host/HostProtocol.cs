@@ -2816,7 +2816,13 @@ namespace MoonlightWmpHost
                         Arg(bundle, "legacyModeEnabled") == "true" ? 1 : 0,
                         Arg(bundle, "gameModeEnabled") == "true" ? 1 : 0,
                         Arg(bundle, "audioSyncEnabled") == "true" ? 1 : 0,
-                        Arg(bundle, "videoSyncEnabled") == "true" ? 1 : 0);
+                        Arg(bundle, "videoSyncEnabled") == "true" ? 1 : 0,
+                        Int32.Parse(Arg(bundle, "videoX"), CultureInfo.InvariantCulture),
+                        Int32.Parse(Arg(bundle, "videoY"), CultureInfo.InvariantCulture),
+                        Int32.Parse(Arg(bundle, "videoWidth"), CultureInfo.InvariantCulture),
+                        Int32.Parse(Arg(bundle, "videoHeight"), CultureInfo.InvariantCulture),
+                        Int32.Parse(Arg(bundle, "viewportWidth"), CultureInfo.InvariantCulture),
+                        Int32.Parse(Arg(bundle, "viewportHeight"), CultureInfo.InvariantCulture));
                     if (result != 0)
                         throw new InvalidOperationException("Native ESPlus local-test start failed: " +
                             result.ToString(CultureInfo.InvariantCulture));

@@ -137,7 +137,7 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_ecore_display(
     int x, int y, int width, int height)
 {
     (void)a; (void)type; (void)display;
-    assert(x >= 0 && y >= 0 && width > 0 && height > 0);
+    assert(x == 720 && y == 360 && width == 480 && height == 360);
     return call_ok();
 }
 
@@ -269,7 +269,8 @@ int main(int argc, char **argv)
         audio_codec == 2 ? fixture_opus_count : fixture_audio_count,
         audio_codec, 6, 6, 48000, codec_data, codec_data_size,
         ML_AUDIO_MODE_WMP_DIRECT, 0, ML_AUDIO_LAYOUT_DEFAULT,
-        0, 0, 0, 1, 1) == 0);
+        0, 0, 0, 1, 1,
+        720, 360, 480, 360, 1920, 1080) == 0);
 
     while ((state = ml_local_esplus_test_state()) == LOCAL_ESPLUS_STARTING &&
            waited < 10000) {
