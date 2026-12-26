@@ -6,6 +6,7 @@
 #include "local_test_feeder.h"
 #include "dolby_pcm_decoder.h"
 #include "opus_eac3_transcoder.h"
+#include "engine_pulseaudio.h"
 #include "../../../moonlight-common-c/src/Limelight.h"
 #include "../../../moonlight-common-c/src/FfmpegOpusMapping.h"
 
@@ -710,6 +711,9 @@ static int submit_audio_packet(local_esplus_test *test,
                 packet->skip_samples, packet->discard_padding_samples,
                 &pcm, &samples_per_channel) != 0)
             return -1;
+        if (samples_per_channel > 0 && pcm != NULL &&
+            pulseaudio_backend_write(pcm, samples_per_channel) != 0)
+            return -1;
         return 0;
     }
     return submit_native_packet(test, packet);
@@ -965,6 +969,10 @@ static void teardown_player(local_esplus_test *test)
     test->prepared = 0;
     test->pending_audio_count = 0;
     destroy_video_window(test);
+    if (test->pulse_audio_active) {
+        pulseaudio_backend_close();
+        test->pulse_audio_active = 0;
+    }
     dolby_pcm_decoder_cleanup();
     opus_eac3_transcoder_cleanup();
     cleanup_payloads(test);
@@ -1258,7 +1266,8 @@ static int prepare_audio_route(local_esplus_test *test)
         } else {
             goto done;
         }
-        if (dolby_pcm_decoder_set_upmix_enabled(test->upmix_enabled) != 0)
+        if (dolby_pcm_decoder_set_upmix_enabled(test->upmix_enabled) != 0 ||
+            pulseaudio_backend_open(48000, output_channels, NULL, NULL) != 0)
             goto done;
         test->pulse_audio_active = 1;
         rc = 0;
@@ -1374,6 +1383,10 @@ done:
         test->converted_audio_packets = NULL;
         test->converted_audio_size = 0;
         test->converted_audio_count = 0;
+        if (test->pulse_audio_active) {
+            pulseaudio_backend_close();
+            test->pulse_audio_active = 0;
+        }
         dolby_pcm_decoder_cleanup();
         opus_eac3_transcoder_cleanup();
     }
