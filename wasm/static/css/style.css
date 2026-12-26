@@ -3727,8 +3727,21 @@ html:not(.streaming-active) body * {
     font-family: monospace;
     font-size: 1rem;
 }
-#localAudioTestBtn { margin-top: 8px; }
-#localAudioTestBtn:focus, #localAudioTestBtn:hover {
+#localAudioTestBtn {
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    margin-top: 8px;
+    padding: 0;
+    border-radius: 50%;
+    color: var(--theme-text-primary);
+    background-color: var(--theme-surface);
+}
+#localAudioTestBtn .material-icons {
+    font-size: 30px;
+    line-height: 56px;
+}
+#localAudioTestBtn.hovered, #localAudioTestBtn:focus, #localAudioTestBtn:hover {
     outline: 2px solid var(--theme-focus, currentColor);
 }
 @media (max-width: 700px) {
