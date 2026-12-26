@@ -78,6 +78,7 @@ const moduleApi = {
   }
 };
 const transportCalls = [];
+let transportState = 2;
 const lease = {id: 42};
 const transport = {
   beginLocalTest: function() {
@@ -90,7 +91,8 @@ const transport = {
   },
   stopLocalTest: function() {
     transportCalls.push('stop');
-    return Promise.resolve({stopped: true});
+    transportState = 4;
+    return Promise.resolve({status: 'ok', payload: {stopped: true}});
   },
   endLocalTest: function(value) {
     assert.strictEqual(value, lease);
@@ -98,7 +100,7 @@ const transport = {
     return Promise.resolve({released: true});
   },
   localTestStatus: function() {
-    return Promise.resolve({status: 'ok', payload: {state: 2, error: ''}});
+    return Promise.resolve({status: 'ok', payload: {state: transportState, error: ''}});
   }
 };
 const windowObject = {
@@ -186,6 +188,11 @@ async function main() {
   assert.strictEqual(startCall.start.dolbyChannelLayout, 'Back');
   assert.strictEqual(startCall.start.legacyModeEnabled, true);
   assert.strictEqual(startCall.start.videoSyncEnabled, false);
+  transportState = 4;
+  const terminalEsplusState = await windowObject.MoonlightLocalAudioTest.state();
+  assert.strictEqual(terminalEsplusState.state, 4);
+  assert.strictEqual(terminalEsplusState.engine, 'ESPLUSPLAYER',
+    'natural completion must retain the WMP lease until explicit teardown');
   await windowObject.MoonlightLocalAudioTest.stop();
   assert.ok(transportCalls.includes('stop'));
   assert.ok(transportCalls.includes('end'));
