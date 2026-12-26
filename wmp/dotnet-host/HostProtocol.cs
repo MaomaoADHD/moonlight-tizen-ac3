@@ -72,6 +72,7 @@ namespace MoonlightWmpHost
         private sealed class LocalTestIndex
         {
             [DataMember(Name = "codec")] internal string Codec;
+            [DataMember(Name = "time_unit")] internal string TimeUnit;
             [DataMember(Name = "media_size")] internal long MediaSize;
             [DataMember(Name = "packet_count")] internal long PacketCount;
             [DataMember(Name = "channels")] internal int Channels;
@@ -2600,7 +2601,7 @@ namespace MoonlightWmpHost
             using (var stream = new MemoryStream(json))
                 index = (LocalTestIndex)serializer.ReadObject(stream);
 
-            if (index == null || index.Codec != expectedCodec ||
+            if (index == null || index.Codec != expectedCodec || index.TimeUnit != "microseconds" ||
                 index.MediaSize != media.LongLength || index.Packets == null ||
                 index.PacketCount != index.Packets.LongLength || index.PacketCount <= 0 ||
                 (audio && (index.Channels != 6 || index.SampleRate != 48000)))
