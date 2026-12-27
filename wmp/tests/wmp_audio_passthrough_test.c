@@ -248,9 +248,7 @@ static int g_next_submit_status = -1;
 static unsigned char g_submitted_first_byte[32];
 static uint64_t g_submitted_pts[32];
 static uint64_t g_submitted_hash[32];
-#ifdef MOONLIGHT_REAL_DECODER
 static uint8_t g_last_packet_payload[65536];
-#endif
 static uint64_t g_clock_pts_ns;
 static wmp_esplus_audio_info_t g_audio_info;
 static wmp_esplus_packet_t g_last_packet;
@@ -331,14 +329,12 @@ wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet)
     result.status = WMP_ESPLUS_SUBMIT_SUCCESS;
     result.raw_status = 4;
     g_last_packet = *packet;
-#ifdef MOONLIGHT_REAL_DECODER
     assert(packet->size <= sizeof(g_last_packet_payload));
     if (packet->size > 0) {
         assert(packet->data != NULL);
         memcpy(g_last_packet_payload, packet->data, packet->size);
     }
     g_last_packet.data = g_last_packet_payload;
-#endif
     if (g_submit_count < (int)(sizeof(g_submitted_first_byte) / sizeof(g_submitted_first_byte[0]))) {
         g_submitted_first_byte[g_submit_count] =
             packet->size ? ((const unsigned char *)packet->data)[0] : 0;
@@ -355,9 +351,7 @@ static void reset_capture(void)
     AudEsplus_SetAudioPlaybackMode(ML_ENGINE_AUDIO_PLAYBACK_DIRECT);
     memset(&g_audio_info, 0, sizeof(g_audio_info));
     memset(&g_last_packet, 0, sizeof(g_last_packet));
-#ifdef MOONLIGHT_REAL_DECODER
     memset(g_last_packet_payload, 0, sizeof(g_last_packet_payload));
-#endif
     g_submit_count = 0;
     memset(g_submitted_first_byte, 0, sizeof(g_submitted_first_byte));
     memset(g_submitted_pts, 0, sizeof(g_submitted_pts));
@@ -460,7 +454,7 @@ static void test_dolby_passthrough(int eac3, const audio_test_layout_t *layout)
     assert(__atomic_load_n(&esplus_stats.audio_channels, __ATOMIC_RELAXED) == (uint32_t)layout->channels);
     assert(__atomic_load_n(&esplus_stats.audio_input_codec, __ATOMIC_RELAXED) == (eac3 ? 3u : 2u));
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
-    assert(g_last_packet.data == frame && g_last_packet.size == sizeof(frame));
+    assert(g_last_packet.size == sizeof(frame) && memcmp(g_last_packet.data, frame, sizeof(frame)) == 0);
     assert(g_last_packet.pts_ns == 0);
     assert(g_last_packet.duration_ns == 32000000ull);
     assert(AudEsplus_GetActiveAudioCodec() == (eac3 ? 3 : 2));
@@ -501,7 +495,7 @@ static void test_dolby_to_pcm_when_moonlight_processing_is_selected(int eac3,
     submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     assert(g_dolby_decoder_process_calls == 1);
     assert(g_submit_count == 1);
-    assert(g_last_packet.data == g_fake_dolby_pcm);
+    assert(g_last_packet.size > 0 && memcmp(g_last_packet.data, g_fake_dolby_pcm, g_last_packet.size) == 0);
     assert(g_last_packet.data != frame);
     assert(g_last_packet.size == 1536u * (uint32_t)layout->channels * sizeof(int16_t));
     assert(g_last_packet.duration_ns == 32000000ull);
@@ -779,7 +773,7 @@ static void test_opus_passthrough(const audio_test_layout_t *layout)
     submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     assert(g_submit_count == 1);
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
-    assert(g_last_packet.data == frame && g_last_packet.size == sizeof(frame));
+    assert(g_last_packet.size == sizeof(frame) && memcmp(g_last_packet.data, frame, sizeof(frame)) == 0);
     assert(g_last_packet.pts_ns == 0);
     assert(g_last_packet.duration_ns == 10000000ull);
     assert(AudEsplus_GetActiveAudioCodec() == 1);
@@ -864,7 +858,7 @@ static void test_opus_to_eac3_when_dd_is_requested(const audio_test_layout_t *la
     submit_audio_sample(&callbacks, (char *)frame, sizeof(frame));
     __atomic_store_n(&esplus_performance_stats_enabled, 0, __ATOMIC_RELEASE);
     assert(g_submit_count == 1);
-    assert(g_last_packet.data == g_fake_eac3_packet);
+    assert(g_last_packet.size == sizeof(g_fake_eac3_packet) && memcmp(g_last_packet.data, g_fake_eac3_packet, sizeof(g_fake_eac3_packet)) == 0);
     assert(g_last_packet.size == sizeof(g_fake_eac3_packet));
     assert(g_last_packet.duration_ns == 32000000ull);
     assert(g_last_packet.pts_ns == 0);
@@ -985,7 +979,7 @@ static void test_opus_ffmpeg_fallback(const audio_test_layout_t *layout)
     assert(__atomic_load_n(&esplus_stats.audio_codec, __ATOMIC_RELAXED) == 4u);
     assert(__atomic_load_n(&esplus_stats.audio_channels, __ATOMIC_RELAXED) == (uint32_t)layout->channels);
     assert(g_last_packet.type == WMP_ESPLUS_STREAM_AUDIO);
-    assert(g_last_packet.data == g_fake_dolby_pcm);
+    assert(g_last_packet.size > 0 && memcmp(g_last_packet.data, g_fake_dolby_pcm, g_last_packet.size) == 0);
     assert(g_last_packet.data != frame);
     assert(g_dolby_decoder_process_calls == 1);
     assert(g_last_packet.size == 480u * (uint32_t)layout->channels * sizeof(int16_t));
