@@ -4684,7 +4684,6 @@ function showSettingsMode() {
   }
 }
 
-// Show the Settings list
 // Wait until the visible Settings layout has stopped changing before removing
 // the transition indicator. The view must be revealed first so the browser can
 // calculate its real geometry while the indicator still covers it.
@@ -4718,14 +4717,11 @@ function waitForSettingsLayoutToSettle(transitionStartedAt) {
       if (mutationObserver) mutationObserver.disconnect();
     }
 
-    function finishWhenMinimumElapsed() {
-      var remaining = Math.max(0, 500 - (Date.now() - transitionStartedAt));
-      window.setTimeout(function() {
-        if (finished) return;
-        finished = true;
-        cleanup();
-        resolve();
-      }, remaining);
+    function finish() {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      resolve();
     }
 
     function checkNextFrame() {
@@ -4740,15 +4736,15 @@ function waitForSettingsLayoutToSettle(transitionStartedAt) {
 
       // Four consecutive equal frame measurements provide a quiet window
       // after font loading, resize notifications and DOM-driven layout changes.
-      if (stableFrames >= 4) {
-        finishWhenMinimumElapsed();
+      if (stableFrames >= 4 && Date.now() - transitionStartedAt >= 500) {
+        finish();
         return;
       }
       window.requestAnimationFrame(checkNextFrame);
     }
 
     if (typeof window.ResizeObserver === 'function' && settingsList) {
-      resizeObserver = new ResizeObserver(function() {
+      resizeObserver = new window.ResizeObserver(function() {
         stableFrames = 0;
         previousGeometry = null;
       });
@@ -4763,7 +4759,7 @@ function waitForSettingsLayoutToSettle(transitionStartedAt) {
     }
 
     if (typeof window.MutationObserver === 'function' && settingsList) {
-      mutationObserver = new MutationObserver(function() {
+      mutationObserver = new window.MutationObserver(function() {
         stableFrames = 0;
         previousGeometry = null;
       });
@@ -4791,7 +4787,7 @@ function waitForSettingsLayoutToSettle(transitionStartedAt) {
           var geometry = readGeometry();
           stableFrames = geometry && geometry === previousGeometry ? stableFrames + 1 : 0;
           previousGeometry = geometry;
-          if (stableFrames >= 4) finishWhenMinimumElapsed();
+          if (stableFrames >= 4 && Date.now() - transitionStartedAt >= 500) finish();
           else window.setTimeout(fallbackCheck, 16);
         };
         window.setTimeout(fallbackCheck, 16);
