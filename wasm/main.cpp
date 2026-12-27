@@ -40,7 +40,6 @@ MoonlightInstance* g_Instance;
 MoonlightInstance::MoonlightInstance()
   : m_AudioBackend(AudioBackend::Emss),
     m_AudioJitterMs(0),
-    m_OpusDecoder(NULL),
     m_MouseLocked(false),
     m_MouseLastPosX(-1),
     m_MouseLastPosY(-1),
