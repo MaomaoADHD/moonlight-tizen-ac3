@@ -80,7 +80,7 @@ void *ecore_wl2_window_new(void *display, void *parent,
     (void)parent;
     assert(display != NULL);
     assert(x == 0 && y == 0);
-    assert(width == 480 && height == 270);
+    assert(width == 640 && height == 360);
     if (!display || x < 0 || y < 0 || width <= 0 || height <= 0) return NULL;
     return &window_token;
 }
