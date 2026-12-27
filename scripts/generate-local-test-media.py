@@ -424,6 +424,12 @@ def main() -> int:
             target = RES_DIR / name
             shutil.copyfile(staged[key], target)
             print(f"{target.relative_to(ROOT)}: {target.stat().st_size} bytes")
+        # Remove derived AC-3 assets from the previous fixture after the new
+        # E-AC-3 resources have been published successfully.
+        for obsolete_name in ("LFE-SBR-audio.ac3", "LFE-SBR-ac3-index.json"):
+            obsolete = RES_DIR / obsolete_name
+            if obsolete.exists():
+                obsolete.unlink()
 
         poster_target = ROOT / "wasm" / "static" / "res" / "local-audio-test-poster.png"
         poster_target.parent.mkdir(parents=True, exist_ok=True)
