@@ -141,22 +141,15 @@ def extract_copy_stream(ffmpeg: str, source: Path, stream_index: int,
          "-map", f"0:{stream_index}", "-c", "copy", "-f", "data", str(destination)])
 
 
-def transcode_audio_asset(ffmpeg: str, source: Path, stream: dict[str, Any],
-                         codec: str, destination: Path) -> None:
-    """Create the required 48 kHz 5.1 test track from the source AAC track."""
+def transcode_opus_asset(ffmpeg: str, source: Path, stream: dict[str, Any],
+                         destination: Path) -> None:
+    """Create the required 48 kHz six-channel Opus track from source E-AC-3."""
     stream_index = int(stream["index"])
-    encoder = "ac3" if codec == "ac3" else "libopus"
+    encoder = "libopus"
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
                "-map", f"0:{stream_index}", "-vn", "-sn", "-dn", "-ar", "48000",
                "-ac", "6", "-c:a", encoder]
-    if codec == "ac3":
-        # Vibeshine's default (high_quality_audio disabled) for AC-3 5.1.
-        command += ["-b:a", "384k"]
-    else:
-        # ESPlus advertises direct submit without arbitrary-duration support;
-        # Moonlight therefore negotiates 5 ms Opus packets on this route.
-        # Leave bitrate unset so libopus uses its native multistream default.
-        command += ["-mapping_family", "1", "-frame_duration", "5"]
+    command += ["-mapping_family", "1", "-frame_duration", "5"]
     command += ["-f", "matroska", str(destination)]
     run(command)
 
@@ -368,8 +361,8 @@ def main() -> int:
     metadata = probe_json(ffprobe, "-show_streams", "-show_format", "-show_data", str(source))
     streams = metadata.get("streams", [])
     videos = [s for s in streams if s.get("codec_type") == "video" and s.get("codec_name") == "h264"]
-    aacs = [s for s in streams if s.get("codec_type") == "audio" and s.get("codec_name") == "aac"]
-    if len(videos) != 1 or len(aacs) != 1:
+    eac3s = [s for s in streams if s.get("codec_type") == "audio" and s.get("codec_name") == "eac3"]
+    if len(videos) != 1 or len(eac3s) != 1:
         inventory = [
             {"index": stream.get("index"), "codec_type": stream.get("codec_type"),
              "codec_name": stream.get("codec_name"), "codec_tag_string": stream.get("codec_tag_string"),
@@ -378,24 +371,24 @@ def main() -> int:
             for stream in streams
         ]
         raise RuntimeError(
-            f"Se esperaba una pista H.264 y una AAC de origen; encontradas: "
-            f"H.264={len(videos)}, AAC={len(aacs)}. "
+            f"Se esperaba una pista H.264 y una E-AC-3 de origen; encontradas: "
+            f"H.264={len(videos)}, E-AC-3={len(eac3s)}. "
             f"Inventario FFprobe: {json.dumps(inventory, ensure_ascii=False)}")
-    source_audio = aacs[0]
+    source_audio = eac3s[0]
     if int(source_audio.get("channels", 0)) != 6:
         raise RuntimeError(
-            f"La pista AAC de origen debe ser 5.1 (6 canales); tiene "
+            f"La pista E-AC-3 de origen debe ser 5.1 (6 canales); tiene "
             f"{source_audio.get('channels')} canales")
     if source_audio.get("channel_layout") not in {"5.1", "5.1(side)"}:
         raise RuntimeError(
-            f"No se puede confirmar el orden de canales 5.1 de la pista AAC: "
+            f"No se puede confirmar el orden de canales 5.1 de la pista E-AC-3: "
             f"{source_audio.get('channel_layout')}")
 
     RES_DIR.mkdir(parents=True, exist_ok=True)
     output_names = {
-        "video": "LFE-SBR-video.h264", "ac3": "LFE-SBR-audio.ac3",
+        "video": "LFE-SBR-video.h264", "eac3": "LFE-SBR-audio.eac3",
         "opus": "LFE-SBR-audio.opus", "video_index": "LFE-SBR-video-index.json",
-        "ac3_index": "LFE-SBR-ac3-index.json", "opus_index": "LFE-SBR-opus-index.json",
+        "eeac3_index": "LFE-SBR-eac3-index.json", "opus_index": "LFE-SBR-opus-index.json",
     }
     with tempfile.TemporaryDirectory(prefix="moonlight-local-test-media-") as temp_name:
         temp_dir = Path(temp_name)
@@ -403,28 +396,22 @@ def main() -> int:
         poster_data = temp_dir / "local-audio-test-poster.png"
         build_video_poster(ffmpeg, ffprobe, video_data, poster_data,
                            int(videos[0]["width"]), int(videos[0]["height"]))
-        ac3_container = temp_dir / "generated-ac3.mka"
+        eac3_data, eac3_index = build_audio_asset(ffmpeg, ffprobe, source, source_audio, "eac3", temp_dir, output_names["eac3"])
         opus_container = temp_dir / "generated-opus.mka"
-        transcode_audio_asset(ffmpeg, source, source_audio, "ac3", ac3_container)
+        opus_container = temp_dir / "generated-opus.mka"
         transcode_audio_asset(ffmpeg, source, source_audio, "opus", opus_container)
-        ac3_streams = probe_json(ffprobe, "-show_streams", "-show_data", str(ac3_container)).get("streams", [])
         opus_streams = probe_json(ffprobe, "-show_streams", "-show_data", str(opus_container)).get("streams", [])
-        if len(ac3_streams) != 1 or ac3_streams[0].get("codec_name") != "ac3":
-            raise RuntimeError("FFmpeg no ha generado una única pista AC-3 válida")
         if len(opus_streams) != 1 or opus_streams[0].get("codec_name") != "opus":
             raise RuntimeError("FFmpeg no ha generado una única pista Opus válida")
-        validate_audio_stream(ac3_streams[0], "AC-3 generado")
         validate_audio_stream(opus_streams[0], "Opus generado")
-        ac3_data, ac3_index = build_audio_asset(ffmpeg, ffprobe, ac3_container, ac3_streams[0],
-                                                "ac3", temp_dir, output_names["ac3"])
         opus_data, opus_index = build_audio_asset(ffmpeg, ffprobe, opus_container, opus_streams[0],
                                                   "opus", temp_dir, output_names["opus"])
         write_json(temp_dir / output_names["video_index"], video_index)
-        write_json(temp_dir / output_names["ac3_index"], ac3_index)
+        write_json(temp_dir / output_names["eac3_index"], ac3_index)
         write_json(temp_dir / output_names["opus_index"], opus_index)
 
         staged = {
-            "video": video_data, "ac3": ac3_data, "opus": opus_data,
+            "video": video_data, "eac3": eac3_data, "opus": opus_data,
             "video_index": temp_dir / output_names["video_index"],
             "ac3_index": temp_dir / output_names["ac3_index"],
             "opus_index": temp_dir / output_names["opus_index"],
