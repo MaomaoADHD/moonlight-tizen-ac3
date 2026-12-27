@@ -220,7 +220,116 @@ async function main() {
   assert.ok(finalStatusIndex !== -1 && finalStatusIndex < endCallIndex,
     'the WMP lifecycle lease must be released only after terminal worker status');
 
-  console.log('Shared local-test asset loader and EMSS/ESPlus bridge tests passed.');
+  function makeDialogElement(id) {
+    const classes = new Set();
+    return {
+      id: id, disabled: false, hidden: false, textContent: '', onclick: null,
+      attributes: {},
+      classList: {
+        add: function(name) { classes.add(name); },
+        remove: function(name) { classes.delete(name); },
+        contains: function(name) { return classes.has(name); }
+      },
+      setAttribute: function(name, value) { this.attributes[name] = value; },
+      getAttribute: function(name) { return this.attributes[name] || null; },
+      click: function() { if (typeof this.onclick === 'function') this.onclick(); }
+    };
+  }
+  const dialogIds = [
+    'localAudioTestBtn', 'localAudioTestDialog', 'localAudioTestOverlay',
+    'selectLocalAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop',
+    'localAudioTestClose', 'localAudioTestStatus', 'localAudioTestError'
+  ];
+  const dialogElements = {};
+  dialogIds.forEach(function(id) { dialogElements[id] = makeDialogElement(id); });
+  dialogElements.selectLocalAudioTestCodec.setAttribute('data-value', 'AC-3');
+  const dialogMenuItems = [
+    makeDialogElement('ac3-option'),
+    makeDialogElement('opus-option')
+  ];
+  dialogMenuItems[0].setAttribute('data-value', 'AC-3');
+  dialogMenuItems[0].textContent = 'Dolby Digital (5.1)';
+  dialogMenuItems[1].setAttribute('data-value', 'Opus');
+  dialogMenuItems[1].textContent = 'Opus (5.1)';
+  const dialogMenuContainer = {
+    classList: {
+      add: function(name) { dialogMenuContainer[name] = true; },
+      contains: function(name) { return dialogMenuContainer[name] === true; }
+    },
+    parentNode: null
+  };
+  const dialogMenu = {parentNode: dialogMenuContainer};
+  const dialogListeners = {};
+  const dialogFocusCalls = [];
+  let capturedNavigationView = null;
+  const dialogWindow = {
+    isInGame: false, isDialogOpen: false,
+    document: {
+      getElementById: function(id) { return dialogElements[id] || null; },
+      querySelector: function(selector) {
+        return selector === '.localAudioTestCodecMenu' ? dialogMenu : null;
+      },
+      querySelectorAll: function(selector) {
+        return selector === '.localAudioTestCodecMenu .mdl-menu__item' ? dialogMenuItems : [];
+      }
+    },
+    addEventListener: function(name, callback) { dialogListeners[name] = callback; },
+    setTimeout: function() { return 1; }, clearTimeout: function() {},
+    fadeInUiElement: function() {},
+    fadeOutUiElement: function(element, callback) { if (callback) callback(); },
+    showUiDialog: function() {}, closeUiDialog: function() {},
+    jQuery: function(element) { return element; },
+    focusElement: function(id) { dialogFocusCalls.push(id); },
+    mark: function() {}, unmark: function() {},
+    t: function(key) { return key; },
+    MoonlightLocalAudioTest: {
+      startFromPersistedPreferences: function() { return Promise.resolve({}); },
+      state: function() { return Promise.resolve({state: 0, error: ''}); },
+      stop: function() { return Promise.resolve({stopping: false}); }
+    },
+    Navigation: {
+      push: function(view) { capturedNavigationView = view; view.enter(); },
+      pop: function() {}, switch: function() {}
+    }
+  };
+  vm.runInNewContext(fs.readFileSync('wasm/platform/local_audio_test_dialog.js', 'utf8'), {
+    window: dialogWindow, Promise: Promise, Date: Date
+  });
+  dialogListeners.load();
+  dialogElements.localAudioTestBtn.click();
+  assert.ok(capturedNavigationView, 'dialog open must register its navigation view');
+  const nav = capturedNavigationView;
+  assert.strictEqual(nav.view.current(), 'selectLocalAudioTestCodec');
+  nav.down();
+  assert.strictEqual(nav.view.current(), 'localAudioTestPlay',
+    'Down from the selector must enter the visible action row');
+  nav.right();
+  assert.strictEqual(nav.view.current(), 'localAudioTestClose',
+    'Right must skip the disabled Stop button while idle');
+  nav.right();
+  assert.strictEqual(nav.view.current(), 'localAudioTestClose',
+    'Right at the end of the action row must not wrap');
+  nav.left();
+  assert.strictEqual(nav.view.current(), 'localAudioTestPlay');
+  nav.up();
+  assert.strictEqual(nav.view.current(), 'selectLocalAudioTestCodec');
+  dialogElements.localAudioTestStop.disabled = false;
+  nav.down();
+  nav.right();
+  assert.strictEqual(nav.view.current(), 'localAudioTestStop',
+    'Stop must join horizontal navigation when enabled');
+  nav.right();
+  assert.strictEqual(nav.view.current(), 'localAudioTestClose');
+  nav.left();
+  assert.strictEqual(nav.view.current(), 'localAudioTestStop');
+
+  const dialogCss = fs.readFileSync('wasm/static/css/style.css', 'utf8');
+  assert.ok(dialogCss.includes('#selectLocalAudioTestCodec:hover:not(.hovered):not(:focus)'),
+    'the selector must not stay highlighted from pointer hover alone');
+  assert.ok(dialogCss.includes('.local-audio-test-menu-container.is-visible .mdl-menu__item:focus'),
+    'menu-item focus styling must be scoped to the visible local codec menu');
+
+  console.log('Shared local-test assets, engine bridge, dialog navigation and focus tests passed.');
 }
 
 main().catch(error => {
