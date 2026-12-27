@@ -457,6 +457,7 @@ public:
 
         m_workerFinished.store(false);
         m_stopRequested.store(false);
+        m_audioPacketSubmitted.store(false);
         m_events.reset();
         m_audioCodecData.clear();
         m_opusPreSkipSamples = 0;
@@ -1195,7 +1196,8 @@ private:
             Seconds{static_cast<double>(packet->pts_us) / 1000000.0},
             Seconds{static_cast<double>(packet->dts_us) / 1000000.0},
             Seconds{static_cast<double>(packet->duration_us) / 1000000.0},
-            packet->keyframe != 0, packet->size,
+            (packet->keyframe != 0 ||
+             !self->m_audioPacketSubmitted.exchange(true)), packet->size,
             const_cast<unsigned char*>(packet->data),
             0, 0, 0, 1, static_cast<SessionId>(self->m_events.session_id(false))
         };
@@ -1314,6 +1316,7 @@ private:
     std::atomic<int> m_state{kIdle};
     std::atomic<bool> m_stopRequested{false};
     std::atomic<bool> m_workerFinished{false};
+    std::atomic<bool> m_audioPacketSubmitted{false};
     EmssLifecycleEvents<SessionId> m_events;
 
     std::mutex m_mutex;
