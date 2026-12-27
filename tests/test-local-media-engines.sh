@@ -9,6 +9,7 @@ cc -std=c11 -Wall -Wextra -Werror -I"$ROOT/common" \
 "$POLICY_TMP/audio-route-policy-test"
 # Verify the shared/res reader and ensure ESPlus consumes the fixture natively.
 node "$ROOT/tests/local_test_assets_test.js"
+node "$ROOT/tests/navigation_menu_focus_test.js"
 python3 "$ROOT/tests/local_media_engine_contract_test.py"
 bash "$ROOT/wmp/tests/local_test_feeder_test.sh"
 # Exercises both ESPlus ABI families with dynamically loaded mock libraries,
