@@ -300,7 +300,10 @@ async function main() {
     }
   };
   vm.runInNewContext(fs.readFileSync('wasm/platform/local_audio_test_dialog.js', 'utf8'), {
-    window: dialogWindow, Promise: Promise, Date: Date
+    window: dialogWindow,
+    Navigation: dialogWindow.Navigation,
+    Promise: Promise,
+    Date: Date
   });
   dialogListeners.load();
   dialogElements.localAudioTestBtn.click();
