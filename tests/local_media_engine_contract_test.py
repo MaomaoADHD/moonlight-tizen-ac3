@@ -393,6 +393,13 @@ roi_capability = window_setup.find("wmp_esplus_adapter_has_display_roi")
 roi_call = window_setup.find("wmp_esplus_adapter_set_display_roi")
 require(mode_call >= 0 and roi_capability > mode_call and roi_call > roi_capability,
         "ESPlus local-test must select DST_ROI before configuring its destination ROI")
+esplus_adapter = (ROOT / "wmp/service/src/wmp_esplus_adapter.c").read_text()
+roi_adapter = body(
+    esplus_adapter, "wmp_esplus_adapter_set_display_roi(",
+    "int wmp_esplus_adapter_has_playing_time(")
+require("raw_status == 0" in roi_adapter and "raw_status < 0" in roi_adapter and
+        "wmp_esplus_normalize_lifecycle_result" not in roi_adapter,
+        "ESPlus display ROI must use its zero-success native return convention independently of SET/ADD stream ABI")
 fake_ecore = (ROOT / "wmp/tests/local_test_esplus_fake_ecore.c").read_text()
 require("assert(x == 0 && y == 0);" in fake_ecore and
         "assert(width == 480 && height == 360);" in fake_ecore,
