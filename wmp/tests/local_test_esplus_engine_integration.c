@@ -139,7 +139,7 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_ecore_display(
     int x, int y, int width, int height)
 {
     (void)a; (void)type; (void)display;
-    assert(x == 720 && y == 360 && width == 480 && height == 360);
+    assert(x == 720 && y == 405 && width == 480 && height == 270);
     return call_ok();
 }
 
