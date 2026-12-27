@@ -1718,6 +1718,14 @@ int ml_local_esplus_test_state(void)
         g_test.worker_started = 0;
     }
     state = atomic_load_explicit(&g_test.state, memory_order_acquire);
+    /*
+     * worker_main publishes its terminal state just before worker_finished.
+     * Do not let the caller release the WMP lifecycle during that final
+     * return window; report STOPPING until the thread can be joined.
+     */
+    if (g_test.worker_started &&
+        (state == LOCAL_ESPLUS_FINISHED || state == LOCAL_ESPLUS_FAILED))
+        state = LOCAL_ESPLUS_STOPPING;
     pthread_mutex_unlock(&g_test.control_mutex);
     return state;
 }
