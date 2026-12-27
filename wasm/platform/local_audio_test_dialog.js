@@ -40,7 +40,7 @@
     Navigation.pop();
     global.isDialogOpen = false;
     global.fadeOutUiElement(global.jQuery(overlay), function() {
-      global.closeUiDialog(dialog, function() { global.jQuery(overlay).remove(); });
+      global.closeUiDialog(dialog);
     });
     global.setTimeout(function() {
       Navigation.switch();
@@ -152,6 +152,18 @@
     leave: function() { global.unmark(this.view.current()); }
   };
 
+  function prepareCodecMenuContainer() {
+    var menu = global.document.querySelector('.localAudioTestCodecMenu');
+    var container = menu && menu.parentNode;
+    while (container && container !== global.document.body &&
+           !(container.classList && container.classList.contains('mdl-menu__container'))) {
+      container = container.parentNode;
+    }
+    if (container && container.classList) {
+      container.classList.add('local-audio-test-menu-container');
+    }
+  }
+
   function open() {
     if (opened || global.isInGame) return;
     dialog = global.document.getElementById('localAudioTestDialog');
@@ -169,6 +181,7 @@
     global.showUiDialog(dialog); global.isDialogOpen = true;
     navigationView.view.index = 0;
     Navigation.push(navigationView);
+    prepareCodecMenuContainer();
     global.document.querySelectorAll('.localAudioTestCodecMenu .mdl-menu__item').forEach(function(item) {
       item.onclick = function() {
         codecButton.setAttribute('data-value', item.getAttribute('data-value'));
