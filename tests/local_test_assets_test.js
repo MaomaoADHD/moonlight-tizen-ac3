@@ -245,7 +245,7 @@ async function main() {
   const dialogIds = [
     'localAudioTestBtn', 'localAudioTestDialog', 'localAudioTestOverlay',
     'selectLocalAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop',
-    'localAudioTestClose', 'localAudioTestStatus', 'localAudioTestError'
+    'localAudioTestClose', 'localAudioTestSpinner', 'localAudioTestError'
   ];
   const dialogElements = {};
   dialogIds.forEach(function(id) { dialogElements[id] = makeDialogElement(id); });
@@ -272,7 +272,13 @@ async function main() {
   const dialogWindow = {
     isInGame: false, isDialogOpen: false,
     document: {
-      getElementById: function(id) { return dialogElements[id] || null; },
+      getElementById: function(id) {
+        if (id === 'localAudioTestVideoSlot') return {
+          getBoundingClientRect: function() { return {left: 720, top: 360, width: 480, height: 360}; }
+        };
+        return dialogElements[id] || null;
+      },
+      documentElement: {clientWidth: 1920, clientHeight: 1080},
       querySelector: function(selector) {
         return selector === '.localAudioTestCodecMenu' ? dialogMenu : null;
       },
@@ -310,6 +316,8 @@ async function main() {
   assert.ok(capturedNavigationView, 'dialog open must register its navigation view');
   const nav = capturedNavigationView;
   assert.strictEqual(nav.view.current(), 'selectLocalAudioTestCodec');
+  assert.strictEqual(dialogElements.localAudioTestSpinner.hidden, true,
+    'the video spinner must be hidden when the dialog opens');
   nav.down();
   assert.strictEqual(nav.view.current(), 'localAudioTestPlay',
     'Down from the selector must enter the visible action row');
@@ -333,7 +341,27 @@ async function main() {
   nav.left();
   assert.strictEqual(nav.view.current(), 'localAudioTestStop');
 
+  dialogElements.localAudioTestPlay.click();
+  assert.strictEqual(dialogElements.localAudioTestSpinner.hidden, false,
+    'the centered spinner must appear while the local engine starts');
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.strictEqual(dialogElements.localAudioTestSpinner.hidden, true,
+    'the spinner must disappear after the engine start promise resolves');
+
   const dialogCss = fs.readFileSync('wasm/static/css/style.css', 'utf8');
+  assert.ok(dialogCss.includes('.local-audio-test-spinner[hidden]'),
+    'the spinner must be hidden outside startup');
+  assert.ok(dialogCss.includes('@keyframes local-audio-test-spin'),
+    'the local video spinner must animate without relying on unsupported flex gap');
+  const dialogHtml = fs.readFileSync('wasm/index.html', 'utf8');
+  assert.ok(dialogHtml.includes('poster="static/res/local-audio-test-poster.png"'),
+    'the first processed video frame must be the dialog poster');
+  assert.ok(!dialogHtml.includes('id="localAudioTestStatus"'),
+    'the dialog must not render textual playback status');
+  assert.ok(dialogHtml.includes('id="localAudioTestSpinner"'),
+    'the spinner must be inside the video slot');
+
   assert.ok(dialogCss.includes('#selectLocalAudioTestCodec:hover:not(.hovered):not(:focus)'),
     'the selector must not stay highlighted from pointer hover alone');
   assert.ok(dialogCss.includes('.local-audio-test-menu-container.is-visible .mdl-menu__item:focus'),
