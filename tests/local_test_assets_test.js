@@ -22,7 +22,7 @@ assert.ok(streamMessagesSource.includes('window._streamTransitionHiddenForSessio
   'the controls become inactive as soon as stream termination starts');
 
 const videoData = Uint8Array.from([1, 2, 3, 4]);
-const ac3Data = Uint8Array.from([5, 6, 7]);
+const eac3Data = Uint8Array.from([5, 6, 7]);
 const opusData = Uint8Array.from([8, 9, 10, 11]);
 function index(codec, data, audio) {
   return JSON.stringify({
@@ -37,10 +37,10 @@ function index(codec, data, audio) {
 }
 const files = {
   '/package/shared/res/local-test/LFE-SBR-video.h264': videoData,
-  '/package/shared/res/local-test/LFE-SBR-audio.ac3': ac3Data,
+  '/package/shared/res/local-test/LFE-SBR-audio.eac3': eac3Data,
   '/package/shared/res/local-test/LFE-SBR-audio.opus': opusData,
   '/package/shared/res/local-test/LFE-SBR-video-index.json': index('h264', videoData, false),
-  '/package/shared/res/local-test/LFE-SBR-ac3-index.json': index('ac3', ac3Data, true),
+  '/package/shared/res/local-test/LFE-SBR-eac3-index.json': index('eac3', eac3Data, true),
   '/package/shared/res/local-test/LFE-SBR-opus-index.json': index('opus', opusData, true)
 };
 const opened = [];
@@ -182,9 +182,9 @@ async function main() {
   emssState = 4;
   assert.strictEqual((await windowObject.MoonlightLocalAudioTest.state()).state, 4);
 
-  const ac3 = await windowObject.MoonlightLocalAudioTest.load('AC-3');
+  const ac3 = await windowObject.MoonlightLocalAudioTest.load('E-AC-3');
   assert.strictEqual(ac3.audioCodec, 1);
-  assert.deepStrictEqual(Array.from(ac3.audioData), Array.from(ac3Data));
+  assert.deepStrictEqual(Array.from(ac3.audioData), Array.from(eac3Data));
 
   const openedBeforeEsplusStart = opened.length;
   windowObject.configSummarySnapshot = {
@@ -199,7 +199,7 @@ async function main() {
     x: 720, y: 405, width: 480, height: 270,
     viewportWidth: 1920, viewportHeight: 1080
   };
-  await windowObject.MoonlightLocalAudioTest.startFromPersistedPreferences('AC-3', presentation);
+  await windowObject.MoonlightLocalAudioTest.startFromPersistedPreferences('E-AC-3', presentation);
   const esplusState = await windowObject.MoonlightLocalAudioTest.state();
   assert.strictEqual(esplusState.engine, 'ESPLUSPLAYER');
   assert.strictEqual(esplusState.state, 2, 'ESPlus response payload must be normalized for UI polling');
@@ -265,12 +265,12 @@ async function main() {
   ];
   const dialogElements = {};
   dialogIds.forEach(function(id) { dialogElements[id] = makeDialogElement(id); });
-  dialogElements.selectLocalAudioTestCodec.setAttribute('data-value', 'AC-3');
+  dialogElements.selectLocalAudioTestCodec.setAttribute('data-value', 'E-AC-3');
   const dialogMenuItems = [
     makeDialogElement('ac3-option'),
     makeDialogElement('opus-option')
   ];
-  dialogMenuItems[0].setAttribute('data-value', 'AC-3');
+  dialogMenuItems[0].setAttribute('data-value', 'E-AC-3');
   dialogMenuItems[0].textContent = 'Dolby Digital (5.1)';
   dialogMenuItems[1].setAttribute('data-value', 'Opus');
   dialogMenuItems[1].textContent = 'Opus (5.1)';
