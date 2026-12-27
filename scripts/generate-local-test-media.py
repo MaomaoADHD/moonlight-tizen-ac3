@@ -267,7 +267,7 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
     if any(source_pts[i] > source_pts[i + 1] for i in range(len(source_pts) - 1)):
         raise RuntimeError("La secuencia de frames decodificados no tiene PTS monótonos")
 
-    # Preserve the source frame cadence and colors; no fps conversion or inversion.
+    # Preserve the source frame cadence and colors; no fps conversion or inversion. (ESPlus harness diagnostics enabled.)
     frame_rate = parse_fraction(stream.get("avg_frame_rate") or stream.get("r_frame_rate"), "frecuencia de vídeo")
     if frame_rate.denominator != 1:
         raise RuntimeError(f"El harness H.264 requiere una cadencia CFR entera: {frame_rate}")
