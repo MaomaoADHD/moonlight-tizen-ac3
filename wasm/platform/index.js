@@ -1094,6 +1094,8 @@ const NAVIGATION_DELAY = 150; // Navigation delay set to 150ms (milliseconds)
 const UPDATE_TIMESTAMP = 'lastUpdateCheck'; // Use the update check timestamp key to determine the last update check
 const UPDATE_VERSION = 'latestUpdateVersion'; // // Use the update version key to cache the latest version found
 const UPDATE_INTERVAL = 24 * 60 * 60 * 1000; // Automatic check for updates interval is set to 24 hours
+const TV_STORE_APP_ID = 'A2STVStore.Store';
+const TV_STORE_CATALOG_APP = 'Moonlight Enhanced (AC-3)';
 var startupUpdateCheckPending = false;
 var startupUpdateCheckTimeout = null;
 
@@ -5086,6 +5088,46 @@ function checkVersionUpdate(currentVersion, latestVersion) {
   return false;
 }
 
+// Open Moonlight's catalog entry in TV-Store when the store is installed.
+// TV-Store resolves the installed variant from its own installation record or the user's pin.
+// If neither identifies it (for example, a copy installed outside TV-Store), its UI asks the user
+// to choose the variant instead of silently updating a potentially different build.
+function openMoonlightInTvStore() {
+  try {
+    if (typeof tizen === 'undefined' || !tizen.application ||
+        typeof tizen.application.getAppInfo !== 'function' ||
+        typeof tizen.application.launchAppControl !== 'function' ||
+        typeof tizen.ApplicationControl !== 'function' ||
+        typeof tizen.ApplicationControlData !== 'function') {
+      return false;
+    }
+
+    // getAppInfo throws when TV-Store is not installed; keep the existing update UI in that case.
+    if (!tizen.application.getAppInfo(TV_STORE_APP_ID)) return false;
+
+    var data = [new tizen.ApplicationControlData('app', [TV_STORE_CATALOG_APP])];
+    var control = new tizen.ApplicationControl(
+      'http://tizen.org/appcontrol/operation/default', null, null, null, data
+    );
+
+    tizen.application.launchAppControl(
+      control,
+      TV_STORE_APP_ID,
+      function() {
+        console.log('%c[index.js, openMoonlightInTvStore]', 'color: green;', 'Opened Moonlight in TV-Store.');
+      },
+      function(error) {
+        console.warn('%c[index.js, openMoonlightInTvStore]', 'color: gray;', 'Could not open Moonlight in TV-Store:', error);
+      },
+      null
+    );
+    return true;
+  } catch (error) {
+    console.warn('%c[index.js, openMoonlightInTvStore]', 'color: gray;', 'TV-Store is unavailable; keeping the regular update flow:', error);
+    return false;
+  }
+}
+
 // Render the small Markdown subset used by GitHub release highlights without trusting remote HTML.
 function appendReleaseNoteInlineMarkdown(parent, text) {
   const tokenPattern = /(\[([^\]]+)\]\((https:\/\/[^\s)]+)\)|\*\*(.+?)\*\*|\*(.+?)\*)/g;
@@ -5369,6 +5411,7 @@ function checkForAppUpdates() {
         updateAppDialog(latestVersion, releaseNotes);
         // Create or refresh the Update App button so it remains available after the dialog closes
         updateAppButton(latestVersion);
+        openMoonlightInTvStore();
       } else {
         // A successful check confirms that the installed app is current; no update badge is needed.
         $('#updateAppBtn, #updateAppBtnTooltip, #updateAppBtnSpacer').remove();
@@ -5428,6 +5471,7 @@ function checkForAppUpdatesAtStartup() {
               snackbarLogLong('Version %1$s is now available! Check out the latest features & improvements.', latestVersion);
               // Create and display the Update App button with tooltip and additional layout spacer
               updateAppButton(latestVersion);
+              openMoonlightInTvStore();
             } else {
               // The installed app is current; remove any stale update button from this session.
               $('#updateAppBtn, #updateAppBtnTooltip, #updateAppBtnSpacer').remove();
