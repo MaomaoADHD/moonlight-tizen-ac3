@@ -139,7 +139,7 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_ecore_display(
     int x, int y, int width, int height)
 {
     (void)a; (void)type; (void)display;
-    assert(x == 720 && y == 405 && width == 480 && height == 270);
+    assert(x == 640 && y == 360 && width == 640 && height == 360);
     return call_ok();
 }
 
@@ -300,7 +300,7 @@ int main(int argc, char **argv)
         audio_codec, 6, 6, 48000, codec_data, codec_data_size,
         ML_AUDIO_MODE_WMP_DIRECT, 0, ML_AUDIO_LAYOUT_DEFAULT,
         0, 0, 1, 1,
-        720, 405, 480, 270, 1920, 1080) == 0);
+        640, 360, 640, 360, 1920, 1080) == 0);
 
     while ((state = ml_local_esplus_test_state()) == LOCAL_ESPLUS_STARTING &&
            waited < 10000) {
@@ -354,7 +354,8 @@ int main(int argc, char **argv)
     assert(atomic_load(&mock_audio_info_count) == 1);
     assert(mock_first_audio_pts_ns == 0);
     assert(mock_first_audio_duration_ns ==
-           (audio_codec == 2 ? 5000000ull : 32000000ull));
+           (uint64_t)(audio_codec == 2 ? fixture_opus_index[0].duration_us :
+                      fixture_audio_index[0].duration_us) * 1000ull);
     if (audio_codec == 2) {
         assert(mock_audio_codec_data_size == codec_data_size);
         assert(memcmp(mock_audio_codec_data, codec_data, codec_data_size) == 0);
