@@ -82,10 +82,9 @@ function remoteControllerHandler(e) {
         window.MoonlightLocalAudioTestDialog.play();
         break;
       }
-      // Use the registered Tizen remote-controller events for media keys.
-      // A selected or confirmed engine is not proof that a stream is currently running.
-      // Media controls may open the stream menu only while the game session is active.
-      if (isInGame === true) {
+      // Special streaming controls are enabled only after the startup transition
+      // has fully disappeared, and are disabled as soon as the closing transition begins.
+      if (window._streamTransitionHiddenForSession === true) {
         e.preventDefault();
         toggleStreamMenuDialog();
       }
