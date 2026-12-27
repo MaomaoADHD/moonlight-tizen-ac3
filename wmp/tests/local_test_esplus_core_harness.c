@@ -224,6 +224,7 @@ static void test_pulseaudio_route_uses_decoder_without_esplus_audio_track(void)
 
 static void test_video_rect_maps_to_fixed_tv_video_coordinates(void)
 {
+    assert(LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI == 5);
     local_window_request request = {
         720, 360, 480, 360, 1920, 1080, 0
     };
