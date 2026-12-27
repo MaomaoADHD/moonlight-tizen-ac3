@@ -205,6 +205,18 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     width: 100%;
     height: 100%;
 }
+#settings-transition-overlay {
+    display: none;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    box-sizing: border-box;
+    background-color: var(--theme-background);
+    pointer-events: auto;
+}
 #stream-transition-layer {
     display: none;
     z-index: 20;
