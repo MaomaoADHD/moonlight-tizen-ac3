@@ -79,6 +79,7 @@ const moduleApi = {
 };
 const transportCalls = [];
 let transportState = 2;
+let statusPollCount = 0;
 const lease = {id: 42};
 const transport = {
   beginLocalTest: function() {
@@ -91,8 +92,9 @@ const transport = {
   },
   stopLocalTest: function() {
     transportCalls.push('stop');
-    transportState = 4;
-    return Promise.resolve({status: 'ok', payload: {stopped: true}});
+    transportState = 3;
+    statusPollCount = 0;
+    return Promise.resolve({status: 'ok', payload: {stopping: true}});
   },
   endLocalTest: function(value) {
     assert.strictEqual(value, lease);
@@ -100,6 +102,9 @@ const transport = {
     return Promise.resolve({released: true});
   },
   localTestStatus: function() {
+    statusPollCount++;
+    if (transportState === 3 && statusPollCount >= 3) transportState = 4;
+    transportCalls.push({status: transportState});
     return Promise.resolve({status: 'ok', payload: {state: transportState, error: ''}});
   }
 };
@@ -204,9 +209,16 @@ async function main() {
   assert.strictEqual(terminalEsplusState.state, 4);
   assert.strictEqual(terminalEsplusState.engine, 'ESPLUSPLAYER',
     'natural completion must retain the WMP lease until explicit teardown');
+  statusPollCount = 0;
   await windowObject.MoonlightLocalAudioTest.stop();
   assert.ok(transportCalls.includes('stop'));
   assert.ok(transportCalls.includes('end'));
+  assert.ok(statusPollCount >= 3,
+    'ESPlus stop must wait for the native worker to reach a terminal state');
+  const endCallIndex = transportCalls.lastIndexOf('end');
+  const finalStatusIndex = transportCalls.map(call => typeof call === 'object' && call.status).lastIndexOf(true);
+  assert.ok(finalStatusIndex !== -1 && finalStatusIndex < endCallIndex,
+    'the WMP lifecycle lease must be released only after terminal worker status');
 
   console.log('Shared local-test asset loader and EMSS/ESPlus bridge tests passed.');
 }
