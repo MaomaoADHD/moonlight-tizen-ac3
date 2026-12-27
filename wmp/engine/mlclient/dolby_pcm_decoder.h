@@ -5,6 +5,7 @@ extern "C" {
 #endif
 int dolby_pcm_decoder_has_opus_decoder(void);
 int dolby_pcm_decoder_has_ac3_decoder(void);
+int dolby_pcm_decoder_has_eac3_decoder(void);
 int dolby_pcm_decoder_init(int eac3, int output_channels);
 int dolby_pcm_decoder_init_opus(const void *opus_configuration, int output_channels);
 int dolby_pcm_decoder_init_opus_with_preskip(const void *opus_configuration,
