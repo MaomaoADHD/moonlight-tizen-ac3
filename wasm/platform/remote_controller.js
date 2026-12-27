@@ -73,6 +73,15 @@ function remoteControllerHandler(e) {
     case tvKey.KEY_PLAY_PAUSE:
     case tvKey.KEY_PAUSE:
     case tvKey.KEY_PLAY:
+      // The local sound-test dialog owns its own playback action. Handle it before
+      // the streaming-menu path so this key never changes a streaming session.
+      if (window.MoonlightLocalAudioTestDialog &&
+          typeof window.MoonlightLocalAudioTestDialog.isOpen === 'function' &&
+          window.MoonlightLocalAudioTestDialog.isOpen()) {
+        e.preventDefault();
+        window.MoonlightLocalAudioTestDialog.play();
+        break;
+      }
       // Use the registered Tizen remote-controller events for media keys.
       if (isInGame || (typeof window.isNativeStreamingEngineActive === 'function' &&
           window.isNativeStreamingEngineActive())) {
