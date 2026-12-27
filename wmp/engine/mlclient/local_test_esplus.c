@@ -618,7 +618,7 @@ static void *reveal_window_main(void *opaque)
 {
     local_ecore_context *ctx = (local_ecore_context *)opaque;
     if (!ctx || !ctx->window) return NULL;
-    if (ctx->window_lower) ctx->window_lower(ctx->window);
+    /* Keep the native local-test surface above the Moonlight UI. */
     ctx->window_alpha_set(ctx->window, 1);
     if (ctx->display) ctx->display_flush(ctx->display);
     return NULL;
