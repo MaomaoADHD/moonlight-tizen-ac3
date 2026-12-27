@@ -380,7 +380,6 @@ static void audio_pending_clear(const char *reason, int rebase_to_clock)
     pthread_mutex_lock(&s_audio_pending_lock);
     cleared_packets = s_audio_pending_count;
     cleared_bytes = s_audio_pending_bytes;
-    s_audio_fifo_diag.queue_cleared += cleared_packets;
     while ((entry = s_audio_pending_head) != NULL) {
         s_audio_pending_head = entry->next;
         free(entry->payload);
@@ -393,6 +392,7 @@ static void audio_pending_clear(const char *reason, int rebase_to_clock)
         s_audio_pending_overflow = NULL;
         ++cleared_packets;
     }
+    s_audio_fifo_diag.queue_cleared += cleared_packets;
     s_audio_pending_count = 0;
     s_audio_pending_bytes = 0;
     s_audio_pending_duration_ns = 0;
