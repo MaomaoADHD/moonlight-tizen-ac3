@@ -215,12 +215,12 @@
     return transport.localTestStatus().then(function(response) {
       if (!response || response.status !== 'ok' || !response.payload ||
           typeof response.payload.state !== 'number') {
-        throw new Error('ESPlus local-test status response is invalid while stopping');
+        throw new Error('ESPlus local-test status response is invalid');
       }
       var state = response.payload.state;
       if (state === 0 || state === 4 || state === 5) return response;
       if (Date.now() >= deadline) {
-        throw new Error('Timed out waiting for the ESPlus local-test worker to finish cleanup (state ' + state + ')');
+        throw new Error('Timed out waiting for the local audio/video worker to release its resources (state ' + state + ')');
       }
       return new Promise(function(resolve) {
         global.setTimeout(resolve, 100);
