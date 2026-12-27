@@ -355,14 +355,15 @@ fi
 wmp_tpk="${wmp_pkgs[0]}"
 test -s "$wmp_tpk"
 unzip -tq "$wmp_tpk"
-python3 - "$wmp_tpk" <<'PY'
+python3 - "$wmp_tpk" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
 import sys, zipfile
 import xml.etree.ElementTree as ET
+configuration = sys.argv[2]
 with zipfile.ZipFile(sys.argv[1]) as package:
     names = set(package.namelist())
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
-    if pdb_files:
-        raise SystemExit("WMP TPK contains forbidden debug symbol files: " + ", ".join(pdb_files))
+    if configuration == "Release" and pdb_files:
+        raise SystemExit("Release WMP TPK contains forbidden debug symbol files: " + ", ".join(pdb_files))
     required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "shared/res/WmpService.png", "tizen-manifest.xml", "shared/res/local-test/LFE-SBR-video.h264", "shared/res/local-test/LFE-SBR-audio.ac3", "shared/res/local-test/LFE-SBR-audio.opus", "shared/res/local-test/LFE-SBR-video-index.json", "shared/res/local-test/LFE-SBR-ac3-index.json", "shared/res/local-test/LFE-SBR-opus-index.json"}
     missing = sorted(required - names)
     if missing:
@@ -576,18 +577,19 @@ EXPECT
     "$author_certificate" "$distributor_certificate" "$RUNNER_TEMP/xml-c14n"
 
   # 5. Validate the final signed WGT, not the unsigned tz pack output.
-  python3 - "$output" "$service_tpk" "$wmp_tpk" "$source" <<'PY'
+  python3 - "$output" "$service_tpk" "$wmp_tpk" "$source" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
-package_path, service_tpk_path, wmp_tpk_path, source_path = map(Path, sys.argv[1:])
+package_path, service_tpk_path, wmp_tpk_path, source_path = map(Path, sys.argv[1:5])
+configuration = sys.argv[5]
 with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path) as service, zipfile.ZipFile(wmp_tpk_path) as wmp:
     names = set(package.namelist())
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
-    if pdb_files:
-        raise SystemExit("Final signed hybrid WGT contains forbidden debug symbol files: " + ", ".join(pdb_files))
+    if configuration == "Release" and pdb_files:
+        raise SystemExit("Final signed Release hybrid WGT contains forbidden debug symbol files: " + ", ".join(pdb_files))
     service_names = set(service.namelist())
     wmp_names = set(wmp.namelist())
     # Tizen Core's hybrid packer expands the referenced service TPK
