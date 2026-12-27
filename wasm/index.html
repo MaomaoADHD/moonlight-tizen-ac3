@@ -1090,6 +1090,11 @@
     <dialog id="localAudioTestDialog" class="mdl-dialog local-audio-test-dialog">
       <h3 class="mdl-dialog__title" data-i18n="Sound Test">Sound Test</h3>
       <div class="mdl-dialog__content local-audio-test-content">
+        <div id="localAudioTestAudioWarning" class="local-audio-test-audio-warning" role="note" hidden>
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          <p data-i18n="The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.">The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.</p>
+        </div>
+        <pre id="localAudioTestError" class="local-audio-test-error" hidden></pre>
         <div id="localAudioTestVideoSlot" class="local-audio-test-video-slot">
           <video id="localAudioTestVideo" autoplay poster="static/res/local-audio-test-poster.png" tabindex="-1" aria-hidden="true"></video>
           <div id="localAudioTestSpinnerOverlay" class="local-audio-test-spinner-overlay" aria-hidden="true" hidden></div>
@@ -1105,11 +1110,6 @@
             </ul>
           </div>
         </div>
-        <div id="localAudioTestAudioWarning" class="local-audio-test-audio-warning" role="note" hidden>
-          <span class="material-symbols-outlined" aria-hidden="true">error</span>
-          <p data-i18n="The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.">The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.</p>
-        </div>
-        <pre id="localAudioTestError" class="local-audio-test-error" hidden></pre>
       </div>
       <div class="mdl-dialog__actions">
         <button type="button" id="localAudioTestPlay" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Play" data-i18n-aria-label="Play" title="Play" data-i18n-title="Play">
