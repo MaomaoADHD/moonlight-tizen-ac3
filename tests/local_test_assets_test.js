@@ -5,6 +5,21 @@ const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
 
+const dialogHtml = fs.readFileSync('wasm/index.html', 'utf8');
+const dialogScript = fs.readFileSync('wasm/platform/local_audio_test_dialog.js', 'utf8');
+const dialogTitle = dialogHtml.indexOf('id="localAudioTestDialog"');
+const warningPosition = dialogHtml.indexOf('id="localAudioTestAudioWarning"');
+const errorPosition = dialogHtml.indexOf('id="localAudioTestError"');
+const videoPosition = dialogHtml.indexOf('id="localAudioTestVideoSlot"');
+const instructionsPosition = dialogHtml.indexOf('class="local-audio-test-instructions"');
+const codecPosition = dialogHtml.indexOf('class="local-audio-test-track"');
+assert.ok(dialogTitle < warningPosition && warningPosition < errorPosition &&
+  errorPosition < videoPosition && videoPosition < instructionsPosition &&
+  instructionsPosition < codecPosition,
+  'Sound-test warning and error messages must appear between the title and video, before instructions and codec selector');
+assert.match(dialogScript, /var rect = videoSlot\\.getBoundingClientRect\\(\\);/,
+  'The native video presentation must use the video slot position after the message layout has been applied');
+
 const remoteControllerSource = fs.readFileSync('wasm/platform/remote_controller.js', 'utf8');
 const streamIndexSource = fs.readFileSync('wasm/platform/index.js', 'utf8');
 const streamMessagesSource = fs.readFileSync('wasm/platform/messages.js', 'utf8');
