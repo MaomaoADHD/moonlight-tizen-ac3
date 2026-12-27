@@ -25,6 +25,10 @@ localeFiles.forEach(function(locale) {
 const instructionCss = fs.readFileSync('wasm/static/css/style.css', 'utf8');
 assert.ok(/\.local-audio-test-instructions\s*\{[^}]*font-size:\s*1\.45rem;/.test(instructionCss),
   'Sound-test instructions must use the slightly larger font size');
+assert.ok(/\.local-audio-test-dialog\s*>\s*\.mdl-dialog__content\s*\{[^}]*padding-top:\s*5px;/.test(instructionCss),
+  'Sound-test content must reduce the title-to-content spacing by at least 15px');
+assert.ok(/\.local-audio-test-instructions\s*\{[^}]*width:\s*640px;[^}]*max-width:\s*100%;[^}]*text-align:\s*justify;/.test(instructionCss),
+  'Sound-test instructions must match the video width, remain responsive and use justified text');
 
 assert.ok(dialogTitle < warningPosition && warningPosition < errorPosition &&
   errorPosition < videoPosition && videoPosition < instructionsPosition &&
