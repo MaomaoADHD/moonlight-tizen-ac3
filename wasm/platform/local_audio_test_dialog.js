@@ -197,7 +197,7 @@
     back: close, press: function() {},
     switch: focusCurrentOrFirstAvailable,
     enter: function() {
-      this.view.index = 0;
+      this.view.index = 1;
       focusCurrentOrFirstAvailable();
     },
     leave: function() { global.unmark(); }
@@ -230,7 +230,7 @@
     setBusy(false); clearError(); setSpinner(false);
     global.fadeInUiElement(global.jQuery(overlay), 'flex');
     global.showUiDialog(dialog); global.isDialogOpen = true;
-    navigationView.view.index = 0;
+    navigationView.view.index = 1;
     Navigation.push(navigationView);
     prepareCodecMenuContainer();
     global.document.querySelectorAll('.localAudioTestCodecMenu .mdl-menu__item').forEach(function(item) {
@@ -248,4 +248,11 @@
     var trigger = global.document.getElementById('localAudioTestBtn');
     if (trigger) trigger.addEventListener('click', open);
   });
+
+  // Expose only the local dialog's own playback action to the TV media-key handler.
+  // This keeps media-key handling independent from the streaming menu and lifecycle.
+  global.MoonlightLocalAudioTestDialog = {
+    isOpen: function() { return opened; },
+    play: play
+  };
 })(window);
