@@ -5092,18 +5092,23 @@ function checkVersionUpdate(currentVersion, latestVersion) {
 // TV-Store resolves the installed variant from its own installation record or the user's pin.
 // If neither identifies it (for example, a copy installed outside TV-Store), its UI asks the user
 // to choose the variant instead of silently updating a potentially different build.
+function isTvStoreInstalled() {
+  try {
+    return typeof tizen !== 'undefined' && !!tizen.application &&
+      typeof tizen.application.getAppInfo === 'function' &&
+      !!tizen.application.getAppInfo(TV_STORE_APP_ID);
+  } catch (error) {
+    return false;
+  }
+}
+
 function openMoonlightInTvStore() {
   try {
-    if (typeof tizen === 'undefined' || !tizen.application ||
-        typeof tizen.application.getAppInfo !== 'function' ||
-        typeof tizen.application.launchAppControl !== 'function' ||
+    if (!isTvStoreInstalled() || typeof tizen.application.launchAppControl !== 'function' ||
         typeof tizen.ApplicationControl !== 'function' ||
         typeof tizen.ApplicationControlData !== 'function') {
       return false;
     }
-
-    // getAppInfo throws when TV-Store is not installed; keep the existing update UI in that case.
-    if (!tizen.application.getAppInfo(TV_STORE_APP_ID)) return false;
 
     var data = [new tizen.ApplicationControlData('app', [TV_STORE_CATALOG_APP])];
     var control = new tizen.ApplicationControl(
@@ -5323,6 +5328,11 @@ function updateAppDialog(latestVersion, releaseNotes) {
   var updateAppDialogOverlay = $('#updateAppDialogOverlay');
   var updateAppDialog = $('#updateAppDialog');
   const content = document.getElementById('updateAppDialogText');
+  const tvStoreAvailable = isTvStoreInstalled();
+  $('#updateInTvStore').prop('hidden', !tvStoreAvailable);
+  $('#closeUpdateApp')
+    .text(tvStoreAvailable ? t('Later') : t('Close'))
+    .attr('data-i18n', tvStoreAvailable ? 'Later' : 'Close');
   content.textContent = '';
 
   const intro = document.createElement('p');
@@ -5343,13 +5353,19 @@ function updateAppDialog(latestVersion, releaseNotes) {
   content.appendChild(heading);
   renderReleaseNotesMarkdown(releaseNotes, content);
 
-  $('#closeUpdateApp').off('click').on('click', function() {
+  const closeUpdateDialog = function() {
     console.log('%c[index.js, updateAppDialog]', 'color: green;', 'Closing app dialog and returning.');
     updateAppDialogOverlay.css('display', 'none');
     closeUiDialog(updateAppDialog[0]);
     isDialogOpen = false;
     Navigation.pop();
     Navigation.switch();
+  };
+
+  $('#closeUpdateApp').off('click').on('click', closeUpdateDialog);
+  $('#updateInTvStore').off('click').on('click', function() {
+    closeUpdateDialog();
+    openMoonlightInTvStore();
   });
 
   if (!updateAppDialog[0].showModal) {
@@ -5411,7 +5427,6 @@ function checkForAppUpdates() {
         updateAppDialog(latestVersion, releaseNotes);
         // Create or refresh the Update App button so it remains available after the dialog closes
         updateAppButton(latestVersion);
-        openMoonlightInTvStore();
       } else {
         // A successful check confirms that the installed app is current; no update badge is needed.
         $('#updateAppBtn, #updateAppBtnTooltip, #updateAppBtnSpacer').remove();
