@@ -261,7 +261,8 @@ async function main() {
   const dialogIds = [
     'localAudioTestBtn', 'localAudioTestDialog', 'localAudioTestOverlay',
     'selectLocalAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop',
-    'localAudioTestClose', 'localAudioTestSpinner', 'localAudioTestError'
+    'localAudioTestClose', 'localAudioTestSpinner', 'localAudioTestSpinnerOverlay',
+    'localAudioTestAudioWarning', 'localAudioTestError'
   ];
   const dialogElements = {};
   dialogIds.forEach(function(id) { dialogElements[id] = makeDialogElement(id); });
@@ -285,6 +286,8 @@ async function main() {
   const dialogListeners = {};
   const dialogFocusCalls = [];
   let capturedNavigationView = null;
+  let dialogPlaybackState = 1;
+  let dialogMonitorCallback = null;
   const dialogWindow = {
     isInGame: false, isDialogOpen: false,
     document: {
@@ -303,7 +306,7 @@ async function main() {
       }
     },
     addEventListener: function(name, callback) { dialogListeners[name] = callback; },
-    setTimeout: function() { return 1; }, clearTimeout: function() {},
+    setTimeout: function(callback) { dialogMonitorCallback = callback; return 1; }, clearTimeout: function() {},
     fadeInUiElement: function() {},
     fadeOutUiElement: function(element, callback) { if (callback) callback(); },
     showUiDialog: function() {}, closeUiDialog: function() {},
@@ -313,7 +316,7 @@ async function main() {
     t: function(key) { return key; },
     MoonlightLocalAudioTest: {
       startFromPersistedPreferences: function() { return Promise.resolve({}); },
-      state: function() { return Promise.resolve({state: 0, error: ''}); },
+      state: function() { return Promise.resolve({state: dialogPlaybackState, error: ''}); },
       stop: function() { return Promise.resolve({stopping: false}); }
     },
     Navigation: {
@@ -372,8 +375,19 @@ async function main() {
     'the centered spinner must appear while the local engine starts');
   await Promise.resolve();
   await Promise.resolve();
+  assert.strictEqual(dialogElements.localAudioTestSpinner.hidden, false,
+    'the spinner must remain visible after engine initialization while native playback is still starting');
+  assert.strictEqual(dialogElements.localAudioTestSpinnerOverlay.hidden, false,
+    'the dark overlay must remain visible together with the spinner');
+  assert.strictEqual(typeof dialogMonitorCallback, 'function',
+    'the dialog must continue polling the native playback state after engine initialization');
+  dialogPlaybackState = 2;
+  dialogMonitorCallback();
+  await Promise.resolve();
   assert.strictEqual(dialogElements.localAudioTestSpinner.hidden, true,
-    'the spinner must disappear after the engine start promise resolves');
+    'the spinner must disappear after the first video packet is accepted by the native renderer');
+  assert.strictEqual(dialogElements.localAudioTestSpinnerOverlay.hidden, true,
+    'the dark overlay must disappear together with the spinner');
 
   const dialogCss = fs.readFileSync('wasm/static/css/style.css', 'utf8');
   assert.ok(dialogCss.includes('.mdl-layout__header .mdl-button--icon'),
@@ -398,6 +412,10 @@ async function main() {
     'the dialog must not render textual playback status');
   assert.ok(dialogHtml.includes('id="localAudioTestSpinner"'),
     'the spinner must be inside the video slot');
+  assert.ok(dialogHtml.includes('id="localAudioTestSpinnerOverlay"'),
+    'the black overlay must be inside the video slot behind the spinner');
+  assert.ok(dialogHtml.includes('id="localAudioTestAudioWarning"'),
+    'the PCM warning must be part of the local test dialog');
 
   assert.ok(dialogCss.includes('#selectLocalAudioTestCodec:hover:not(.hovered):not(:focus)'),
     'the selector must not stay highlighted from pointer hover alone');
