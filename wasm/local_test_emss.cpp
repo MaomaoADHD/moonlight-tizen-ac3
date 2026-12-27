@@ -1244,10 +1244,26 @@ private:
     }
 
     void workerLoop() {
-        /* AddTrack is the runtime capability check for the exact EMSS output
-         * codec. Perform it before opening any FFmpeg decoder/encoder. */
-        bool ok = addAudioTrack() && resolveAudioTrackCapability() &&
-            prepareAudioRoute() && addVideoTrack() && openAndPlay();
+        /*
+         * SetSrc() is asynchronous with respect to the EMSS ready-state
+         * transition. Samsung delivers OnSourceClosed() on the main JS thread
+         * when the source reaches kClosed after attachment. Keep this wait on
+         * the worker so the main thread remains free to dispatch that callback.
+         * AddTrack() is invalid until this barrier has completed.
+         */
+        bool ok = waitFor([this] {
+            return m_events.source_is_closed();
+        }, kSetupTimeoutMs);
+        if (!ok) {
+            if (!m_stopRequested.load()) {
+                setError("source_attach_timeout");
+            }
+        } else {
+            /* AddTrack is the runtime capability check for the exact EMSS
+             * output codec. Perform it before opening any FFmpeg decoder/encoder. */
+            ok = addAudioTrack() && resolveAudioTrackCapability() &&
+                prepareAudioRoute() && addVideoTrack() && openAndPlay();
+        }
         if (ok && !m_stopRequested.load()) {
             ml_local_test_feeder_config config{};
             config.video = m_videoPackets.data();
