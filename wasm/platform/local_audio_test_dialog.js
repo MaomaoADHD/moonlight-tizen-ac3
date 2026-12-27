@@ -66,10 +66,12 @@
       else { clearError(); setStatus('Playback finished.'); }
       setBusy(false);
       if (closeRequested) finishClose();
+      else focusNavigationControl(1);
       return result;
     }).catch(function(error) {
       showError(error);
       setBusy(false);
+      focusNavigationControl(startPromise ? 2 : 1);
       throw error;
     }).then(function(result) {
       operationPromise = null;
@@ -127,9 +129,11 @@
     startPromise.then(function() {
       if (!opened) return;
       setBusy(false); stopButton.disabled = false; codecButton.disabled = true;
+      focusNavigationControl(2);
       setStatus('Playing the test video...'); monitorPlayback();
     }).catch(function(error) {
       startPromise = null; setBusy(false); codecButton.disabled = false; showError(error);
+      focusNavigationControl(1);
     });
   }
 
@@ -138,18 +142,56 @@
     stopPlayback(true).catch(function() {});
   }
 
+  function focusNavigationControl(index) {
+    var id = navigationView.controls[index];
+    var element = global.document.getElementById(id);
+    if (!element || element.disabled) return false;
+    navigationView.view.index = index;
+    global.mark(id);
+    global.focusElement(id);
+    return true;
+  }
+
+  function moveAcrossActionRow(step) {
+    var index = navigationView.view.index;
+    if (index === 0) return;
+    for (var candidate = index + step; candidate >= 1 && candidate <= 3; candidate += step) {
+      if (focusNavigationControl(candidate)) return;
+    }
+  }
+
+  function focusCurrentOrFirstAvailable() {
+    if (focusNavigationControl(navigationView.view.index)) return;
+    for (var index = 0; index < navigationView.controls.length; index++) {
+      if (focusNavigationControl(index)) return;
+    }
+  }
+
   var navigationView = {
     controls: ['selectLocalAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop', 'localAudioTestClose'],
     view: {current: function() { return navigationView.controls[navigationView.view.index]; }, index: 0},
-    up: function() { this.view.index = (this.view.index + this.controls.length - 1) % this.controls.length; global.focusElement(this.view.current()); },
-    down: function() { this.view.index = (this.view.index + 1) % this.controls.length; global.focusElement(this.view.current()); },
-    left: function() {  },
-    right: function() {  },
-    accept: function() { var el = global.document.getElementById(this.view.current()); if (el && !el.disabled) el.click(); },
+    up: function() {
+      if (this.view.index > 0) focusNavigationControl(0);
+    },
+    down: function() {
+      if (this.view.index !== 0) return;
+      for (var index = 1; index <= 3; index++) {
+        if (focusNavigationControl(index)) return;
+      }
+    },
+    left: function() { moveAcrossActionRow(-1); },
+    right: function() { moveAcrossActionRow(1); },
+    accept: function() {
+      var element = global.document.getElementById(this.view.current());
+      if (element && !element.disabled) element.click();
+    },
     back: close, press: function() {},
-    switch: function() { global.focusElement(this.view.current()); },
-    enter: function() { global.mark(this.view.current()); global.setTimeout(function() { global.focusElement('selectLocalAudioTestCodec'); }, 100); },
-    leave: function() { global.unmark(this.view.current()); }
+    switch: focusCurrentOrFirstAvailable,
+    enter: function() {
+      this.view.index = 0;
+      focusCurrentOrFirstAvailable();
+    },
+    leave: function() { global.unmark(); }
   };
 
   function prepareCodecMenuContainer() {
