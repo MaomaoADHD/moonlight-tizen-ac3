@@ -52,6 +52,12 @@ assert.match(
 
 assert.match(
   source,
+  /selectedPopupMenuContainer\.querySelectorAll\('\.mdl-menu__item\.' \+ hoveredClassName\)[\s\S]*?item\.classList\.remove\(hoveredClassName\)/,
+  'Closing a popup must remove its selected-option highlight before another control receives focus'
+);
+
+assert.match(
+  source,
   /const menu = document\.querySelector\('\.mouseEmulationStickMenu'\);\s*return menu \? menu\.children : \[\];/,
   'The mouse-stick menu view must tolerate a missing menu element'
 );
