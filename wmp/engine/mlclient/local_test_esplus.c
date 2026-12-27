@@ -1357,9 +1357,11 @@ static int prepare_audio_route(local_esplus_test *test)
                     &config, output_channels, 48000,
                     test->opus_pre_skip_samples) != 0)
                 goto done;
-        } else if (processing == ML_AUDIO_PROCESS_AC3_TO_PULSEAUDIO) {
+        } else if ((processing == ML_AUDIO_PROCESS_AC3_TO_PULSEAUDIO ||
+                   processing == ML_AUDIO_PROCESS_EAC3_TO_PULSEAUDIO)) {
             if (dolby_pcm_decoder_init_pulseaudio(
-                    0, output_channels, 48000) != 0)
+                    processing == ML_AUDIO_PROCESS_EAC3_TO_PULSEAUDIO ? 1 : 0,
+                    output_channels, 48000) != 0)
                 goto done;
         } else {
             goto done;
@@ -1418,7 +1420,8 @@ static int prepare_audio_route(local_esplus_test *test)
         }
     } else if (output_format == ML_AUDIO_OUTPUT_PCM_S16 &&
         (processing == ML_AUDIO_PROCESS_OPUS_TO_PCM ||
-         processing == ML_AUDIO_PROCESS_AC3_TO_PCM)) {
+         processing == ML_AUDIO_PROCESS_AC3_TO_PCM ||
+         processing == ML_AUDIO_PROCESS_EAC3_TO_PCM)) {
         OPUS_MULTISTREAM_CONFIGURATION config;
         const int is_opus = processing == ML_AUDIO_PROCESS_OPUS_TO_PCM;
         if (is_opus) {
@@ -1426,7 +1429,9 @@ static int prepare_audio_route(local_esplus_test *test)
                 dolby_pcm_decoder_init_opus_with_preskip(
                     &config, output_channels, test->opus_pre_skip_samples) != 0)
                 goto done;
-        } else if (dolby_pcm_decoder_init(0, output_channels) != 0) {
+        } else if (dolby_pcm_decoder_init(
+                       processing == ML_AUDIO_PROCESS_EAC3_TO_PCM ? 1 : 0,
+                       output_channels) != 0) {
             goto done;
         }
         if (dolby_pcm_decoder_set_upmix_enabled(test->upmix_enabled) != 0)
@@ -1532,7 +1537,7 @@ static int validate_input(local_esplus_test *test,
     memset(&routeCapabilities, 0, sizeof(routeCapabilities));
     routeRequest.engine = ML_AUDIO_ENGINE_ESPLUS;
     routeRequest.source = audio_codec == 1
-        ? ML_AUDIO_SOURCE_AC3_51 : ML_AUDIO_SOURCE_OPUS_51;
+        ? ML_AUDIO_SOURCE_EAC3_51 : ML_AUDIO_SOURCE_OPUS_51;
     routeRequest.playback_mode = audio_playback_mode;
     routeRequest.dolby_passthrough_enabled = dolby_passthrough_enabled != 0;
     routeRequest.channels = audio_channels;
@@ -1544,6 +1549,9 @@ static int validate_input(local_esplus_test *test,
             ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
     routeCapabilities.ac3_decoder =
         dolby_pcm_decoder_has_ac3_decoder()
+            ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
+    routeCapabilities.eac3_decoder =
+        dolby_pcm_decoder_has_eac3_decoder()
             ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
     routeCapabilities.eac3_encoder =
         opus_eac3_transcoder_has_eac3_encoder()
