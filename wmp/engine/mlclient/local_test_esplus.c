@@ -610,9 +610,8 @@ static void *create_window_main(void *opaque)
         request->rc = -3;
         return NULL;
     }
-    /* The transparent shell is the video-sized DST_ROI destination.
-     * Keep its origin at (0,0): the mapped video_x/video_y passed to ESPlus
-     * retain the destination position established by the dialog viewport. */
+    /* The Ecore surface is local to the dialog-sized window. Screen
+     * placement is applied only by set_display_roi() after DST_ROI. */
     ctx->window_alpha_set(ctx->window, 1);
     ctx->window_show(ctx->window);
     if (ctx->window_activate) ctx->window_activate(ctx->window);
@@ -621,7 +620,7 @@ static void *create_window_main(void *opaque)
 
     result = wmp_esplus_adapter_set_ecore_display(
         &g_test.adapter, 1 /* OVERLAY */, ctx->window,
-        video_x, video_y, video_width, video_height);
+        0, 0, video_width, video_height);
     if (result.status != WMP_ESPLUS_CALL_SUCCESS) {
         request->rc = -4;
         return NULL;
