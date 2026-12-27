@@ -290,7 +290,7 @@ async function main() {
     document: {
       getElementById: function(id) {
         if (id === 'localAudioTestVideoSlot') return {
-          getBoundingClientRect: function() { return {left: 720, top: 360, width: 480, height: 360}; }
+          getBoundingClientRect: function() { return {left: 720, top: 405, width: 480, height: 270}; }
         };
         return dialogElements[id] || null;
       },
