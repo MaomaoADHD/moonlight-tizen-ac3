@@ -211,6 +211,25 @@
     });
   }
 
+  function waitForEsplusLocalTestStop(transport, deadline) {
+    return transport.localTestStatus().then(function(response) {
+      if (!response || response.status !== 'ok' || !response.payload ||
+          typeof response.payload.state !== 'number') {
+        throw new Error('ESPlus local-test status response is invalid while stopping');
+      }
+      var state = response.payload.state;
+      if (state === 0 || state === 4 || state === 5) return response;
+      if (Date.now() >= deadline) {
+        throw new Error('Timed out waiting for the ESPlus local-test worker to finish cleanup (state ' + state + ')');
+      }
+      return new Promise(function(resolve) {
+        global.setTimeout(resolve, 100);
+      }).then(function() {
+        return waitForEsplusLocalTestStop(transport, deadline);
+      });
+    });
+  }
+
   global.MoonlightLocalAudioTest = {
     load: load,
     start: function(codec, settings, presentation) {
@@ -241,10 +260,16 @@
         var transport = global.ESPlusPlayerTransport;
         var lease = activeWmpLease;
         return transport.stopLocalTest().then(function(result) {
-          return transport.endLocalTest(lease).then(function() {
-            activeEngine = null;
-            activeWmpLease = null;
-            return result;
+          // The native stop command only requests cancellation. Keep the WMP
+          // lifecycle lease until the worker has completed its Wayland/player
+          // teardown; releasing the service while that worker is still active
+          // would race its cleanup.
+          return waitForEsplusLocalTestStop(transport, Date.now() + 20000).then(function(status) {
+            return transport.endLocalTest(lease).then(function() {
+              activeEngine = null;
+              activeWmpLease = null;
+              return status || result;
+            });
           });
         }, function(error) {
           // Even if the stop command fails, release the test-owned WMP lifecycle.
