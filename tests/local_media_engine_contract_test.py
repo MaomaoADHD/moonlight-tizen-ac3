@@ -44,7 +44,7 @@ require('#include "audio_route_policy.h"' in emss and
         "m_audioRoute.decoding_mode" in emss and
         "m_audioRoute.output_format" in emss,
         "EMSS local test must execute the shared route resolver and use its selected output/decoder mode")
-require("addAudioTrack() && resolveAudioTrackCapability() &&\n            prepareAudioRoute()" in emss and
+require("addAudioTrack() && resolveAudioTrackCapability() && prepareAudioRoute()" in " ".join(emss.split()) and
         "m_opusPcmDecoder.InitializeOpus(" in emss and
         "m_opusDolbyTranscoder.Initialize(" in emss,
         "EMSS local test must execute the resolved PCM/E-AC-3 conversion route instead of rejecting it")
@@ -62,6 +62,13 @@ require("ml_audio_resolve_route(" in route_policy_impl and
         "ML_AUDIO_ENGINE_EMSS" in route_policy,
         "the shared deterministic route policy must remain the production resolver contract")
 
+emss_worker = body(emss, "void workerLoop() {", "std::atomic<int> m_state")
+require("return m_events.source_is_closed();" in emss_worker and
+        emss_worker.find("return m_events.source_is_closed();") <
+        emss_worker.find("addAudioTrack()") and
+        'setError("source_attach_timeout")' in emss_worker,
+        "EMSS must wait for the initial SetSrc kClosed callback before registering tracks")
+
 require("pthread_create(&m_worker, nullptr, workerEntry, this)" in emss,
         "EMSS local test must create its own worker")
 require("ml_local_test_feeder_start(&m_feeder, &config)" in emss and
@@ -71,7 +78,7 @@ require("config.video = m_videoPackets.data()" in emss and
         "const auto& audioPackets = m_convertedAudioPackets.empty()" in emss and
         "config.audio = audioPackets.data()" in emss and
         "config.audio_count = audioPackets.size()" in emss and
-        "addAudioTrack() && resolveAudioTrackCapability() &&\n            prepareAudioRoute()" in emss,
+        "addAudioTrack() && resolveAudioTrackCapability() && prepareAudioRoute()" in " ".join(emss.split()),
         "EMSS feeder must receive the resolved audio route after any required conversion")
 require("m_opusPcmDecoder.Decode(" in emss and
         "m_opusDolbyTranscoder.Transcode(" in emss and
