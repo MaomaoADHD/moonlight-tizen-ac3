@@ -318,6 +318,22 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
     }
     return raw_video, index
 
+def build_video_poster(ffmpeg: str, ffprobe: str, video: Path,
+                      destination: Path, expected_width: int,
+                      expected_height: int) -> None:
+    """Extract the first already-processed presentation frame without changing it."""
+    run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+         "-f", "h264", "-framerate", "30", "-i", str(video),
+         "-frames:v", "1", "-c:v", "png", str(destination)])
+    streams = probe_json(ffprobe, "-select_streams", "v:0", "-show_streams",
+                         str(destination)).get("streams", [])
+    if len(streams) != 1 or streams[0].get("codec_name") != "png" or (
+        int(streams[0].get("width", 0)) != expected_width or
+        int(streams[0].get("height", 0)) != expected_height
+    ):
+        raise RuntimeError("El fotograma de portada no coincide con el vídeo H.264 generado")
+
+
 def write_json(path: Path, value: dict[str, Any]) -> None:
     # Packet indexes contain thousands of entries; whitespace adds size but no
     # information. Keep the JSON readable at the top level, not per packet.
@@ -384,6 +400,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="moonlight-local-test-media-") as temp_name:
         temp_dir = Path(temp_name)
         video_data, video_index = build_video_asset(ffmpeg, ffprobe, source, videos[0], temp_dir)
+        poster_data = temp_dir / "local-audio-test-poster.png"
+        build_video_poster(ffmpeg, ffprobe, video_data, poster_data,
+                           int(videos[0]["width"]), int(videos[0]["height"]))
         ac3_container = temp_dir / "generated-ac3.mka"
         opus_container = temp_dir / "generated-opus.mka"
         transcode_audio_asset(ffmpeg, source, source_audio, "ac3", ac3_container)
@@ -416,7 +435,12 @@ def main() -> int:
             shutil.copyfile(staged[key], target)
             print(f"{target.relative_to(ROOT)}: {target.stat().st_size} bytes")
 
-    print("Generación completada. Los seis recursos finales están en res/.")
+        poster_target = ROOT / "wasm" / "static" / "res" / "local-audio-test-poster.png"
+        poster_target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(poster_data, poster_target)
+        print(f"{poster_target.relative_to(ROOT)}: {poster_target.stat().st_size} bytes")
+
+    print("Generación completada. Los seis recursos WGT y el fotograma de portada están listos.")
     return 0
 
 
