@@ -251,6 +251,11 @@ assert.ok(packageScript.includes('libmlengine_legacy.so') &&
   manifestNormalizer.includes('libmlengine_tizen10.so'),
   'the WMP package and final manifest normalizer must retain both native engine variants');
 
+assert.ok((packageScript.match(/configuration == "Release" and pdb_files/g) || []).length === 2 &&
+  packageScript.includes('python3 - "$wmp_tpk" "$DOTNET_BUILD_CONFIGURATION"') &&
+  packageScript.includes('"$source" "$DOTNET_BUILD_CONFIGURATION"'),
+  'debug symbols must be allowed in Debug TPK/WGT packages and rejected in Release packages');
+
 
 const deadzoneTestWindow = {};
 vm.runInNewContext(gamepadJs, {window: deadzoneTestWindow});
