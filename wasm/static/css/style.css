@@ -3827,7 +3827,6 @@ html:not(.streaming-active) body * {
 .local-audio-test-audio-warning {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
     box-sizing: border-box;
     width: 100%;
     margin: 12px 0 0;
@@ -3844,7 +3843,7 @@ html:not(.streaming-active) body * {
 }
 .local-audio-test-audio-warning .material-symbols-outlined {
     flex: 0 0 auto;
-    margin-top: 1px;
+    margin: 1px 10px 0 0;
     color: inherit;
     font-size: 22px;
     line-height: 1.2;
