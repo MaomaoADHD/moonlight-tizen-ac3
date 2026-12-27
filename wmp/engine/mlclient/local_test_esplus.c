@@ -628,7 +628,19 @@ static void *create_window_main(void *opaque)
     }
     result = wmp_esplus_adapter_set_display_mode(
         &g_test.adapter, LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI /* DST_ROI */);
-    request->rc = result.status == WMP_ESPLUS_CALL_SUCCESS ? 0 : 1;
+    if (result.status != WMP_ESPLUS_CALL_SUCCESS) {
+        request->rc = 1;
+        return NULL;
+    }
+
+    /* ESPlus stores the ROI only after DST_ROI has been selected. */
+    if (!wmp_esplus_adapter_has_display_roi(&g_test.adapter)) {
+        request->rc = -6;
+        return NULL;
+    }
+    result = wmp_esplus_adapter_set_display_roi(
+        &g_test.adapter, video_x, video_y, video_width, video_height);
+    request->rc = result.status == WMP_ESPLUS_CALL_SUCCESS ? 0 : -7;
     return NULL;
 }
 
