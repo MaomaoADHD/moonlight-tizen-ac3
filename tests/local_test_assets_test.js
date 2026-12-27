@@ -315,12 +315,22 @@ async function main() {
   dialogElements.localAudioTestBtn.click();
   assert.ok(capturedNavigationView, 'dialog open must register its navigation view');
   const nav = capturedNavigationView;
-  assert.strictEqual(nav.view.current(), 'selectLocalAudioTestCodec');
+  assert.strictEqual(nav.view.current(), 'localAudioTestPlay',
+    'the dialog must focus Play by default');
+  assert.strictEqual(dialogFocusCalls[dialogFocusCalls.length - 1], 'localAudioTestPlay',
+    'the initial remote focus must be placed on Play');
+  assert.strictEqual(dialogWindow.MoonlightLocalAudioTestDialog.isOpen(), true,
+    'the local dialog must expose its own open state to media-key handling');
+  assert.strictEqual(dialogWindow.MoonlightLocalAudioTestDialog.play, dialogElements.localAudioTestPlay.onclick,
+    'the remote media key must invoke the same action as the Play button');
   assert.strictEqual(dialogElements.localAudioTestSpinner.hidden, true,
     'the video spinner must be hidden when the dialog opens');
+  nav.up();
+  assert.strictEqual(nav.view.current(), 'selectLocalAudioTestCodec',
+    'Up from Play must return to the codec selector');
   nav.down();
   assert.strictEqual(nav.view.current(), 'localAudioTestPlay',
-    'Down from the selector must enter the visible action row');
+    'Down from the selector must enter the action row on Play');
   nav.right();
   assert.strictEqual(nav.view.current(), 'localAudioTestClose',
     'Right must skip the disabled Stop button while idle');
@@ -350,6 +360,15 @@ async function main() {
     'the spinner must disappear after the engine start promise resolves');
 
   const dialogCss = fs.readFileSync('wasm/static/css/style.css', 'utf8');
+  assert.ok(dialogCss.includes('.mdl-layout__header .mdl-button--icon'),
+    'all header icon buttons must use the same flex centering rule');
+  assert.ok(dialogCss.includes('.navigation-button-icons') &&
+    /\.navigation-button-icons\s*\{[^}]*margin:\s*0;/.test(dialogCss),
+    'header icons must not inherit asymmetric margins');
+  assert.ok(!/#settingsBtn\s+\.navigation-button-icons|#supportBtn\s+\.navigation-button-icons/.test(dialogCss),
+    'header centering must not depend on per-button overrides');
+  assert.ok(/\.local-audio-test-dialog\s*>\s*\.mdl-dialog__actions\s*>\s*button\.mdl-button--icon\s*\{[^}]*margin:\s*0 12px;/.test(dialogCss),
+    'action buttons must have equal horizontal margins without flex gap');
   assert.ok(dialogCss.includes('.local-audio-test-spinner[hidden]'),
     'the spinner must be hidden outside startup');
   assert.ok(dialogCss.includes('@keyframes local-audio-test-spin'),
