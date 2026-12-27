@@ -24,6 +24,7 @@ static atomic_int mock_audio_info_count = ATOMIC_VAR_INIT(0);
 static atomic_int mock_stop_count = ATOMIC_VAR_INIT(0);
 static atomic_int mock_close_count = ATOMIC_VAR_INIT(0);
 static atomic_int mock_destroy_count = ATOMIC_VAR_INIT(0);
+static atomic_int mock_display_roi_count = ATOMIC_VAR_INIT(0);
 static int mock_expected_audio_codec;
 static uint64_t mock_first_audio_pts_ns;
 static uint64_t mock_first_audio_duration_ns;
@@ -137,14 +138,25 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_ecore_display(
     int x, int y, int width, int height)
 {
     (void)a; (void)type; (void)display;
+    assert(x == 0 && y == 0 && width == 1920 && height == 1080);
+    return call_ok();
+}
+
+wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
+    wmp_esplus_adapter_t *a, int x, int y, int width, int height)
+{
+    (void)a;
     assert(x == 720 && y == 360 && width == 480 && height == 360);
+    atomic_fetch_add(&mock_display_roi_count, 1);
     return call_ok();
 }
 
 wmp_esplus_call_result_t wmp_esplus_adapter_set_display_mode(
     wmp_esplus_adapter_t *a, int mode)
 {
-    (void)a; (void)mode;
+    (void)a;
+    assert(mode == 5);
+    assert(atomic_load(&mock_display_roi_count) == 1);
     return call_ok();
 }
 
@@ -344,6 +356,7 @@ int main(int argc, char **argv)
     assert(atomic_load(&mock_stop_count) == 1);
     assert(atomic_load(&mock_close_count) == 1);
     assert(atomic_load(&mock_destroy_count) == 1);
+    assert(atomic_load(&mock_display_roi_count) == 1);
     assert(ml_local_esplus_test_get_error(error, sizeof(error)) == 0);
 
     free(video);
