@@ -207,12 +207,12 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 }
 #settings-transition-overlay {
     display: none;
-    position: absolute;
+    position: fixed;
     top: 0;
     right: 0;
     bottom: 0;
     left: 0;
-    z-index: 2;
+    z-index: 2147483647;
     box-sizing: border-box;
     background-color: var(--theme-background);
     pointer-events: auto;
