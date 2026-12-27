@@ -1,16 +1,18 @@
 (function(global) {
   'use strict';
-  var dialog, overlay, codecButton, playButton, stopButton, closeButton, status, errorPanel;
+  var dialog, overlay, videoSpinner, codecButton, playButton, stopButton, closeButton, errorPanel;
   var opened = false, busy = false, startPromise = null, monitorTimer = null;
   var operationPromise = null, closeRequested = false;
 
   function t(key) { return typeof global.t === 'function' ? global.t(key) : key; }
-  function setStatus(key) { status.textContent = t(key); }
+  function setSpinner(visible) {
+    if (videoSpinner) videoSpinner.hidden = !visible;
+  }
   function showError(error) {
     var detail = error && error.message ? error.message : String(error || t('The local sound test could not be completed.'));
     errorPanel.textContent = t('Technical error:') + ' ' + detail;
     errorPanel.hidden = false;
-    setStatus('The local sound test could not be completed.');
+    setSpinner(false);
   }
   function clearError() { errorPanel.textContent = ''; errorPanel.hidden = true; }
   function setBusy(value) {
@@ -53,7 +55,7 @@
     if (operationPromise) { closeRequested = closeRequested || closeAfter; return operationPromise; }
     closeRequested = !!closeAfter;
     setBusy(true);
-    setStatus('Stopping playback and releasing resources...');
+    setSpinner(false);
     if (monitorTimer !== null) { global.clearTimeout(monitorTimer); monitorTimer = null; }
     var waitForStart = startPromise ? startPromise.catch(function() {}) : Promise.resolve();
     operationPromise = waitForStart.then(function() {
@@ -69,7 +71,7 @@
     }).then(function(result) {
       startPromise = null;
       if (result.state === 5 || result.error) showError(result.error || t('The local sound test could not be completed.'));
-      else { clearError(); setStatus('Playback finished.'); }
+      else clearError();
       setBusy(false);
       if (closeRequested) finishClose();
       else focusNavigationControl(1);
@@ -106,6 +108,7 @@
       }
       monitorTimer = global.setTimeout(monitorPlayback, 250);
     }).catch(function(error) {
+      setSpinner(false);
       showError(error);
       monitorTimer = global.setTimeout(monitorPlayback, 500);
     });
@@ -113,10 +116,10 @@
 
   function play() {
     if (busy || startPromise) return;
-    clearError(); setBusy(true); setStatus('Preparing the local sound test...');
+    clearError(); setBusy(true); setSpinner(true);
     var videoSlot = global.document.getElementById('localAudioTestVideoSlot');
     if (!videoSlot) {
-      setBusy(false);
+      setBusy(false); setSpinner(false);
       showError(new Error('The local video presentation surface is unavailable.'));
       return;
     }
@@ -134,11 +137,11 @@
       codecButton.getAttribute('data-value'), presentation);
     startPromise.then(function() {
       if (!opened) return;
-      setBusy(false); stopButton.disabled = false; codecButton.disabled = true;
+      setBusy(false); setSpinner(false); stopButton.disabled = false; codecButton.disabled = true;
       focusNavigationControl(2);
-      setStatus('Playing the test video...'); monitorPlayback();
+      monitorPlayback();
     }).catch(function(error) {
-      startPromise = null; setBusy(false); codecButton.disabled = false; showError(error);
+      startPromise = null; setBusy(false); setSpinner(false); codecButton.disabled = false; showError(error);
       focusNavigationControl(1);
     });
   }
@@ -220,11 +223,11 @@
     playButton = global.document.getElementById('localAudioTestPlay');
     stopButton = global.document.getElementById('localAudioTestStop');
     closeButton = global.document.getElementById('localAudioTestClose');
-    status = global.document.getElementById('localAudioTestStatus');
+    videoSpinner = global.document.getElementById('localAudioTestSpinner');
     errorPanel = global.document.getElementById('localAudioTestError');
     if (!dialog || !overlay || !global.MoonlightLocalAudioTest) return;
     opened = true; closeRequested = false; startPromise = null; operationPromise = null;
-    setBusy(false); clearError(); status.textContent = '';
+    setBusy(false); clearError(); setSpinner(false);
     global.fadeInUiElement(global.jQuery(overlay), 'flex');
     global.showUiDialog(dialog); global.isDialogOpen = true;
     navigationView.view.index = 0;
