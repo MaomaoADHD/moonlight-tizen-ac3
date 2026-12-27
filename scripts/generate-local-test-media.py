@@ -148,7 +148,7 @@ def transcode_opus_asset(ffmpeg: str, source: Path, stream: dict[str, Any],
     encoder = "libopus"
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
                "-map", f"0:{stream_index}", "-vn", "-sn", "-dn", "-ar", "48000",
-               "-ac", "6", "-c:a", encoder]
+               "-ac", "6", "-channel_layout", "5.1(side)", "-c:a", encoder]
     command += ["-mapping_family", "1", "-frame_duration", "5"]
     command += ["-f", "matroska", str(destination)]
     run(command)
