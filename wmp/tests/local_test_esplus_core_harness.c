@@ -343,6 +343,17 @@ static void test_teardown_waits_for_callback_quiescence(void)
     assert(atomic_load(&g_test.callbacks_inflight) == 0);
 }
 
+static void test_terminal_state_waits_for_worker_exit(void)
+{
+    reset_test_state();
+    g_test.worker_started = 1;
+    atomic_store(&g_test.worker_finished, 0);
+    atomic_store(&g_test.state, LOCAL_ESPLUS_FINISHED);
+    assert(ml_local_esplus_test_state() == LOCAL_ESPLUS_STOPPING);
+    g_test.worker_started = 0;
+    atomic_store(&g_test.worker_finished, 1);
+}
+
 static void test_stop_during_startup_wakes_waiters(void)
 {
     reset_test_state();
@@ -363,6 +374,7 @@ int main(void)
     test_late_prepare_callback_after_stop_is_ignored();
     test_conflict_callback_stops_local_test();
     test_teardown_waits_for_callback_quiescence();
+    test_terminal_state_waits_for_worker_exit();
     test_stop_during_startup_wakes_waiters();
     puts("ESPlus production-core lifecycle harness passed.");
     return 0;
