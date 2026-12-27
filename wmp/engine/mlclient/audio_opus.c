@@ -200,6 +200,7 @@ typedef struct audio_pending_packet {
 static pthread_mutex_t s_audio_pending_lock = PTHREAD_MUTEX_INITIALIZER;
 static audio_pending_packet_t *s_audio_pending_head;
 static audio_pending_packet_t *s_audio_pending_tail;
+static audio_pending_packet_t *s_audio_pending_overflow;
 static unsigned s_audio_pending_count;
 static size_t s_audio_pending_bytes;
 static uint64_t s_audio_pending_duration_ns;
@@ -386,6 +387,12 @@ static void audio_pending_clear(const char *reason, int rebase_to_clock)
         free(entry);
     }
     s_audio_pending_tail = NULL;
+    if (s_audio_pending_overflow) {
+        free(s_audio_pending_overflow->payload);
+        free(s_audio_pending_overflow);
+        s_audio_pending_overflow = NULL;
+        ++cleared_packets;
+    }
     s_audio_pending_count = 0;
     s_audio_pending_bytes = 0;
     s_audio_pending_duration_ns = 0;
@@ -461,6 +468,65 @@ static int audio_pending_enqueue_locked(const wmp_esplus_packet_t *packet,
     return 0;
 }
 
+static void audio_pending_overflow_drop_locked(void)
+{
+    if (!s_audio_pending_overflow) return;
+    free(s_audio_pending_overflow->payload);
+    free(s_audio_pending_overflow);
+    s_audio_pending_overflow = NULL;
+    ++s_audio_fifo_diag.queue_dropped;
+}
+
+static void audio_pending_overflow_promote_locked(void)
+{
+    audio_pending_packet_t *entry = s_audio_pending_overflow;
+    int was_empty;
+    uint64_t clock_pts_ns;
+
+    if (!entry ||
+        entry->packet.duration_ns > AUDIO_PENDING_MAX_DURATION_NS ||
+        s_audio_pending_duration_ns >
+            AUDIO_PENDING_MAX_DURATION_NS - entry->packet.duration_ns)
+        return;
+
+    was_empty = s_audio_pending_head == NULL;
+    s_audio_pending_overflow = NULL;
+    if (entry->packet.pts_ns == 0) {
+        if (s_audio_pending_pts_initialized) {
+            entry->packet.pts_ns = s_audio_pending_rebase_pts_ns;
+        } else if (s_audio_pending_pts_rebase_to_clock) {
+            clock_pts_ns = esplus_stream_clock_pts_ns();
+            if (clock_pts_ns != 0) {
+                entry->packet.pts_ns = clock_pts_ns;
+                s_audio_pending_rebase_pts_ns = clock_pts_ns;
+                s_audio_pending_pts_initialized = 1;
+                s_audio_pending_pts_rebase_to_clock = 0;
+            }
+        }
+    }
+
+    entry->next = NULL;
+    if (s_audio_pending_tail)
+        s_audio_pending_tail->next = entry;
+    else
+        s_audio_pending_head = entry;
+    s_audio_pending_tail = entry;
+    ++s_audio_pending_count;
+    s_audio_pending_bytes += entry->packet.size;
+    s_audio_pending_duration_ns += entry->packet.duration_ns;
+    ++s_audio_fifo_diag.queue_enqueued;
+    if (s_audio_pending_count > s_audio_fifo_diag.max_queue_packets)
+        s_audio_fifo_diag.max_queue_packets = s_audio_pending_count;
+    if (s_audio_pending_bytes > s_audio_fifo_diag.max_queue_bytes)
+        s_audio_fifo_diag.max_queue_bytes = s_audio_pending_bytes;
+    if (s_audio_pending_duration_ns > s_audio_fifo_diag.max_queue_duration_ns)
+        s_audio_fifo_diag.max_queue_duration_ns = s_audio_pending_duration_ns;
+    if (was_empty) {
+        __atomic_store_n(&s_audio_pending_head_pts_ns, entry->packet.pts_ns, __ATOMIC_RELAXED);
+        __atomic_store_n(&s_audio_pending_has_head, 1, __ATOMIC_RELEASE);
+    }
+}
+
 static void audio_pending_pop_locked(void)
 {
     audio_pending_packet_t *entry = s_audio_pending_head;
@@ -474,6 +540,7 @@ static void audio_pending_pop_locked(void)
     free(entry->payload);
     free(entry);
 
+    audio_pending_overflow_promote_locked();
     if (s_audio_pending_head) {
         next_pts = s_audio_pending_head->packet.pts_ns;
         if (next_pts == 0 && s_audio_pending_pts_initialized)
@@ -536,6 +603,8 @@ static int audio_pending_assign_pts_locked(wmp_esplus_packet_t *packet)
 /* Called with the audio lifecycle producer reference held. */
 /* Audio producers only publish owned packets. The shared A/V consumer
  * chooses the next eligible track head and is the sole ESPlus submitter. */
+/* Audio producers only publish owned packets. The shared A/V consumer
+ * chooses the next eligible track head and is the sole ESPlus submitter. */
 static void audio_submit_or_queue(const wmp_esplus_packet_t *packet, uint32_t codec)
 {
     wmp_esplus_packet_t candidate;
@@ -544,11 +613,39 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet, uint32_t co
     if (!packet || !packet->data || packet->size == 0) return;
     pthread_mutex_lock(&s_audio_pending_lock);
     candidate = *packet;
-    /* Assign the current epoch to the first queued packet when available.
-     * Later packets remain unassigned until earlier packets are accepted. */
-    if (!s_audio_pending_head)
+    if (!s_audio_pending_head && !s_audio_pending_overflow)
         (void)audio_pending_assign_pts_locked(&candidate);
-    queued = audio_pending_enqueue_locked(&candidate, codec) == 0;
+
+    if (packet->duration_ns != 0 &&
+        packet->duration_ns <= AUDIO_PENDING_MAX_DURATION_NS &&
+        s_audio_pending_duration_ns <= AUDIO_PENDING_MAX_DURATION_NS &&
+        packet->duration_ns >
+            AUDIO_PENDING_MAX_DURATION_NS - s_audio_pending_duration_ns) {
+        /* Keep one deferred current packet outside the 100 ms FIFO budget.
+         * It is promoted only after an older packet retires; if that retry
+         * remains blocked, the deferred packet is dropped just as the old
+         * callback-side FIFO policy dropped the newest packet. */
+        audio_pending_overflow_drop_locked();
+        s_audio_pending_overflow = calloc(1, sizeof(*s_audio_pending_overflow));
+        if (s_audio_pending_overflow) {
+            s_audio_pending_overflow->payload = malloc(packet->size);
+            if (s_audio_pending_overflow->payload) {
+                memcpy(s_audio_pending_overflow->payload, packet->data, packet->size);
+                s_audio_pending_overflow->packet = candidate;
+                s_audio_pending_overflow->packet.data = s_audio_pending_overflow->payload;
+                s_audio_pending_overflow->codec = codec;
+                queued = 1;
+            } else {
+                free(s_audio_pending_overflow);
+                s_audio_pending_overflow = NULL;
+                ++s_audio_fifo_diag.queue_dropped;
+            }
+        } else {
+            ++s_audio_fifo_diag.queue_dropped;
+        }
+    } else {
+        queued = audio_pending_enqueue_locked(&candidate, codec) == 0;
+    }
     pthread_mutex_unlock(&s_audio_pending_lock);
 
     if (queued) {
@@ -602,6 +699,7 @@ int AudEsplus_SubmitPendingAudio(void)
     } else if (result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE ||
                result.status == WMP_ESPLUS_SUBMIT_NOT_PREPARED) {
         ++head->retry_attempts;
+        audio_pending_overflow_drop_locked();
         outcome = 2;
     } else {
         ++s_audio_fifo_diag.queue_dropped;
