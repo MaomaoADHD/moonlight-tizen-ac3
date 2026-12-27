@@ -42,6 +42,7 @@ int ml_engine_get_surround_upmix_status(void) { return 0; }
 
 int dolby_pcm_decoder_has_opus_decoder(void) { return 1; }
 int dolby_pcm_decoder_has_ac3_decoder(void) { return 1; }
+int dolby_pcm_decoder_has_eac3_decoder(void) { return 1; }
 int dolby_pcm_decoder_init(int eac3, int channels)
 {
     (void)eac3;
