@@ -2694,9 +2694,9 @@ const Views = {
     },
   },
   UpdateMoonlightDialog: {
-    view: new ListView(() => [
-      'closeUpdateApp'
-    ]),
+    view: new ListView(() => Array.from(
+      document.querySelectorAll('#updateAppDialog .mdl-dialog__actions button:not([hidden])')
+    ).map(button => button.id)),
     up: function() {
       const textArea = resolveElement('updateAppDialogContent');
       if (document.activeElement === textArea) {
@@ -2710,7 +2710,7 @@ const Views = {
       if (document.activeElement === textArea) {
         const atBottom = textArea.scrollTop + textArea.clientHeight >= textArea.scrollHeight - 2;
         if (atBottom) {
-          focusElement('closeUpdateApp');
+          focusElement(this.view.current());
         } else {
           textArea.scrollTop = Math.min(
             textArea.scrollHeight - textArea.clientHeight,
@@ -2718,11 +2718,17 @@ const Views = {
           );
         }
       } else {
-        focusElement('closeUpdateApp');
+        focusElement(this.view.current());
       }
     },
-    left: function() {},
-    right: function() {},
+    left: function() {
+      this.view.prev();
+      focusElement(this.view.current());
+    },
+    right: function() {
+      this.view.next();
+      focusElement(this.view.current());
+    },
     accept: function() {
       clickElement(this.view.current());
     },
@@ -2731,17 +2737,18 @@ const Views = {
     },
     press: function() {},
     switch: function() {
-      focusDialogTextOrClose('updateAppDialogContent', 'closeUpdateApp');
+      focusDialogTextOrClose('updateAppDialogContent', this.view.current());
     },
     enter: function() {
       mark(this.view.current());
-      setTimeout(() => focusDialogTextOrClose('updateAppDialogContent', 'closeUpdateApp'), 100);
+      setTimeout(() => focusDialogTextOrClose('updateAppDialogContent', this.view.current()), 100);
     },
     leave: function() {
       unmark(this.view.current());
       setTimeout(() => {
         blurElement('updateAppDialogContent');
-        blurElement('closeUpdateApp');
+        Array.from(document.querySelectorAll('#updateAppDialog .mdl-dialog__actions button'))
+          .forEach(button => blurElement(button.id));
       }, 100);
     },
   },
