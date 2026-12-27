@@ -531,7 +531,6 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     margin: 18px 0 1px;
     padding: 0;
     color: var(--theme-text-primary);
-    text-align: center;
     font-size: 2.1rem;
     line-height: 1.2;
 }
@@ -862,24 +861,18 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     text-transform: uppercase;
     text-shadow: 2px 2px 5px rgba(0, 0, 0, 0.4);
 }
+.mdl-layout__header .mdl-button--icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
 .navigation-button-icons {
-    margin: 0 8px 0 -4px;
-    font-size: 32px !important;
-}
-#refreshHostsBtn, #regenerateAppImagesBtn, #gamepadTestBtn, #localAudioTestBtn {
-    text-align: center;
-    line-height: 50px;
-}
-#refreshHostsBtn .navigation-button-icons,
-#regenerateAppImagesBtn .navigation-button-icons,
-#gamepadTestBtn .navigation-button-icons,
-#localAudioTestBtn .navigation-button-icons {
-    display: inline-block;
-    width: 32px;
+    display: block;
+    width: 1em;
+    height: 1em;
     margin: 0;
+    font-size: 32px !important;
     line-height: 1;
-    text-align: center;
-    vertical-align: middle;
 }
 .nav-menu-parent {
     position: relative;
@@ -1196,6 +1189,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     font-size: 2.8rem;
     font-weight: 500;
     letter-spacing: 0.5px;
+    text-align: center;
 }
 .mdl-dialog__content {
     color: rgba(255, 255, 255, 0.9);
@@ -1567,7 +1561,6 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     letter-spacing: 0.5px;
 }
 /* Center the title and message within the exit confirmation dialog. */
-#exitAppDialog #exitAppDialogTitle,
 #exitAppDialog #exitAppDialogText {
     text-align: center;
 }
@@ -3651,14 +3644,14 @@ html:not(.streaming-active) body * {
 
 /* Local audio/video test dialog. */
 .mdl-dialog.local-audio-test-dialog {
-    width: 620px;
+    width: 780px;
     max-width: calc(100vw - 48px);
     min-width: 0;
     box-sizing: border-box;
 }
 .local-audio-test-dialog .mdl-dialog__content { color: var(--theme-text-primary); }
 .local-audio-test-video-slot {
-    width: 480px;
+    width: 640px;
     height: 360px;
     max-width: 100%;
     margin: 16px auto 24px;
@@ -3673,6 +3666,41 @@ html:not(.streaming-active) body * {
     height: 100%;
     object-fit: contain;
     background: #000;
+}
+.local-audio-test-spinner-overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    z-index: 1;
+}
+.local-audio-test-spinner-overlay[hidden] {
+    display: none !important;
+}
+.local-audio-test-spinner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 52px;
+    height: 52px;
+    margin: -26px 0 0 -26px;
+    box-sizing: border-box;
+    border: 5px solid rgba(255, 255, 255, 0.28);
+    border-top-color: var(--theme-accent);
+    border-radius: 50%;
+    animation: local-audio-test-spin 0.8s linear infinite;
+    pointer-events: none;
+    z-index: 2;
+}
+.local-audio-test-spinner[hidden] {
+    display: none !important;
+}
+@keyframes local-audio-test-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
 }
 .local-audio-test-track {
     display: flex;
@@ -3698,25 +3726,36 @@ html:not(.streaming-active) body * {
 .localAudioTestCodecMenu { min-width: 190px; }
 .local-audio-test-dialog > .mdl-dialog__actions {
     display: flex;
+    flex-direction: row;
     justify-content: center;
     align-items: center;
-    gap: 24px;
     padding: 8px 16px 16px;
 }
 .local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
     width: 56px;
     min-width: 56px;
     height: 56px;
     flex: 0 0 56px;
-    margin: 0;
+    margin: 0 12px;
     padding: 0;
+    border: 0;
     border-radius: 50%;
     color: var(--theme-text-primary);
     background-color: var(--theme-surface);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
-.local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon .material-icons {
+.local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon .material-symbols-outlined {
+    display: block;
+    width: 1em;
+    height: 1em;
+    margin: 0;
     font-size: 30px;
-    line-height: 56px;
+    line-height: 1;
+    text-align: center;
 }
 .local-audio-test-status { min-height: 1.5em; white-space: pre-wrap; }
 .local-audio-test-error {
@@ -3728,10 +3767,119 @@ html:not(.streaming-active) body * {
     font-family: monospace;
     font-size: 1rem;
 }
-#localAudioTestBtn .navigation-button-icons {
-    font-size: 32px !important;
-}
 @media (max-width: 700px) {
     .mdl-dialog.local-audio-test-dialog { width: calc(100vw - 32px); }
     .local-audio-test-track { gap: 12px; }
 }
+
+
+.local-audio-test-instructions {
+    margin: 0 0 18px;
+    color: var(--theme-text-primary);
+    font-size: 1.3rem;
+    line-height: 1.45;
+    text-align: center;
+}
+.local-audio-test-video-slot {
+    margin-bottom: 18px;
+}
+.local-audio-test-codec-menu {
+    width: 480px;
+    max-width: 100%;
+}
+#selectLocalAudioTestCodec {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    text-indent: 0;
+    padding: 0 20px;
+    white-space: nowrap;
+}
+.localAudioTestCodecMenu {
+    width: 100% !important;
+    min-width: 0;
+    height: auto !important;
+    max-height: none !important;
+}
+.local-audio-test-menu-container {
+    width: 480px !important;
+    max-width: calc(100vw - 48px) !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+}
+.local-audio-test-menu-container .mdl-menu__outline {
+    width: 100% !important;
+}
+.localAudioTestCodecMenu .mdl-menu__item {
+    min-height: 48px;
+    height: auto;
+    line-height: 48px;
+    padding: 0 16px;
+    text-indent: 0;
+    white-space: nowrap;
+    font-size: 1.3rem;
+}
+.local-audio-test-error {
+    font-size: 1.2rem;
+    line-height: 1.45;
+}
+.local-audio-test-audio-warning {
+    display: flex;
+    align-items: flex-start;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 12px 0 0;
+    padding: 12px 16px;
+    border: 1px solid currentColor;
+    border-radius: 10px;
+    color: #ffbf47;
+    background: rgba(255, 191, 71, 0.06);
+    font-size: 1.15rem;
+    line-height: 1.45;
+}
+.local-audio-test-audio-warning[hidden] {
+    display: none !important;
+}
+.local-audio-test-audio-warning .material-symbols-outlined {
+    flex: 0 0 auto;
+    margin: 1px 10px 0 0;
+    color: inherit;
+    font-size: 22px;
+    line-height: 1.2;
+}
+.local-audio-test-audio-warning p {
+    margin: 0;
+    color: inherit;
+}
+.local-audio-test-error {
+    box-sizing: border-box;
+    width: 100%;
+    max-height: 220px;
+    margin: 12px 0 0;
+    padding: 12px 16px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+/* The local codec control is highlighted by navigation focus, not by a
+   pointer left over it when the dialog or menu is opened. */
+.local-audio-test-dialog #selectLocalAudioTestCodec:hover:not(.hovered):not(:focus) {
+    background-color: var(--theme-surface) !important;
+    box-shadow: none !important;
+}
+.local-audio-test-menu-container .mdl-menu__item:hover:not(.hovered):not(:focus),
+.local-audio-test-menu-container:not(.is-visible) .mdl-menu__item.hovered,
+.local-audio-test-menu-container:not(.is-visible) .mdl-menu__item:focus {
+    color: var(--theme-text-primary) !important;
+    background-color: var(--theme-surface-deep) !important;
+}
+.local-audio-test-menu-container.is-visible .mdl-menu__item.hovered,
+.local-audio-test-menu-container.is-visible .mdl-menu__item:focus {
+    color: var(--theme-background-dark) !important;
+    background-color: var(--theme-accent) !important;
+}
+

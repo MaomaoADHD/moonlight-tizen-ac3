@@ -156,6 +156,40 @@ static void test_submit_failure_propagates(void)
     assert(ml_local_test_feeder_join(&feeder) == 0);
     assert(state.submitted == 1);
     assert(state.finished == 1 && state.finish_result == -4);
+    assert(feeder.submit_result == 1);
+    assert(feeder.submit_stream == ML_LOCAL_TEST_VIDEO);
+    assert(feeder.submit_packet_index == 0);
+    ml_local_test_feeder_destroy(&feeder);
+}
+
+static void test_submit_failure_preserves_raw_result_and_audio_identity(void)
+{
+    static const uint8_t a[] = {1};
+    ml_local_test_packet audio[] = {
+        { ML_LOCAL_TEST_AUDIO, a, sizeof(a), 0, 0, 20000, 0, 0, 0 }
+    };
+    ml_local_test_feeder feeder;
+    test_state state;
+    ml_local_test_feeder_config config;
+
+    memset(&state, 0, sizeof(state));
+    state.caller = pthread_self();
+    state.submit_result = -13;
+    memset(&config, 0, sizeof(config));
+    config.audio = audio;
+    config.audio_count = 1;
+    config.submit = submit_packet;
+    config.finished = finished;
+    config.userdata = &state;
+
+    assert(ml_local_test_feeder_init(&feeder) == 0);
+    assert(ml_local_test_feeder_start(&feeder, &config) == 0);
+    assert(ml_local_test_feeder_join(&feeder) == 0);
+    assert(feeder.result == -4);
+    assert(feeder.submit_result == -13);
+    assert(feeder.submit_stream == ML_LOCAL_TEST_AUDIO);
+    assert(feeder.submit_packet_index == 0);
+    assert(state.finished == 1 && state.finish_result == -4);
     ml_local_test_feeder_destroy(&feeder);
 }
 
@@ -212,6 +246,7 @@ int main(void)
     test_start_feed_join_and_thread_isolation();
     test_stop_interrupts_future_deadline();
     test_submit_failure_propagates();
+    test_submit_failure_preserves_raw_result_and_audio_identity();
     test_callback_cannot_self_join();
     test_rejects_non_monotonic_input();
     puts("Local media feeder lifecycle tests passed.");

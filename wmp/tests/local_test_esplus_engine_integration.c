@@ -30,6 +30,8 @@ static uint64_t mock_first_audio_duration_ns;
 static uint8_t mock_audio_codec_data[64];
 static size_t mock_audio_codec_data_size;
 static int mock_audio_submit_seen;
+static int mock_dst_roi_selected;
+static int mock_display_roi_count;
 
 static wmp_esplus_call_result_t call_ok(void)
 {
@@ -137,14 +139,33 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_ecore_display(
     int x, int y, int width, int height)
 {
     (void)a; (void)type; (void)display;
-    assert(x == 720 && y == 360 && width == 480 && height == 360);
+    /* Ecore surface coordinates are local; DST_ROI owns screen placement. */
+    assert(x == 0 && y == 0 && width == 640 && height == 360);
     return call_ok();
 }
 
 wmp_esplus_call_result_t wmp_esplus_adapter_set_display_mode(
     wmp_esplus_adapter_t *a, int mode)
 {
-    (void)a; (void)mode;
+    (void)a;
+    assert(mode == 5);
+    mock_dst_roi_selected = 1;
+    return call_ok();
+}
+
+int wmp_esplus_adapter_has_display_roi(const wmp_esplus_adapter_t *a)
+{
+    (void)a;
+    return 1;
+}
+
+wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
+    wmp_esplus_adapter_t *a, int x, int y, int width, int height)
+{
+    (void)a;
+    assert(mock_dst_roi_selected && "ROI must be configured after DST_ROI");
+    assert(x == 640 && y == 360 && width == 640 && height == 360);
+    ++mock_display_roi_count;
     return call_ok();
 }
 
@@ -173,7 +194,7 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_audio_info(
         memcpy(mock_audio_codec_data, info->codec_data, info->codec_data_size);
         mock_audio_codec_data_size = info->codec_data_size;
     } else {
-        assert(info->mime_type == WMP_ESPLUS_AUDIO_MIME_AC3);
+        assert(info->mime_type == WMP_ESPLUS_AUDIO_MIME_EAC3);
         assert(info->codec_data == NULL || info->codec_data_size == 0);
     }
     atomic_fetch_add(&mock_audio_info_count, 1);
@@ -234,6 +255,16 @@ static void wait_ms(unsigned ms)
     nanosleep(&delay, NULL);
 }
 
+static atomic_int stop_returned = ATOMIC_VAR_INIT(0);
+
+static void *request_stop(void *opaque)
+{
+    (void)opaque;
+    ml_local_esplus_test_stop();
+    atomic_store_explicit(&stop_returned, 1, memory_order_release);
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
     char path[1024];
@@ -248,7 +279,7 @@ int main(int argc, char **argv)
     size_t codec_data_size = 0;
     assert(argc == 3);
     audio_codec = strcmp(argv[2], "opus") == 0 ? 2 : 1;
-    assert(strcmp(argv[2], "ac3") == 0 || strcmp(argv[2], "opus") == 0);
+    assert(strcmp(argv[2], "eac3") == 0 || strcmp(argv[2], "opus") == 0);
     mock_expected_audio_codec = audio_codec;
     if (audio_codec == 2) {
         codec_data = fixture_opus_head;
@@ -258,7 +289,7 @@ int main(int argc, char **argv)
     video = read_file(path, &video_size);
     assert(video != NULL);
     snprintf(path, sizeof(path), "%s/res/LFE-SBR-audio.%s", argv[1],
-             audio_codec == 2 ? "opus" : "ac3");
+             audio_codec == 2 ? "opus" : "eac3");
     audio = read_file(path, &audio_size);
     assert(audio != NULL);
 
@@ -270,27 +301,62 @@ int main(int argc, char **argv)
         audio_codec, 6, 6, 48000, codec_data, codec_data_size,
         ML_AUDIO_MODE_WMP_DIRECT, 0, ML_AUDIO_LAYOUT_DEFAULT,
         0, 0, 1, 1,
-        720, 360, 480, 360, 1920, 1080) == 0);
+        640, 360, 640, 360, 1920, 1080) == 0);
 
     while ((state = ml_local_esplus_test_state()) == LOCAL_ESPLUS_STARTING &&
            waited < 10000) {
         wait_ms(10);
         waited += 10;
     }
+    if (state != LOCAL_ESPLUS_RUNNING && state != LOCAL_ESPLUS_FINISHED) {
+        (void)ml_local_esplus_test_get_error(error, sizeof(error));
+        fprintf(stderr, "ESPlus startup failed: state=%d error=%s\\n", state, error);
+    }
     assert(state == LOCAL_ESPLUS_RUNNING || state == LOCAL_ESPLUS_FINISHED);
     if (state == LOCAL_ESPLUS_RUNNING) {
+        void (*block_next_sync)(void);
+        int (*wait_for_sync)(unsigned);
+        void (*release_sync)(void);
+        pthread_t stopper;
+
         wait_ms(300);
-        ml_local_esplus_test_stop();
+        assert(__atomic_load_n(&g_test.video_submitted, __ATOMIC_ACQUIRE));
+        *(void **)(&block_next_sync) = dlsym(
+            g_test.ecore.ecore_lib, "fake_ecore_block_next_sync");
+        *(void **)(&wait_for_sync) = dlsym(
+            g_test.ecore.ecore_lib, "fake_ecore_wait_for_sync");
+        *(void **)(&release_sync) = dlsym(
+            g_test.ecore.ecore_lib, "fake_ecore_release_sync");
+        assert(block_next_sync && wait_for_sync && release_sync);
+
+        /*
+         * Hold the worker inside the synchronous Ecore teardown call. Stop
+         * must return without joining that worker, otherwise the command
+         * thread and the Ecore callback deadlock each other.
+         */
+        block_next_sync();
+        assert(pthread_create(&stopper, NULL, request_stop, NULL) == 0);
+        assert(wait_for_sync(2000) == 1);
+        assert(atomic_load_explicit(&stop_returned, memory_order_acquire) == 1);
+        assert(ml_local_esplus_test_state() == LOCAL_ESPLUS_STOPPING);
+        release_sync();
+        pthread_join(stopper, NULL);
     }
 
-    state = ml_local_esplus_test_state();
+    waited = 0;
+    while ((state = ml_local_esplus_test_state()) != LOCAL_ESPLUS_FINISHED &&
+           waited < 5000) {
+        wait_ms(10);
+        waited += 10;
+    }
     assert(state == LOCAL_ESPLUS_FINISHED);
     assert(atomic_load(&mock_open_count) == 1);
     assert(atomic_load(&mock_video_info_count) == 1);
     assert(atomic_load(&mock_audio_info_count) == 1);
     assert(mock_first_audio_pts_ns == 0);
     assert(mock_first_audio_duration_ns ==
-           (audio_codec == 2 ? 5000000ull : 32000000ull));
+           (uint64_t)(audio_codec == 2 ? fixture_opus_index[0].duration_us :
+                      fixture_audio_index[0].duration_us) * 1000ull);
     if (audio_codec == 2) {
         assert(mock_audio_codec_data_size == codec_data_size);
         assert(memcmp(mock_audio_codec_data, codec_data, codec_data_size) == 0);
@@ -300,6 +366,7 @@ int main(int argc, char **argv)
     assert(mock_first_audio_duration_ns > 0);
     assert(atomic_load(&mock_prepare_count) == 1);
     assert(atomic_load(&mock_start_count) >= 1);
+    assert(mock_display_roi_count == 1);
     assert(atomic_load(&mock_submit_count) >= 4);
     assert(atomic_load(&mock_stop_count) == 1);
     assert(atomic_load(&mock_close_count) == 1);

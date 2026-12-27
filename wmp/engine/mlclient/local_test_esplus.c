@@ -46,6 +46,51 @@ typedef struct {
     int rc;
 } local_window_request;
 
+/*
+ * Samsung TV video display rectangles use a fixed 1920x1080 coordinate
+ * space, independently of the WebApp viewport and the physical panel mode.
+ * The Wayland screen size is used to create the fullscreen shell window only;
+ * it must not scale the ESPlus video-plane destination rectangle.
+ */
+#define LOCAL_ESPLUS_DISPLAY_WIDTH 1920
+#define LOCAL_ESPLUS_DISPLAY_HEIGHT 1080
+#define LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI 5
+
+static int map_video_rect_to_display(const local_window_request *request,
+                                     int *x, int *y, int *width, int *height)
+{
+    int64_t mapped_x, mapped_y, mapped_width, mapped_height;
+
+    if (!request || !x || !y || !width || !height ||
+        request->viewport_width <= 0 || request->viewport_height <= 0 ||
+        request->x < 0 || request->y < 0 ||
+        request->width <= 0 || request->height <= 0 ||
+        (int64_t)request->x + request->width > request->viewport_width ||
+        (int64_t)request->y + request->height > request->viewport_height)
+        return -1;
+
+    mapped_x = ((int64_t)request->x * LOCAL_ESPLUS_DISPLAY_WIDTH +
+                request->viewport_width / 2) / request->viewport_width;
+    mapped_y = ((int64_t)request->y * LOCAL_ESPLUS_DISPLAY_HEIGHT +
+                request->viewport_height / 2) / request->viewport_height;
+    mapped_width = ((int64_t)request->width * LOCAL_ESPLUS_DISPLAY_WIDTH +
+                    request->viewport_width / 2) / request->viewport_width;
+    mapped_height = ((int64_t)request->height * LOCAL_ESPLUS_DISPLAY_HEIGHT +
+                     request->viewport_height / 2) / request->viewport_height;
+
+    if (mapped_x < 0 || mapped_y < 0 ||
+        mapped_width <= 0 || mapped_height <= 0 ||
+        mapped_x + mapped_width > LOCAL_ESPLUS_DISPLAY_WIDTH ||
+        mapped_y + mapped_height > LOCAL_ESPLUS_DISPLAY_HEIGHT)
+        return -1;
+
+    *x = (int)mapped_x;
+    *y = (int)mapped_y;
+    *width = (int)mapped_width;
+    *height = (int)mapped_height;
+    return 0;
+}
+
 typedef struct {
     void *ecore_lib;
     void *ecore_wl2_lib;
@@ -62,7 +107,6 @@ typedef struct {
     void (*window_alpha_set)(void *, unsigned char);
     void (*window_free)(void *);
     void (*display_flush)(void *);
-    void (*display_screen_size_get)(void *, int *, int *);
     void (*display_sync)(void *);
     void *(*main_loop_thread_safe_call_sync)(void *(*)(void *), void *);
     void *display;
@@ -525,9 +569,6 @@ static int load_ecore(local_ecore_context *ctx)
                                                 "ecore_wl2_window_lower");
     ctx->window_activate = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
                                                   "ecore_wl2_window_activate");
-    ctx->display_screen_size_get =
-        (void (*)(void *, int *, int *))dlsym(ctx->ecore_wl2_lib,
-                                              "ecore_wl2_display_screen_size_get");
     ctx->display_sync = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
                                                 "ecore_wl2_display_sync");
     return 0;
@@ -543,9 +584,14 @@ static void *create_window_main(void *opaque)
 {
     local_window_request *request = (local_window_request *)opaque;
     local_ecore_context *ctx = &g_test.ecore;
-    int screen_width = 0, screen_height = 0;
     int video_x, video_y, video_width, video_height;
     wmp_esplus_call_result_t result;
+
+    if (map_video_rect_to_display(request, &video_x, &video_y,
+                                 &video_width, &video_height) != 0) {
+        request->rc = -5;
+        return NULL;
+    }
 
     if (ctx->ecore_wl2_init() <= 0) {
         request->rc = -1;
@@ -558,59 +604,42 @@ static void *create_window_main(void *opaque)
         return NULL;
     }
     if (ctx->display_sync) ctx->display_sync(ctx->display);
-    if (ctx->display_screen_size_get)
-        ctx->display_screen_size_get(ctx->display, &screen_width, &screen_height);
-    if (screen_width <= 0 || screen_height <= 0) {
-        screen_width = 1920;
-        screen_height = 1080;
-    }
     ctx->window = ctx->window_new(ctx->display, NULL, 0, 0,
-                                  screen_width, screen_height);
+                                  video_width, video_height);
     if (!ctx->window) {
         request->rc = -3;
         return NULL;
     }
-    /* This is a fullscreen transparent shell owned only by the local test.
-     * Enable alpha before mapping it so the dialog controls remain visible
-     * outside the ESPlus video rectangle, including during startup. */
+    /* The Ecore surface is local to the dialog-sized window. Screen
+     * placement is applied only by set_display_roi() after DST_ROI. */
     ctx->window_alpha_set(ctx->window, 1);
     ctx->window_show(ctx->window);
     if (ctx->window_activate) ctx->window_activate(ctx->window);
     ctx->display_flush(ctx->display);
     if (ctx->display_sync) ctx->display_sync(ctx->display);
 
-    if (request->viewport_width <= 0 || request->viewport_height <= 0 ||
-        request->x < 0 || request->y < 0 ||
-        request->width <= 0 || request->height <= 0 ||
-        (int64_t)request->x + request->width > request->viewport_width ||
-        (int64_t)request->y + request->height > request->viewport_height) {
-        request->rc = -5;
-        return NULL;
-    }
-    video_x = (int)(((int64_t)request->x * screen_width +
-                     request->viewport_width / 2) / request->viewport_width);
-    video_y = (int)(((int64_t)request->y * screen_height +
-                     request->viewport_height / 2) / request->viewport_height);
-    video_width = (int)(((int64_t)request->width * screen_width +
-                         request->viewport_width / 2) / request->viewport_width);
-    video_height = (int)(((int64_t)request->height * screen_height +
-                          request->viewport_height / 2) / request->viewport_height);
-    if (video_x < 0 || video_y < 0 || video_width <= 0 || video_height <= 0 ||
-        (int64_t)video_x + video_width > screen_width ||
-        (int64_t)video_y + video_height > screen_height) {
-        request->rc = -5;
-        return NULL;
-    }
     result = wmp_esplus_adapter_set_ecore_display(
         &g_test.adapter, 1 /* OVERLAY */, ctx->window,
-        video_x, video_y, video_width, video_height);
+        0, 0, video_width, video_height);
     if (result.status != WMP_ESPLUS_CALL_SUCCESS) {
         request->rc = -4;
         return NULL;
     }
-    result = wmp_esplus_adapter_set_display_mode(&g_test.adapter,
-                                                 0 /* LETTER_BOX */);
-    request->rc = result.status == WMP_ESPLUS_CALL_SUCCESS ? 0 : 1;
+    result = wmp_esplus_adapter_set_display_mode(
+        &g_test.adapter, LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI /* DST_ROI */);
+    if (result.status != WMP_ESPLUS_CALL_SUCCESS) {
+        request->rc = 1;
+        return NULL;
+    }
+
+    /* ESPlus stores the ROI only after DST_ROI has been selected. */
+    if (!wmp_esplus_adapter_has_display_roi(&g_test.adapter)) {
+        request->rc = -6;
+        return NULL;
+    }
+    result = wmp_esplus_adapter_set_display_roi(
+        &g_test.adapter, video_x, video_y, video_width, video_height);
+    request->rc = result.status == WMP_ESPLUS_CALL_SUCCESS ? 0 : -7;
     return NULL;
 }
 
@@ -618,7 +647,7 @@ static void *reveal_window_main(void *opaque)
 {
     local_ecore_context *ctx = (local_ecore_context *)opaque;
     if (!ctx || !ctx->window) return NULL;
-    if (ctx->window_lower) ctx->window_lower(ctx->window);
+    /* Keep the native local-test surface above the Moonlight UI. */
     ctx->window_alpha_set(ctx->window, 1);
     if (ctx->display) ctx->display_flush(ctx->display);
     return NULL;
@@ -786,9 +815,19 @@ static int submit_packet(void *opaque, const ml_local_test_packet *packet)
         test->pending_audio_count = 0;
     }
 
-    return packet->stream == ML_LOCAL_TEST_AUDIO
-        ? submit_audio_packet(test, packet)
-        : submit_native_packet(test, packet);
+    {
+        int result = packet->stream == ML_LOCAL_TEST_AUDIO
+            ? submit_audio_packet(test, packet)
+            : submit_native_packet(test, packet);
+        if (result == 0 && packet->stream == ML_LOCAL_TEST_VIDEO && test->started) {
+            /* RUNNING begins only after ESPlus accepts its first video packet. */
+            int expected_state = LOCAL_ESPLUS_STARTING;
+            (void)atomic_compare_exchange_strong_explicit(
+                &test->state, &expected_state, LOCAL_ESPLUS_RUNNING,
+                memory_order_acq_rel, memory_order_acquire);
+        }
+        return result;
+    }
 }
 
 enum {
@@ -1167,12 +1206,6 @@ static void *worker_main(void *opaque)
         goto done;
     }
     pthread_mutex_unlock(&test->feeder_mutex);
-    {
-        int expected_state = LOCAL_ESPLUS_STARTING;
-        (void)atomic_compare_exchange_strong_explicit(
-            &test->state, &expected_state, LOCAL_ESPLUS_RUNNING,
-            memory_order_acq_rel, memory_order_acquire);
-    }
     if (ml_local_test_feeder_join(&test->feeder) != 0 ||
         test->feeder.result < 0) {
         if (!atomic_load_explicit(&test->stop_requested, memory_order_acquire))
@@ -1312,7 +1345,8 @@ static int prepare_audio_route(local_esplus_test *test)
         return -1;
     if (processing == ML_AUDIO_PROCESS_NONE)
         return output_format == ML_AUDIO_OUTPUT_OPUS ||
-            output_format == ML_AUDIO_OUTPUT_AC3 ? 0 : -1;
+            output_format == ML_AUDIO_OUTPUT_AC3 ||
+            output_format == ML_AUDIO_OUTPUT_EAC3 ? 0 : -1;
 
     if (output_format == ML_AUDIO_OUTPUT_PULSEAUDIO) {
         /* Confirm and open the actual output device before initializing its
@@ -1327,9 +1361,11 @@ static int prepare_audio_route(local_esplus_test *test)
                     &config, output_channels, 48000,
                     test->opus_pre_skip_samples) != 0)
                 goto done;
-        } else if (processing == ML_AUDIO_PROCESS_AC3_TO_PULSEAUDIO) {
+        } else if ((processing == ML_AUDIO_PROCESS_AC3_TO_PULSEAUDIO ||
+                   processing == ML_AUDIO_PROCESS_EAC3_TO_PULSEAUDIO)) {
             if (dolby_pcm_decoder_init_pulseaudio(
-                    0, output_channels, 48000) != 0)
+                    processing == ML_AUDIO_PROCESS_EAC3_TO_PULSEAUDIO ? 1 : 0,
+                    output_channels, 48000) != 0)
                 goto done;
         } else {
             goto done;
@@ -1388,7 +1424,8 @@ static int prepare_audio_route(local_esplus_test *test)
         }
     } else if (output_format == ML_AUDIO_OUTPUT_PCM_S16 &&
         (processing == ML_AUDIO_PROCESS_OPUS_TO_PCM ||
-         processing == ML_AUDIO_PROCESS_AC3_TO_PCM)) {
+         processing == ML_AUDIO_PROCESS_AC3_TO_PCM ||
+         processing == ML_AUDIO_PROCESS_EAC3_TO_PCM)) {
         OPUS_MULTISTREAM_CONFIGURATION config;
         const int is_opus = processing == ML_AUDIO_PROCESS_OPUS_TO_PCM;
         if (is_opus) {
@@ -1396,7 +1433,9 @@ static int prepare_audio_route(local_esplus_test *test)
                 dolby_pcm_decoder_init_opus_with_preskip(
                     &config, output_channels, test->opus_pre_skip_samples) != 0)
                 goto done;
-        } else if (dolby_pcm_decoder_init(0, output_channels) != 0) {
+        } else if (dolby_pcm_decoder_init(
+                       processing == ML_AUDIO_PROCESS_EAC3_TO_PCM ? 1 : 0,
+                       output_channels) != 0) {
             goto done;
         }
         if (dolby_pcm_decoder_set_upmix_enabled(test->upmix_enabled) != 0)
@@ -1502,7 +1541,7 @@ static int validate_input(local_esplus_test *test,
     memset(&routeCapabilities, 0, sizeof(routeCapabilities));
     routeRequest.engine = ML_AUDIO_ENGINE_ESPLUS;
     routeRequest.source = audio_codec == 1
-        ? ML_AUDIO_SOURCE_AC3_51 : ML_AUDIO_SOURCE_OPUS_51;
+        ? ML_AUDIO_SOURCE_EAC3_51 : ML_AUDIO_SOURCE_OPUS_51;
     routeRequest.playback_mode = audio_playback_mode;
     routeRequest.dolby_passthrough_enabled = dolby_passthrough_enabled != 0;
     routeRequest.channels = audio_channels;
@@ -1514,6 +1553,9 @@ static int validate_input(local_esplus_test *test,
             ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
     routeCapabilities.ac3_decoder =
         dolby_pcm_decoder_has_ac3_decoder()
+            ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
+    routeCapabilities.eac3_decoder =
+        dolby_pcm_decoder_has_eac3_decoder()
             ? ML_AUDIO_CAP_AVAILABLE : ML_AUDIO_CAP_UNAVAILABLE;
     routeCapabilities.eac3_encoder =
         opus_eac3_transcoder_has_eac3_encoder()
@@ -1602,7 +1644,7 @@ int ml_local_esplus_test_start(
     int viewport_width, int viewport_height)
 {
     int rc;
-    if (video_x < 0 || video_y < 0 || video_width != 480 ||
+    if (video_x < 0 || video_y < 0 || video_width != 640 ||
         video_height != 360 || viewport_width <= 0 || viewport_height <= 0 ||
         (int64_t)video_x + video_width > viewport_width ||
         (int64_t)video_y + video_height > viewport_height)
@@ -1697,17 +1739,37 @@ void ml_local_esplus_test_stop(void)
         pthread_cond_broadcast(&g_test.state_changed);
         pthread_mutex_unlock(&g_test.state_mutex);
     }
-    if (g_test.worker_started &&
-        !pthread_equal(pthread_self(), g_test.worker)) {
-        pthread_join(g_test.worker, NULL);
-        g_test.worker_started = 0;
-    }
+    /*
+     * Do not join an active worker from the command thread. The worker may be
+     * waiting for ecore_main_loop_thread_safe_call_sync() to run on this same
+     * thread while it destroys its native Wayland window. Joining here would
+     * prevent that callback from running and deadlock Stop.
+     *
+     * The status path reaps the thread after worker_finished is published.
+     */
     pthread_mutex_unlock(&g_test.control_mutex);
 }
 
 int ml_local_esplus_test_state(void)
 {
-    return atomic_load_explicit(&g_test.state, memory_order_acquire);
+    int state;
+    pthread_mutex_lock(&g_test.control_mutex);
+    if (g_test.worker_started &&
+        atomic_load_explicit(&g_test.worker_finished, memory_order_acquire)) {
+        pthread_join(g_test.worker, NULL);
+        g_test.worker_started = 0;
+    }
+    state = atomic_load_explicit(&g_test.state, memory_order_acquire);
+    /*
+     * worker_main publishes its terminal state just before worker_finished.
+     * Do not let the caller release the WMP lifecycle during that final
+     * return window; report STOPPING until the thread can be joined.
+     */
+    if (g_test.worker_started &&
+        (state == LOCAL_ESPLUS_FINISHED || state == LOCAL_ESPLUS_FAILED))
+        state = LOCAL_ESPLUS_STOPPING;
+    pthread_mutex_unlock(&g_test.control_mutex);
+    return state;
 }
 
 size_t ml_local_esplus_test_get_error(char *buffer, size_t capacity)

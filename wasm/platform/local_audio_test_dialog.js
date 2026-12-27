@@ -1,16 +1,19 @@
 (function(global) {
   'use strict';
-  var dialog, overlay, codecButton, playButton, stopButton, closeButton, status, errorPanel;
+  var dialog, overlay, videoSpinner, spinnerOverlay, codecButton, playButton, stopButton, closeButton, errorPanel, audioWarning;
   var opened = false, busy = false, startPromise = null, monitorTimer = null;
   var operationPromise = null, closeRequested = false;
 
   function t(key) { return typeof global.t === 'function' ? global.t(key) : key; }
-  function setStatus(key) { status.textContent = t(key); }
+  function setSpinner(visible) {
+    if (videoSpinner) videoSpinner.hidden = !visible;
+    if (spinnerOverlay) spinnerOverlay.hidden = !visible;
+  }
   function showError(error) {
     var detail = error && error.message ? error.message : String(error || t('The local sound test could not be completed.'));
     errorPanel.textContent = t('Technical error:') + ' ' + detail;
     errorPanel.hidden = false;
-    setStatus('The local sound test could not be completed.');
+    setSpinner(false);
   }
   function clearError() { errorPanel.textContent = ''; errorPanel.hidden = true; }
   function setBusy(value) {
@@ -40,7 +43,7 @@
     Navigation.pop();
     global.isDialogOpen = false;
     global.fadeOutUiElement(global.jQuery(overlay), function() {
-      global.closeUiDialog(dialog, function() { global.jQuery(overlay).remove(); });
+      global.closeUiDialog(dialog);
     });
     global.setTimeout(function() {
       Navigation.switch();
@@ -53,23 +56,31 @@
     if (operationPromise) { closeRequested = closeRequested || closeAfter; return operationPromise; }
     closeRequested = !!closeAfter;
     setBusy(true);
-    setStatus('Stopping playback and releasing resources...');
+    setSpinner(false);
     if (monitorTimer !== null) { global.clearTimeout(monitorTimer); monitorTimer = null; }
     var waitForStart = startPromise ? startPromise.catch(function() {}) : Promise.resolve();
     operationPromise = waitForStart.then(function() {
       return global.MoonlightLocalAudioTest.stop();
-    }).then(function() {
-      return pollUntilStopped(Date.now() + 20000);
+    }).then(function(stopResult) {
+      return pollUntilStopped(Date.now() + 20000).then(function(result) {
+        // ESPlus releases its WMP lease only after terminal status, so the
+        // subsequent state query is idle. Preserve that terminal result here.
+        if (result.state === 0 && stopResult && typeof stopResult.state === 'number')
+          return stopResult;
+        return result;
+      });
     }).then(function(result) {
       startPromise = null;
       if (result.state === 5 || result.error) showError(result.error || t('The local sound test could not be completed.'));
-      else { clearError(); setStatus('Playback finished.'); }
+      else clearError();
       setBusy(false);
       if (closeRequested) finishClose();
+      else focusNavigationControl(1);
       return result;
     }).catch(function(error) {
       showError(error);
       setBusy(false);
+      focusNavigationControl(startPromise ? 2 : 1);
       throw error;
     }).then(function(result) {
       operationPromise = null;
@@ -85,7 +96,9 @@
     if (!opened || !startPromise || busy) return;
     global.MoonlightLocalAudioTest.state().then(function(result) {
       if (!opened || !startPromise) return;
+      if (result && result.state === 2) setSpinner(false);
       if (result && (result.state === 4 || result.state === 5)) {
+        setSpinner(false);
         var terminalError = result.state === 5 || !!result.error
           ? (result.error || t('The local sound test could not be completed.')) : '';
         // ESPlus keeps its WMP lifecycle lease after natural playback completion.
@@ -96,8 +109,11 @@
         }).catch(function() {});
         return;
       }
-      monitorTimer = global.setTimeout(monitorPlayback, 250);
+      // Poll the startup hand-off more frequently so the spinner disappears
+      // promptly after the first video packet is accepted by the native renderer.
+      monitorTimer = global.setTimeout(monitorPlayback, result && result.state === 1 ? 50 : 250);
     }).catch(function(error) {
+      setSpinner(false);
       showError(error);
       monitorTimer = global.setTimeout(monitorPlayback, 500);
     });
@@ -105,10 +121,10 @@
 
   function play() {
     if (busy || startPromise) return;
-    clearError(); setBusy(true); setStatus('Preparing the local sound test...');
+    clearError(); setBusy(true); setSpinner(true);
     var videoSlot = global.document.getElementById('localAudioTestVideoSlot');
     if (!videoSlot) {
-      setBusy(false);
+      setBusy(false); setSpinner(false);
       showError(new Error('The local video presentation surface is unavailable.'));
       return;
     }
@@ -127,9 +143,11 @@
     startPromise.then(function() {
       if (!opened) return;
       setBusy(false); stopButton.disabled = false; codecButton.disabled = true;
-      setStatus('Playing the test video...'); monitorPlayback();
+      focusNavigationControl(2);
+      monitorPlayback();
     }).catch(function(error) {
-      startPromise = null; setBusy(false); codecButton.disabled = false; showError(error);
+      startPromise = null; setBusy(false); setSpinner(false); codecButton.disabled = false; showError(error);
+      focusNavigationControl(1);
     });
   }
 
@@ -138,19 +156,69 @@
     stopPlayback(true).catch(function() {});
   }
 
+  function focusNavigationControl(index) {
+    var id = navigationView.controls[index];
+    var element = global.document.getElementById(id);
+    if (!element || element.disabled) return false;
+    navigationView.view.index = index;
+    global.mark(id);
+    global.focusElement(id);
+    return true;
+  }
+
+  function moveAcrossActionRow(step) {
+    var index = navigationView.view.index;
+    if (index === 0) return;
+    for (var candidate = index + step; candidate >= 1 && candidate <= 3; candidate += step) {
+      if (focusNavigationControl(candidate)) return;
+    }
+  }
+
+  function focusCurrentOrFirstAvailable() {
+    if (focusNavigationControl(navigationView.view.index)) return;
+    for (var index = 0; index < navigationView.controls.length; index++) {
+      if (focusNavigationControl(index)) return;
+    }
+  }
+
   var navigationView = {
     controls: ['selectLocalAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop', 'localAudioTestClose'],
     view: {current: function() { return navigationView.controls[navigationView.view.index]; }, index: 0},
-    up: function() { this.view.index = (this.view.index + this.controls.length - 1) % this.controls.length; global.focusElement(this.view.current()); },
-    down: function() { this.view.index = (this.view.index + 1) % this.controls.length; global.focusElement(this.view.current()); },
-    left: function() {  },
-    right: function() {  },
-    accept: function() { var el = global.document.getElementById(this.view.current()); if (el && !el.disabled) el.click(); },
+    up: function() {
+      if (this.view.index > 0) focusNavigationControl(0);
+    },
+    down: function() {
+      if (this.view.index !== 0) return;
+      for (var index = 1; index <= 3; index++) {
+        if (focusNavigationControl(index)) return;
+      }
+    },
+    left: function() { moveAcrossActionRow(-1); },
+    right: function() { moveAcrossActionRow(1); },
+    accept: function() {
+      var element = global.document.getElementById(this.view.current());
+      if (element && !element.disabled) element.click();
+    },
     back: close, press: function() {},
-    switch: function() { global.focusElement(this.view.current()); },
-    enter: function() { global.mark(this.view.current()); global.setTimeout(function() { global.focusElement('selectLocalAudioTestCodec'); }, 100); },
-    leave: function() { global.unmark(this.view.current()); }
+    switch: focusCurrentOrFirstAvailable,
+    enter: function() {
+      this.view.index = 1;
+      focusCurrentOrFirstAvailable();
+    },
+    leave: function() { global.unmark(); }
   };
+
+  function prepareCodecMenuContainer() {
+    var menu = global.document.querySelector('.localAudioTestCodecMenu');
+    var container = menu && menu.parentNode;
+    while (container && container !== global.document.body &&
+           !(container.classList && container.classList.contains('mdl-menu__container'))) {
+      container = container.parentNode;
+    }
+    if (container && container.classList) {
+      container.classList.add('local-audio-test-menu-container');
+    }
+  }
 
   function open() {
     if (opened || global.isInGame) return;
@@ -160,15 +228,23 @@
     playButton = global.document.getElementById('localAudioTestPlay');
     stopButton = global.document.getElementById('localAudioTestStop');
     closeButton = global.document.getElementById('localAudioTestClose');
-    status = global.document.getElementById('localAudioTestStatus');
+    videoSpinner = global.document.getElementById('localAudioTestSpinner');
+    spinnerOverlay = global.document.getElementById('localAudioTestSpinnerOverlay');
+    audioWarning = global.document.getElementById('localAudioTestAudioWarning');
     errorPanel = global.document.getElementById('localAudioTestError');
     if (!dialog || !overlay || !global.MoonlightLocalAudioTest) return;
     opened = true; closeRequested = false; startPromise = null; operationPromise = null;
-    setBusy(false); clearError(); status.textContent = '';
+    setBusy(false); clearError(); setSpinner(false);
+    if (audioWarning) {
+      var outputMode = typeof global.getTvAudioOutputMode === 'function'
+        ? global.getTvAudioOutputMode() : null;
+      audioWarning.hidden = String(outputMode || '').trim().toUpperCase() !== 'PCM';
+    }
     global.fadeInUiElement(global.jQuery(overlay), 'flex');
     global.showUiDialog(dialog); global.isDialogOpen = true;
-    navigationView.view.index = 0;
+    navigationView.view.index = 1;
     Navigation.push(navigationView);
+    prepareCodecMenuContainer();
     global.document.querySelectorAll('.localAudioTestCodecMenu .mdl-menu__item').forEach(function(item) {
       item.onclick = function() {
         codecButton.setAttribute('data-value', item.getAttribute('data-value'));
@@ -184,4 +260,11 @@
     var trigger = global.document.getElementById('localAudioTestBtn');
     if (trigger) trigger.addEventListener('click', open);
   });
+
+  // Expose only the local dialog's own playback action to the TV media-key handler.
+  // This keeps media-key handling independent from the streaming menu and lifecycle.
+  global.MoonlightLocalAudioTestDialog = {
+    isOpen: function() { return opened; },
+    play: play
+  };
 })(window);

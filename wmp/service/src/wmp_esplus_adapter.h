@@ -165,6 +165,10 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_ecore_display(
     int x, int y, int width, int height);
 wmp_esplus_call_result_t wmp_esplus_adapter_set_display_mode(
     wmp_esplus_adapter_t *adapter, int display_mode);
+/* Optional native capability: available only when the loaded ESPlus exports it. */
+int wmp_esplus_adapter_has_display_roi(const wmp_esplus_adapter_t *adapter);
+wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
+    wmp_esplus_adapter_t *adapter, int x, int y, int width, int height);
 /* Playback clock and absolute seek are optional capabilities, independent of stream ABI family. */
 int wmp_esplus_adapter_has_playing_time(const wmp_esplus_adapter_t *adapter);
 int wmp_esplus_adapter_get_playing_time(

@@ -122,9 +122,19 @@ static void *feeder_thread(void *opaque)
             result = -2;
             break;
         }
-        if (feeder->config.submit(feeder->config.userdata, packet) != 0) {
-            result = -4;
-            break;
+        {
+            const int submit_result =
+                feeder->config.submit(feeder->config.userdata, packet);
+            if (submit_result != 0) {
+                pthread_mutex_lock(&feeder->mutex);
+                feeder->submit_result = submit_result;
+                feeder->submit_stream = packet->stream;
+                feeder->submit_packet_index = packet->stream == ML_LOCAL_TEST_VIDEO
+                    ? video_index - 1 : audio_index - 1;
+                pthread_mutex_unlock(&feeder->mutex);
+                result = -4;
+                break;
+            }
         }
     }
 
@@ -181,6 +191,9 @@ int ml_local_test_feeder_start(ml_local_test_feeder *feeder,
     }
     feeder->config = *config;
     feeder->result = 0;
+    feeder->submit_result = 0;
+    feeder->submit_stream = 0;
+    feeder->submit_packet_index = 0;
     feeder->state = ML_LOCAL_TEST_FEEDER_RUNNING;
     if (pthread_create(&feeder->thread, NULL, feeder_thread, feeder) != 0) {
         feeder->state = ML_LOCAL_TEST_FEEDER_IDLE;

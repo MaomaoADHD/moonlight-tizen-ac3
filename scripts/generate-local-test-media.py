@@ -106,27 +106,33 @@ def packet_side_data(packet: dict[str, Any]) -> list[dict[str, Any]]:
 
 def packet_valid_duration_us(coded_duration_us: int,
                              side_data: list[dict[str, Any]],
-                             sample_rate: int, label: str) -> tuple[int, int]:
-    """Return presentation duration and end-trim sample count for one packet."""
+                             sample_rate: int, label: str) -> tuple[int, int, int]:
+    """Return presentation duration and leading/trailing trim sample counts."""
+    skip_samples = sum(
+        int(item.get("skip_samples", 0) or 0)
+        for item in side_data
+        if item.get("side_data_type") == "Skip Samples"
+    )
     discard_padding = sum(
         int(item.get("discard_padding", 0) or 0)
         for item in side_data
         if item.get("side_data_type") == "Skip Samples"
     )
-    if discard_padding == 0:
-        return coded_duration_us, 0
+    trim_samples = skip_samples + discard_padding
+    if trim_samples == 0:
+        return coded_duration_us, 0, 0
     if sample_rate <= 0 or coded_duration_us <= 0 or (
-        discard_padding * 1_000_000 >= coded_duration_us * sample_rate
+        trim_samples * 1_000_000 >= coded_duration_us * sample_rate
     ):
         raise RuntimeError(
-            f"Recorte final no válido en {label}: "
-            f"{discard_padding} muestras para {coded_duration_us} us")
+            f"Recorte no válido en {label}: {skip_samples} muestras iniciales y "
+            f"{discard_padding} finales para {coded_duration_us} us")
     valid_duration = coded_duration_us - (
-        discard_padding * 1_000_000 + sample_rate // 2
+        trim_samples * 1_000_000 + sample_rate // 2
     ) // sample_rate
     if valid_duration <= 0:
         raise RuntimeError(f"Duración presentada no positiva en {label}")
-    return valid_duration, discard_padding
+    return valid_duration, skip_samples, discard_padding
 
 
 def extract_copy_stream(ffmpeg: str, source: Path, stream_index: int,
@@ -135,22 +141,18 @@ def extract_copy_stream(ffmpeg: str, source: Path, stream_index: int,
          "-map", f"0:{stream_index}", "-c", "copy", "-f", "data", str(destination)])
 
 
-def transcode_audio_asset(ffmpeg: str, source: Path, stream: dict[str, Any],
-                         codec: str, destination: Path) -> None:
-    """Create the required 48 kHz 5.1 test track from the source AAC track."""
+def transcode_opus_asset(ffmpeg: str, source: Path, stream: dict[str, Any],
+                         destination: Path) -> None:
+    """Create the required 48 kHz six-channel Opus track from source E-AC-3."""
     stream_index = int(stream["index"])
-    encoder = "ac3" if codec == "ac3" else "libopus"
+    encoder = "libopus"
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
                "-map", f"0:{stream_index}", "-vn", "-sn", "-dn", "-ar", "48000",
                "-ac", "6", "-c:a", encoder]
-    if codec == "ac3":
-        # Vibeshine's default (high_quality_audio disabled) for AC-3 5.1.
-        command += ["-b:a", "384k"]
-    else:
-        # ESPlus advertises direct submit without arbitrary-duration support;
-        # Moonlight therefore negotiates 5 ms Opus packets on this route.
-        # Leave bitrate unset so libopus uses its native multistream default.
-        command += ["-mapping_family", "1", "-frame_duration", "5"]
+    # Opus mapping family 1 accepts the canonical 5.1 layout (rear channels).
+    # The source E-AC-3 remains untouched with its 5.1(side) layout.
+    # This is a layout-label adaptation only; all six decoded channels are retained.
+    command += ["-channel_layout", "5.1", "-mapping_family", "1", "-frame_duration", "5"]
     command += ["-f", "matroska", str(destination)]
     run(command)
 
@@ -187,15 +189,14 @@ def build_audio_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
                                      f"duración {codec}[{number}]")
         side_data = packet_side_data(packet)
         sample_rate = int(stream.get("sample_rate", 0) or 0)
-        duration, discard_padding = packet_valid_duration_us(
+        duration, skip_samples, discard_padding = packet_valid_duration_us(
             coded_duration, side_data, sample_rate, f"{codec}[{number}]")
         entry = {"pos": offset, "size": size, "pts_us": pts, "dts_us": dts,
-                 "duration_us": duration, "coded_duration_us": coded_duration,
-                 "flags": packet.get("flags", "")}
+                 "duration_us": duration}
+        if skip_samples:
+            entry["skip_samples"] = skip_samples
         if discard_padding:
             entry["discard_padding_samples"] = discard_padding
-        if side_data:
-            entry["side_data"] = side_data
         entries.append(entry)
         offset += size
 
@@ -266,22 +267,22 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
     if any(source_pts[i] > source_pts[i + 1] for i in range(len(source_pts) - 1)):
         raise RuntimeError("La secuencia de frames decodificados no tiene PTS monótonos")
 
-    # This fixture has a fixed 30 fps contract. The fps filter duplicates source
-    # frames as needed; it does not interpolate or change the 800x600 geometry.
-    frame_rate = Fraction(30, 1)
-    frame_rate_int = 30
+    # Preserve the source frame cadence and colors; no fps conversion or inversion. (ESPlus direct E-AC-3 passthrough accepted.)
+    frame_rate = parse_fraction(stream.get("avg_frame_rate") or stream.get("r_frame_rate"), "frecuencia de vídeo")
+    if frame_rate.denominator != 1:
+        raise RuntimeError(f"El harness H.264 requiere una cadencia CFR entera: {frame_rate}")
+    frame_rate_int = frame_rate.numerator
     raw_video = temp_dir / "LFE-SBR-video.h264"
 
-    # No B-frames: output access-unit order is also DTS order. The fps filter
-    # converts the source cadence to 30 CFR; negate inverts the test pattern.
+    # No B-frames: output access-unit order is also DTS order. Encode each
+    # decoded source frame once, preserving its original colors and geometry.
     run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
-         "-map", f"0:{stream_index}", "-an", "-vf", "fps=30,negate",
-         "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "medium",
+         "-map", f"0:{stream_index}", "-an", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "medium",
          "-crf", "18", "-pix_fmt", "yuv420p", "-bf", "0", "-g", str(frame_rate_int),
          "-keyint_min", str(frame_rate_int), "-sc_threshold", "0",
          "-x264-params", "repeat-headers=1:annexb=1", "-f", "h264", str(raw_video)])
 
-    output_packets = probe_json(ffprobe, "-f", "h264", "-framerate", "30",
+    output_packets = probe_json(ffprobe, "-f", "h264", "-framerate", str(frame_rate),
                                 "-show_packets", "-show_entries", "packet=size,flags",
                                 str(raw_video)).get("packets", [])
     if not output_packets:
@@ -306,13 +307,32 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
         "codec": "h264", "time_unit": "microseconds", "media_size": media_size,
         "packet_count": len(entries), "source_stream_index": stream_index,
         "source_time_base": str(time_base), "width": int(stream["width"]),
-        "height": int(stream["height"]), "frame_rate": "30",
-        "frame_rate_conversion": "duplicate", "packets": entries,
+        "height": int(stream["height"]), "frame_rate": str(frame_rate),
+        "frame_rate_conversion": "none", "packets": entries,
     }
     return raw_video, index
 
+def build_video_poster(ffmpeg: str, ffprobe: str, video: Path,
+                      destination: Path, expected_width: int,
+                      expected_height: int, frame_rate: Fraction) -> None:
+    """Extract the first already-processed presentation frame without changing it."""
+    run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+         "-f", "h264", "-framerate", str(frame_rate), "-i", str(video),
+         "-frames:v", "1", "-c:v", "png", str(destination)])
+    streams = probe_json(ffprobe, "-select_streams", "v:0", "-show_streams",
+                         str(destination)).get("streams", [])
+    if len(streams) != 1 or streams[0].get("codec_name") != "png" or (
+        int(streams[0].get("width", 0)) != expected_width or
+        int(streams[0].get("height", 0)) != expected_height
+    ):
+        raise RuntimeError("El fotograma de portada no coincide con el vídeo H.264 generado")
+
+
 def write_json(path: Path, value: dict[str, Any]) -> None:
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # Packet indexes contain thousands of entries; whitespace adds size but no
+    # information. Keep the JSON readable at the top level, not per packet.
+    path.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n",
+                    encoding="utf-8")
 
 
 def validate_audio_stream(stream: dict[str, Any], codec: str) -> None:
@@ -342,8 +362,8 @@ def main() -> int:
     metadata = probe_json(ffprobe, "-show_streams", "-show_format", "-show_data", str(source))
     streams = metadata.get("streams", [])
     videos = [s for s in streams if s.get("codec_type") == "video" and s.get("codec_name") == "h264"]
-    aacs = [s for s in streams if s.get("codec_type") == "audio" and s.get("codec_name") == "aac"]
-    if len(videos) != 1 or len(aacs) != 1:
+    eac3s = [s for s in streams if s.get("codec_type") == "audio" and s.get("codec_name") == "eac3"]
+    if len(videos) != 1 or len(eac3s) != 1:
         inventory = [
             {"index": stream.get("index"), "codec_type": stream.get("codec_type"),
              "codec_name": stream.get("codec_name"), "codec_tag_string": stream.get("codec_tag_string"),
@@ -352,52 +372,52 @@ def main() -> int:
             for stream in streams
         ]
         raise RuntimeError(
-            f"Se esperaba una pista H.264 y una AAC de origen; encontradas: "
-            f"H.264={len(videos)}, AAC={len(aacs)}. "
+            f"Se esperaba una pista H.264 y una E-AC-3 de origen; encontradas: "
+            f"H.264={len(videos)}, E-AC-3={len(eac3s)}. "
             f"Inventario FFprobe: {json.dumps(inventory, ensure_ascii=False)}")
-    source_audio = aacs[0]
+    source_audio = eac3s[0]
     if int(source_audio.get("channels", 0)) != 6:
         raise RuntimeError(
-            f"La pista AAC de origen debe ser 5.1 (6 canales); tiene "
+            f"La pista E-AC-3 de origen debe ser 5.1 (6 canales); tiene "
             f"{source_audio.get('channels')} canales")
+    if int(source_audio.get("sample_rate", 0)) != 48000:
+        raise RuntimeError("La pista E-AC-3 de origen debe ser de 48000 Hz")
     if source_audio.get("channel_layout") not in {"5.1", "5.1(side)"}:
         raise RuntimeError(
-            f"No se puede confirmar el orden de canales 5.1 de la pista AAC: "
+            f"No se puede confirmar el orden de canales 5.1 de la pista E-AC-3: "
             f"{source_audio.get('channel_layout')}")
 
     RES_DIR.mkdir(parents=True, exist_ok=True)
     output_names = {
-        "video": "LFE-SBR-video.h264", "ac3": "LFE-SBR-audio.ac3",
+        "video": "LFE-SBR-video.h264", "eac3": "LFE-SBR-audio.eac3",
         "opus": "LFE-SBR-audio.opus", "video_index": "LFE-SBR-video-index.json",
-        "ac3_index": "LFE-SBR-ac3-index.json", "opus_index": "LFE-SBR-opus-index.json",
+        "eac3_index": "LFE-SBR-eac3-index.json", "opus_index": "LFE-SBR-opus-index.json",
     }
     with tempfile.TemporaryDirectory(prefix="moonlight-local-test-media-") as temp_name:
         temp_dir = Path(temp_name)
         video_data, video_index = build_video_asset(ffmpeg, ffprobe, source, videos[0], temp_dir)
-        ac3_container = temp_dir / "generated-ac3.mka"
+        poster_data = temp_dir / "local-audio-test-poster.png"
+        source_rate = parse_fraction(videos[0].get("avg_frame_rate") or videos[0].get("r_frame_rate"),
+                                     "frecuencia de vídeo")
+        build_video_poster(ffmpeg, ffprobe, video_data, poster_data,
+                           int(videos[0]["width"]), int(videos[0]["height"]), source_rate)
+        eac3_data, eac3_index = build_audio_asset(ffmpeg, ffprobe, source, source_audio, "eac3", temp_dir, output_names["eac3"])
         opus_container = temp_dir / "generated-opus.mka"
-        transcode_audio_asset(ffmpeg, source, source_audio, "ac3", ac3_container)
-        transcode_audio_asset(ffmpeg, source, source_audio, "opus", opus_container)
-        ac3_streams = probe_json(ffprobe, "-show_streams", "-show_data", str(ac3_container)).get("streams", [])
+        transcode_opus_asset(ffmpeg, source, source_audio, opus_container)
         opus_streams = probe_json(ffprobe, "-show_streams", "-show_data", str(opus_container)).get("streams", [])
-        if len(ac3_streams) != 1 or ac3_streams[0].get("codec_name") != "ac3":
-            raise RuntimeError("FFmpeg no ha generado una única pista AC-3 válida")
         if len(opus_streams) != 1 or opus_streams[0].get("codec_name") != "opus":
             raise RuntimeError("FFmpeg no ha generado una única pista Opus válida")
-        validate_audio_stream(ac3_streams[0], "AC-3 generado")
         validate_audio_stream(opus_streams[0], "Opus generado")
-        ac3_data, ac3_index = build_audio_asset(ffmpeg, ffprobe, ac3_container, ac3_streams[0],
-                                                "ac3", temp_dir, output_names["ac3"])
         opus_data, opus_index = build_audio_asset(ffmpeg, ffprobe, opus_container, opus_streams[0],
                                                   "opus", temp_dir, output_names["opus"])
         write_json(temp_dir / output_names["video_index"], video_index)
-        write_json(temp_dir / output_names["ac3_index"], ac3_index)
+        write_json(temp_dir / output_names["eac3_index"], eac3_index)
         write_json(temp_dir / output_names["opus_index"], opus_index)
 
         staged = {
-            "video": video_data, "ac3": ac3_data, "opus": opus_data,
+            "video": video_data, "eac3": eac3_data, "opus": opus_data,
             "video_index": temp_dir / output_names["video_index"],
-            "ac3_index": temp_dir / output_names["ac3_index"],
+            "eac3_index": temp_dir / output_names["eac3_index"],
             "opus_index": temp_dir / output_names["opus_index"],
         }
         # Publish only after every stream and index has passed validation.
@@ -405,8 +425,19 @@ def main() -> int:
             target = RES_DIR / name
             shutil.copyfile(staged[key], target)
             print(f"{target.relative_to(ROOT)}: {target.stat().st_size} bytes")
+        # Remove derived AC-3 assets from the previous fixture after the new
+        # E-AC-3 resources have been published successfully.
+        for obsolete_name in ("LFE-SBR-audio.ac3", "LFE-SBR-ac3-index.json"):
+            obsolete = RES_DIR / obsolete_name
+            if obsolete.exists():
+                obsolete.unlink()
 
-    print("Generación completada. Los seis recursos finales están en res/.")
+        poster_target = ROOT / "wasm" / "static" / "res" / "local-audio-test-poster.png"
+        poster_target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(poster_data, poster_target)
+        print(f"{poster_target.relative_to(ROOT)}: {poster_target.stat().st_size} bytes")
+
+    print("Generación completada. Los seis recursos WGT y el fotograma de portada están listos.")
     return 0
 
 

@@ -2,10 +2,10 @@
   'use strict';
   var FILES = {
     video: 'LFE-SBR-video.h264',
-    ac3: 'LFE-SBR-audio.ac3',
+    eac3: 'LFE-SBR-audio.eac3',
     opus: 'LFE-SBR-audio.opus',
     videoIndex: 'LFE-SBR-video-index.json',
-    ac3Index: 'LFE-SBR-ac3-index.json',
+    eac3Index: 'LFE-SBR-eac3-index.json',
     opusIndex: 'LFE-SBR-opus-index.json'
   };
   var activeEngine = null;
@@ -62,7 +62,7 @@
   }
 
   function audioCodecId(codec) {
-    if (codec === 'AC-3' || codec === 'ac3' || codec === 1) return 1;
+    if (codec === 'E-AC-3' || codec === 'eac3' || codec === 1) return 1;
     if (codec === 'Opus' || codec === 'opus' || codec === 2) return 2;
     throw new Error('Unsupported local-test audio codec');
   }
@@ -71,7 +71,7 @@
     var codecId;
     try { codecId = audioCodecId(codec); }
     catch (error) { return Promise.reject(error); }
-    var key = codecId === 1 ? 'ac3' : 'opus';
+    var key = codecId === 1 ? 'eac3' : 'opus';
     try {
       var root = sharedRoot();
       return Promise.all([
@@ -167,7 +167,7 @@
   function startEsplus(codec, settings, presentation) {
     var codecId;
     if (!presentation || !Number.isInteger(presentation.x) ||
-        !Number.isInteger(presentation.y) || presentation.width !== 480 ||
+        !Number.isInteger(presentation.y) || presentation.width !== 640 ||
         presentation.height !== 360 || !Number.isInteger(presentation.viewportWidth) ||
         !Number.isInteger(presentation.viewportHeight) ||
         presentation.x < 0 || presentation.y < 0 ||
@@ -211,6 +211,25 @@
     });
   }
 
+  function waitForEsplusLocalTestStop(transport, deadline) {
+    return transport.localTestStatus().then(function(response) {
+      if (!response || response.status !== 'ok' || !response.payload ||
+          typeof response.payload.state !== 'number') {
+        throw new Error('ESPlus local-test status response is invalid');
+      }
+      var state = response.payload.state;
+      if (state === 0 || state === 4 || state === 5) return response;
+      if (Date.now() >= deadline) {
+        throw new Error('Timed out waiting for the local audio/video worker to release its resources (state ' + state + ')');
+      }
+      return new Promise(function(resolve) {
+        global.setTimeout(resolve, 100);
+      }).then(function() {
+        return waitForEsplusLocalTestStop(transport, deadline);
+      });
+    });
+  }
+
   global.MoonlightLocalAudioTest = {
     load: load,
     start: function(codec, settings, presentation) {
@@ -241,10 +260,20 @@
         var transport = global.ESPlusPlayerTransport;
         var lease = activeWmpLease;
         return transport.stopLocalTest().then(function(result) {
-          return transport.endLocalTest(lease).then(function() {
-            activeEngine = null;
-            activeWmpLease = null;
-            return result;
+          // The native stop command only requests cancellation. Keep the WMP
+          // lifecycle lease until the worker has completed its Wayland/player
+          // teardown; releasing the service while that worker is still active
+          // would race its cleanup.
+          return waitForEsplusLocalTestStop(transport, Date.now() + 20000).then(function(status) {
+            return transport.endLocalTest(lease).then(function() {
+              activeEngine = null;
+              activeWmpLease = null;
+              return {
+                engine: 'ESPLUSPLAYER',
+                state: status.payload.state,
+                error: typeof status.payload.error === 'string' ? status.payload.error : ''
+              };
+            });
           });
         }, function(error) {
           // Even if the stop command fails, release the test-owned WMP lifecycle.

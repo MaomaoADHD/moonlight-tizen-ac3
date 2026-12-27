@@ -44,11 +44,13 @@ require('#include "audio_route_policy.h"' in emss and
         "m_audioRoute.decoding_mode" in emss and
         "m_audioRoute.output_format" in emss,
         "EMSS local test must execute the shared route resolver and use its selected output/decoder mode")
-require("addAudioTrack() && resolveAudioTrackCapability() &&\n            prepareAudioRoute()" in emss and
+require("addAudioTrack() && resolveAudioTrackCapability() && prepareAudioRoute()" in " ".join(emss.split()) and
         "m_opusPcmDecoder.InitializeOpus(" in emss and
         "m_opusDolbyTranscoder.Initialize(" in emss,
         "EMSS local test must execute the resolved PCM/E-AC-3 conversion route instead of rejecting it")
-require("const bool convertedOpusRoute" in emss and
+require("ML_AUDIO_SOURCE_EAC3_51" in emss and
+        'audioCodec == 1 ? "eac3" : "opus"' in emss and
+        "const bool convertedOpusRoute" in emss and
         "ML_AUDIO_PROCESS_OPUS_TO_PCM" in emss and
         "ML_AUDIO_PROCESS_OPUS_TO_EAC3" in emss and
         "!compressedRoute && !convertedOpusRoute" in emss,
@@ -59,8 +61,18 @@ require("avcodec_find_decoder(AV_CODEC_ID_OPUS)" in emss and
         "m_audioRoute.runtime_requirements != 0" in emss,
         "EMSS must verify FFmpeg and platform track capabilities before conversion initialization")
 require("ml_audio_resolve_route(" in route_policy_impl and
+        "ML_AUDIO_SOURCE_EAC3_51" in route_policy and
+        "request->source != ML_AUDIO_SOURCE_EAC3_51" in route_policy_impl and
+        "ML_AUDIO_PROCESS_EAC3_TO_PCM" in route_policy_impl and
         "ML_AUDIO_ENGINE_EMSS" in route_policy,
         "the shared deterministic route policy must remain the production resolver contract")
+
+emss_worker = body(emss, "void workerLoop() {", "std::atomic<int> m_state")
+require("return m_events.source_is_closed();" in emss_worker and
+        emss_worker.find("return m_events.source_is_closed();") <
+        emss_worker.find("addAudioTrack()") and
+        'setError("source_attach_timeout")' in emss_worker,
+        "EMSS must wait for the initial SetSrc kClosed callback before registering tracks")
 
 require("pthread_create(&m_worker, nullptr, workerEntry, this)" in emss,
         "EMSS local test must create its own worker")
@@ -71,13 +83,17 @@ require("config.video = m_videoPackets.data()" in emss and
         "const auto& audioPackets = m_convertedAudioPackets.empty()" in emss and
         "config.audio = audioPackets.data()" in emss and
         "config.audio_count = audioPackets.size()" in emss and
-        "addAudioTrack() && resolveAudioTrackCapability() &&\n            prepareAudioRoute()" in emss,
+        "addAudioTrack() && resolveAudioTrackCapability() && prepareAudioRoute()" in " ".join(emss.split()),
         "EMSS feeder must receive the resolved audio route after any required conversion")
 require("m_opusPcmDecoder.Decode(" in emss and
         "m_opusDolbyTranscoder.Transcode(" in emss and
         "input.skip_samples, input.discard_padding_samples" in emss and
         "m_opusPreSkipSamples" in emss,
         "EMSS local conversion must preserve Opus pre-skip and packet trim metadata")
+require("m_audioPacketSubmitted.store(false)" in emss and
+        "!self->m_audioPacketSubmitted.exchange(true)" in emss and
+        "packet->keyframe != 0 ||" in emss,
+        "the first packet submitted to a newly opened EMSS audio track must be marked as a keyframe for both compressed and converted audio")
 require(emss.count("AppendPacketAsync(emssPacket)") == 2,
         "EMSS audio and video must both use AppendPacketAsync")
 require("OnSessionIdChanged(SessionId id)" in emss and
@@ -91,6 +107,11 @@ require("pthread_join(self->m_worker, nullptr)" in emss and
         "EMSS teardown must wait for worker and source-close notification")
 require("m_feeder.result < 0" in emss,
         "EMSS worker must propagate feeder submission failures")
+require("m_feeder.submit_result" in emss and
+        "m_feeder.submit_stream == ML_LOCAL_TEST_VIDEO" in emss and
+        "video_packet_append_failed" in emss and
+        "audio_packet_append_failed" in emss,
+        "EMSS must report the original AppendPacketAsync result and identify its failing track")
 append_error = body(emss, "void setAppendError(", "bool waitFor(")
 require("ml_local_test_feeder_stop(&m_feeder)" in append_error,
         "asynchronous EMSS append errors must interrupt pending feeder waits")
@@ -124,6 +145,7 @@ require("prepare_audio_route(test)" in esplus and
         "ESPlus local test must execute the resolved PCM/E-AC-3/PulseAudio route without substituting DIRECT")
 require("dolby_pcm_decoder_has_opus_decoder()" in esplus and
         "dolby_pcm_decoder_has_ac3_decoder()" in esplus and
+        "dolby_pcm_decoder_has_eac3_decoder()" in esplus and
         "opus_eac3_transcoder_has_eac3_encoder()" in esplus and
         "pulseaudio_backend_probe()" in esplus and
         "audio_route.runtime_requirements != 0" in esplus,
@@ -179,13 +201,14 @@ spec = importlib.util.spec_from_file_location(
 generator_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(generator_module)
 generator_source = (ROOT / "scripts/generate-local-test-media.py").read_text()
-require('"fps=30,negate"' in generator_source and
-        '"frame_rate": "30"' in generator_source and
-        '"frame_rate_conversion": "duplicate"' in generator_source,
-        "local video fixture must duplicate source frames to a fixed 30 fps")
-cfr_timestamps = generator_module.cfr_packet_timestamps(3, generator_module.Fraction(30, 1))
-require(cfr_timestamps == [(0, 33333), (33333, 33334), (66667, 33333)],
-        "30 fps video packet timestamps must use exact rounded microsecond cadence")
+require('"-fps_mode", "passthrough"' in generator_source and
+        '"frame_rate_conversion": "none"' in generator_source and
+        '"negate"' not in generator_source and
+        '"frame_rate": str(frame_rate)' in generator_source,
+        "local video fixture must preserve source cadence and colors")
+cfr_timestamps = generator_module.cfr_packet_timestamps(3, generator_module.Fraction(10, 1))
+require(cfr_timestamps == [(0, 100000), (100000, 100000), (200000, 100000)],
+        "10 fps source video packet timestamps must use exact rounded microsecond cadence")
 opus_head_dump = (
     "00000000: 4f70 7573 4865 6164 0106 7800 80bb 0000  OpusHead..x.....\n"
     "00000010: 0000 0104 0200 0401 0203 05              ..........."
@@ -193,12 +216,16 @@ opus_head_dump = (
 parsed_opus_head = generator_module.parse_ffprobe_hex_dump(opus_head_dump)
 require(len(parsed_opus_head) == 27 and parsed_opus_head[-1] == 5,
         "FFprobe OpusHead parser must retain a final one-byte mapping entry")
-valid_duration, discarded = generator_module.packet_valid_duration_us(
+valid_duration, skipped, discarded = generator_module.packet_valid_duration_us(
     5000, [{"side_data_type": "Skip Samples", "discard_padding": 100}], 48000, "opus-last")
-require((valid_duration, discarded) == (2917, 100),
+require((valid_duration, skipped, discarded) == (2917, 0, 100),
         "100 Opus end-trim samples must shorten a 5 ms packet")
-require(generator_module.packet_valid_duration_us(32000, [], 48000, "ac3") ==
-        (32000, 0), "AC-3 packet duration must remain unchanged")
+require(generator_module.packet_valid_duration_us(32000, [], 48000, "eac3") ==
+        (32000, 0, 0), "E-AC-3 packet duration must remain unchanged")
+require(generator_module.packet_valid_duration_us(
+    5000, [{"side_data_type": "Skip Samples", "skip_samples": 10,
+            "discard_padding": 100}], 48000, "opus-trim") == (2708, 10, 100),
+        "leading skip and trailing discard samples must both shorten presentation duration")
 try:
     generator_module.packet_valid_duration_us(
         1000, [{"side_data_type": "Skip Samples", "discard_padding": 100}], 48000, "bad")
@@ -207,10 +234,13 @@ except RuntimeError:
 else:
     raise AssertionError("invalid end-trim larger than packet duration must be rejected")
 generator = (ROOT / "scripts/generate-local-test-media.py").read_text()
-require('"discard_padding_samples"' in generator and
-        '"coded_duration_us": coded_duration' in generator and
+require('entry["discard_padding_samples"] = discard_padding' in generator and
+        'entry["skip_samples"] = skip_samples' in generator and
+        '"duration_us": duration' in generator and
+        '"coded_duration_us": coded_duration' not in generator and
+        'entry["side_data"]' not in generator and
         "valid_duration = coded_duration_us -" in generator,
-        "generated packet duration must exclude codec end-trimming without losing coded duration")
+        "generated indexes must preserve packet trim counts without serializing redundant coded-duration or side-data fields")
 require("packet->stream == ML_LOCAL_TEST_VIDEO ? packet->dts_us : packet->pts_us" in feeder,
         "feeder must schedule video by DTS and audio by PTS")
 require("pthread_create(&feeder->thread, NULL, feeder_thread, feeder)" in feeder,
@@ -309,8 +339,8 @@ host_protocol = (ROOT / "wmp/dotnet-host/HostProtocol.cs").read_text()
 engine_api = (ROOT / "wmp/dotnet-host/EngineApi.cs").read_text()
 html = (ROOT / "wasm/index.html").read_text()
 for asset_name in (
-    "LFE-SBR-video.h264", "LFE-SBR-audio.ac3", "LFE-SBR-audio.opus",
-    "LFE-SBR-video-index.json", "LFE-SBR-ac3-index.json",
+    "LFE-SBR-video.h264", "LFE-SBR-audio.eac3", "LFE-SBR-audio.opus",
+    "LFE-SBR-video-index.json", "LFE-SBR-eac3-index.json",
     "LFE-SBR-opus-index.json",
 ):
     require(asset_name in asset_bridge and asset_name in host_protocol,
@@ -346,5 +376,84 @@ require('src="platform/local_test_assets.js"' in html,
         "the shared local-test loader must be loaded by the WebApp")
 require("res/wgt/static/res/LFE-SBR-" not in asset_bridge,
         "the local-test loader must not use a private duplicate of shared assets")
+
+
+# The ESPlus local-test shell must be sized to the mapped video destination,
+# not the physical Wayland output. Its origin stays at (0,0), and the
+# destination rectangle passed to ESPlus retains the mapped x/y and size.
+window_setup = body(
+    esplus, "static void *create_window_main(", "static void *reveal_window_main(")
+window_setup_normalized = " ".join(window_setup.split())
+require("ctx->window_new(ctx->display, NULL, 0, 0, video_width, video_height)" in window_setup_normalized and
+        "screen_width" not in window_setup and "screen_height" not in window_setup,
+        "ESPlus local-test Ecore window must use the mapped video dimensions at the unchanged origin")
+require("video_x, video_y, video_width, video_height" in window_setup and
+        "LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI" in window_setup,
+        "ESPlus DST_ROI destination coordinates must remain unchanged")
+esplus_integration = (ROOT / "wmp/tests/local_test_esplus_engine_integration.c").read_text()
+require("assert(x == 640 && y == 360 && width == 640 && height == 360);" in esplus_integration and
+        "assert(mock_dst_roi_selected" in esplus_integration and
+        "mock_display_roi_count == 1" in esplus_integration,
+        "ESPlus integration harness must verify the ROI coordinates and enforce mode-before-ROI ordering")
+mode_call = window_setup.find("wmp_esplus_adapter_set_display_mode")
+roi_capability = window_setup.find("wmp_esplus_adapter_has_display_roi")
+roi_call = window_setup.find("wmp_esplus_adapter_set_display_roi")
+require(mode_call >= 0 and roi_capability > mode_call and roi_call > roi_capability,
+        "ESPlus local-test must select DST_ROI before configuring its destination ROI")
+esplus_adapter = (ROOT / "wmp/service/src/wmp_esplus_adapter.c").read_text()
+roi_adapter = body(
+    esplus_adapter, "wmp_esplus_adapter_set_display_roi(",
+    "int wmp_esplus_adapter_has_playing_time(")
+require("raw_status == 0" in roi_adapter and "raw_status < 0" in roi_adapter and
+        "wmp_esplus_normalize_lifecycle_result" not in roi_adapter,
+        "ESPlus display ROI must use its zero-success native return convention independently of SET/ADD stream ABI")
+fake_ecore = (ROOT / "wmp/tests/local_test_esplus_fake_ecore.c").read_text()
+require("assert(x == 0 && y == 0);" in fake_ecore and
+        "assert(width == 640 && height == 360);" in fake_ecore,
+        "fake Ecore must verify the video-sized local-test window")
+
+# Playback state 2 is the hand-off point for the first video packet, not engine readiness.
+require("m_state.compare_exchange_strong(expectedState, kRunning)" in emss and
+        "m_videoTrack.AppendPacketAsync(emssPacket)" in emss and
+        emss.find("m_state.compare_exchange_strong(expectedState, kRunning)") <
+        emss.find("bool closeSource()"),
+        "EMSS must publish RUNNING from the video packet submission path")
+emss_feeder_start = body(emss, "if (ok && !m_stopRequested.load()) {", "const bool closed = closeSource();")
+require("compare_exchange_strong(expectedState, kRunning)" not in emss_feeder_start,
+        "EMSS must not publish RUNNING merely because the feeder thread was started")
+esplus_submit = body(esplus, "static int submit_packet(", "static void teardown_player(")
+require("packet->stream == ML_LOCAL_TEST_VIDEO && test->started" in esplus_submit and
+        "atomic_compare_exchange_strong_explicit" in esplus_submit,
+        "ESPlus must publish RUNNING only after the first video packet is submitted")
+esplus_worker = body(esplus, "static void *worker_main(", "typedef struct {\n    size_t offset;")
+require("compare_exchange_strong_explicit" not in esplus_worker,
+        "ESPlus must not publish RUNNING merely because the feeder thread was started")
+
+local_dialog = (ROOT / "wasm/platform/local_audio_test_dialog.js").read_text()
+html = (ROOT / "wasm/index.html").read_text()
+style = (ROOT / "wasm/static/css/style.css").read_text()
+platform_index = (ROOT / "wasm/platform/index.js").read_text()
+require("if (result && result.state === 2) setSpinner(false);" in local_dialog and
+        "result && result.state === 1 ? 50 : 250" in local_dialog and
+        "setBusy(false); stopButton.disabled = false; codecButton.disabled = true;" in local_dialog,
+        "the local-test spinner must remain visible after engine initialization until native playback begins")
+require("localAudioTestSpinnerOverlay" in local_dialog and
+        "if (spinnerOverlay) spinnerOverlay.hidden = !visible;" in local_dialog and
+        "background: rgba(0, 0, 0, 0.5)" in style,
+        "the spinner and 50-percent black overlay must share one visibility state")
+require(html.find('id="localAudioTestAudioWarning"') < html.find('id="localAudioTestError"') and
+        'class="material-symbols-outlined" aria-hidden="true">error' in html,
+        "the PCM warning must appear below the track selector and before technical errors with a round warning icon")
+require("function getTvAudioOutputMode()" in platform_index and
+        "getTvAudioOutputMode() || t('Unknown')" in platform_index and
+        "global.getTvAudioOutputMode()" in local_dialog,
+        "About and the local sound test must share the same TV output-mode query")
+locales = ROOT / "wasm/static/locales"
+warning_key = "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output."
+require(warning_key in html, "the warning markup must use the exact localized message key")
+for locale in ("en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "pt-BR", "ru-RU"):
+    import json
+    data = json.loads((locales / (locale + ".json")).read_text())
+    require(bool(data.get(warning_key)), f"PCM warning translation is missing for {locale}")
 
 print("Local EMSS/ESPlus source-contract checks passed.")

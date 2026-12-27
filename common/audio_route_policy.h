@@ -14,7 +14,8 @@ typedef enum {
 
 typedef enum {
     ML_AUDIO_SOURCE_OPUS_51 = 1,
-    ML_AUDIO_SOURCE_AC3_51 = 2
+    ML_AUDIO_SOURCE_AC3_51 = 2,
+    ML_AUDIO_SOURCE_EAC3_51 = 3
 } ml_audio_source;
 
 typedef enum {
@@ -63,7 +64,9 @@ typedef enum {
     ML_AUDIO_PROCESS_OPUS_TO_EAC3,
     ML_AUDIO_PROCESS_AC3_TO_PCM,
     ML_AUDIO_PROCESS_AC3_TO_PULSEAUDIO,
-    ML_AUDIO_PROCESS_OPUS_TO_PULSEAUDIO
+    ML_AUDIO_PROCESS_OPUS_TO_PULSEAUDIO,
+    ML_AUDIO_PROCESS_EAC3_TO_PCM,
+    ML_AUDIO_PROCESS_EAC3_TO_PULSEAUDIO
 } ml_audio_processing;
 
 typedef enum {
@@ -96,6 +99,7 @@ typedef enum {
 #define ML_AUDIO_REQUIRE_OPUS_DECODER        (1u << 10)
 #define ML_AUDIO_REQUIRE_AC3_DECODER         (1u << 11)
 #define ML_AUDIO_REQUIRE_EAC3_ENCODER        (1u << 12)
+#define ML_AUDIO_REQUIRE_EAC3_DECODER         (1u << 13)
 
 typedef struct {
     ml_audio_engine engine;
@@ -121,6 +125,7 @@ typedef struct {
     ml_audio_capability pulseaudio;
     ml_audio_capability opus_decoder;
     ml_audio_capability ac3_decoder;
+    ml_audio_capability eac3_decoder;
     ml_audio_capability eac3_encoder;
 } ml_audio_route_capabilities;
 

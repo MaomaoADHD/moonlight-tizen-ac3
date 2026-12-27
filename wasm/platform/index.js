@@ -1094,6 +1094,8 @@ const NAVIGATION_DELAY = 150; // Navigation delay set to 150ms (milliseconds)
 const UPDATE_TIMESTAMP = 'lastUpdateCheck'; // Use the update check timestamp key to determine the last update check
 const UPDATE_VERSION = 'latestUpdateVersion'; // // Use the update version key to cache the latest version found
 const UPDATE_INTERVAL = 24 * 60 * 60 * 1000; // Automatic check for updates interval is set to 24 hours
+const TV_STORE_APP_ID = 'A2STVStore.Store';
+const TV_STORE_CATALOG_APP = 'Moonlight Enhanced (AC-3)';
 var startupUpdateCheckPending = false;
 var startupUpdateCheckTimeout = null;
 
@@ -4682,6 +4684,118 @@ function showSettingsMode() {
   }
 }
 
+// Wait until the visible Settings layout has stopped changing before removing
+// the transition indicator. The view must be revealed first so the browser can
+// calculate its real geometry while the indicator still covers it.
+function waitForSettingsLayoutToSettle(transitionStartedAt) {
+  return new Promise(function(resolve) {
+    var settingsList = document.getElementById('settings-list');
+    var stableFrames = 0;
+    var previousGeometry = null;
+    var finished = false;
+    var resizeObserver = null;
+    var mutationObserver = null;
+
+    function readGeometry() {
+      if (!settingsList) return '';
+      var elements = [document.getElementById('main-header'), settingsList];
+      elements = elements.concat(Array.prototype.slice.call(settingsList.querySelectorAll('*')));
+      return elements.map(function(element) {
+        if (!element || !element.getClientRects().length) return '';
+        var rect = element.getBoundingClientRect();
+        return [
+          Math.round(rect.left * 10) / 10,
+          Math.round(rect.top * 10) / 10,
+          Math.round(rect.width * 10) / 10,
+          Math.round(rect.height * 10) / 10
+        ].join(',');
+      }).join('|');
+    }
+
+    function cleanup() {
+      if (resizeObserver) resizeObserver.disconnect();
+      if (mutationObserver) mutationObserver.disconnect();
+    }
+
+    function finish() {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      resolve();
+    }
+
+    function checkNextFrame() {
+      if (finished) return;
+      var geometry = readGeometry();
+      if (geometry && geometry === previousGeometry) {
+        stableFrames++;
+      } else {
+        stableFrames = 0;
+      }
+      previousGeometry = geometry;
+
+      // Four consecutive equal frame measurements provide a quiet window
+      // after font loading, resize notifications and DOM-driven layout changes.
+      if (stableFrames >= 4 && Date.now() - transitionStartedAt >= 500) {
+        finish();
+        return;
+      }
+      window.requestAnimationFrame(checkNextFrame);
+    }
+
+    if (typeof window.ResizeObserver === 'function' && settingsList) {
+      resizeObserver = new window.ResizeObserver(function() {
+        stableFrames = 0;
+        previousGeometry = null;
+      });
+      resizeObserver.observe(settingsList);
+      var observedElements = settingsList.querySelectorAll(
+        '#settings-left-pane, .settings-categories, .settings-category, ' +
+        '.settings-category label, #settings-right-pane'
+      );
+      Array.prototype.forEach.call(observedElements, function(element) {
+        resizeObserver.observe(element);
+      });
+    }
+
+    if (typeof window.MutationObserver === 'function' && settingsList) {
+      mutationObserver = new window.MutationObserver(function() {
+        stableFrames = 0;
+        previousGeometry = null;
+      });
+      mutationObserver.observe(settingsList, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['class', 'style', 'hidden']
+      });
+    }
+
+    var fontsReady = document.fonts && document.fonts.ready
+      ? document.fonts.ready
+      : Promise.resolve();
+    Promise.resolve(fontsReady).then(function() {
+      if (finished) return;
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(checkNextFrame);
+      } else {
+        // Tizen 5.0's Chrome M69 supports requestAnimationFrame; retain a
+        // defensive fallback for unusual embedded runtimes.
+        var fallbackCheck = function() {
+          if (finished) return;
+          var geometry = readGeometry();
+          stableFrames = geometry && geometry === previousGeometry ? stableFrames + 1 : 0;
+          previousGeometry = geometry;
+          if (stableFrames >= 4 && Date.now() - transitionStartedAt >= 500) finish();
+          else window.setTimeout(fallbackCheck, 16);
+        };
+        window.setTimeout(fallbackCheck, 16);
+      }
+    });
+  });
+}
+
 // Show the Settings list
 function showSettings() {
   // Do not touch Ambilight during Moonlight startup. Initialize its settings
@@ -4718,49 +4832,49 @@ function showSettings() {
   configSummaryTemporarilyHidden = true;
   updateConfigSummaryBar();
 
-  // Stop navigation before showing the loading screen
+  // Stop navigation before showing the loading screen.
   Navigation.stop();
 
-  // Hide the main header and content before showing a loading screen
+  // Hide the main header and content before showing the transition indicator.
   $('#main-header').children().hide();
   $('#main-header').css({'backgroundColor': 'transparent', 'boxShadow': 'none'});
   $('#host-grid, #game-grid').hide();
   updateGamepadTestButtonVisibility();
 
-  // Show a spinner while the setting list loads
+  // Show the transition indicator and record its start time. Settings will be
+  // revealed behind it after 250 ms, not after the 500 ms minimum has elapsed.
+  var transitionStartedAt = Date.now();
   $('#wasmSpinner').css('display', 'inline-block');
   $('#wasmSpinnerLogo').hide();
   $('#wasmSpinnerMessage').text(t('Loading Settings...'));
 
-  setTimeout(() => {
-    // The loading spinner has now been visible for 500 ms. Query panel and HDR
-    // capabilities while it remains on screen, then apply them before showing Settings.
+  window.setTimeout(function() {
+    // Prepare platform-dependent controls before revealing the Settings view.
     refreshPanelResolutionCapabilities();
     refreshHdrCapability();
     updateVideoResolutionAvailability();
     updateHighResolutionH264FramerateAvailability();
     updateHdrControlState();
 
-    // Hide the spinner after successfully retrieving the setting list
-    $('#wasmSpinner').hide();
-
-    // Show the main header after the loading screen is complete
+    // Reveal Settings behind the still-visible transition indicator. This gives
+    // the browser time to perform intrinsic sizing and subsequent reflows unseen.
     $('#main-header').children().show();
     $('#main-header').css({'backgroundColor': 'var(--theme-surface-deep)', 'boxShadow': '0 0 4px 0 rgba(0, 0, 0, 1)'});
-
-    // Show the settings list section
-    $('#settings-list').removeClass('hide-container');
-    $('#settings-list').css('display', 'flex');
-    $('#settings-list').show();
+    $('#settings-list').removeClass('hide-container').css('display', 'flex').show();
 
     // The settings list now controls the summary bar's visibility normally.
     configSummaryTemporarilyHidden = false;
     updateConfigSummaryBar();
 
-    // Navigate to the Settings view
     Navigation.push(Views.Settings);
     showSettingsMode();
-  }, 500);
+
+    // Keep the indicator until fonts, dimensions, positions and DOM-driven
+    // layout changes have settled, while always preserving the 500 ms minimum.
+    waitForSettingsLayoutToSettle(transitionStartedAt).then(function() {
+      $('#wasmSpinner').hide();
+    });
+  }, 250);
 }
 
 // The last category remains visible while the left navigation has focus.
@@ -5086,6 +5200,51 @@ function checkVersionUpdate(currentVersion, latestVersion) {
   return false;
 }
 
+// Open Moonlight's catalog entry in TV-Store when the store is installed.
+// TV-Store resolves the installed variant from its own installation record or the user's pin.
+// If neither identifies it (for example, a copy installed outside TV-Store), its UI asks the user
+// to choose the variant instead of silently updating a potentially different build.
+function isTvStoreInstalled() {
+  try {
+    return typeof tizen !== 'undefined' && !!tizen.application &&
+      typeof tizen.application.getAppInfo === 'function' &&
+      !!tizen.application.getAppInfo(TV_STORE_APP_ID);
+  } catch (error) {
+    return false;
+  }
+}
+
+function openMoonlightInTvStore() {
+  try {
+    if (!isTvStoreInstalled() || typeof tizen.application.launchAppControl !== 'function' ||
+        typeof tizen.ApplicationControl !== 'function' ||
+        typeof tizen.ApplicationControlData !== 'function') {
+      return false;
+    }
+
+    var data = [new tizen.ApplicationControlData('app', [TV_STORE_CATALOG_APP])];
+    var control = new tizen.ApplicationControl(
+      'http://tizen.org/appcontrol/operation/default', null, null, null, data
+    );
+
+    tizen.application.launchAppControl(
+      control,
+      TV_STORE_APP_ID,
+      function() {
+        console.log('%c[index.js, openMoonlightInTvStore]', 'color: green;', 'Opened Moonlight in TV-Store.');
+      },
+      function(error) {
+        console.warn('%c[index.js, openMoonlightInTvStore]', 'color: gray;', 'Could not open Moonlight in TV-Store:', error);
+      },
+      null
+    );
+    return true;
+  } catch (error) {
+    console.warn('%c[index.js, openMoonlightInTvStore]', 'color: gray;', 'TV-Store is unavailable; keeping the regular update flow:', error);
+    return false;
+  }
+}
+
 // Render the small Markdown subset used by GitHub release highlights without trusting remote HTML.
 function appendReleaseNoteInlineMarkdown(parent, text) {
   const tokenPattern = /(\[([^\]]+)\]\((https:\/\/[^\s)]+)\)|\*\*(.+?)\*\*|\*(.+?)\*)/g;
@@ -5281,6 +5440,11 @@ function updateAppDialog(latestVersion, releaseNotes) {
   var updateAppDialogOverlay = $('#updateAppDialogOverlay');
   var updateAppDialog = $('#updateAppDialog');
   const content = document.getElementById('updateAppDialogText');
+  const tvStoreAvailable = isTvStoreInstalled();
+  $('#updateInTvStore').prop('hidden', !tvStoreAvailable);
+  $('#closeUpdateApp')
+    .text(tvStoreAvailable ? t('Later') : t('Close'))
+    .attr('data-i18n', tvStoreAvailable ? 'Later' : 'Close');
   content.textContent = '';
 
   const intro = document.createElement('p');
@@ -5301,13 +5465,19 @@ function updateAppDialog(latestVersion, releaseNotes) {
   content.appendChild(heading);
   renderReleaseNotesMarkdown(releaseNotes, content);
 
-  $('#closeUpdateApp').off('click').on('click', function() {
+  const closeUpdateDialog = function() {
     console.log('%c[index.js, updateAppDialog]', 'color: green;', 'Closing app dialog and returning.');
     updateAppDialogOverlay.css('display', 'none');
     closeUiDialog(updateAppDialog[0]);
     isDialogOpen = false;
     Navigation.pop();
     Navigation.switch();
+  };
+
+  $('#closeUpdateApp').off('click').on('click', closeUpdateDialog);
+  $('#updateInTvStore').off('click').on('click', function() {
+    closeUpdateDialog();
+    openMoonlightInTvStore();
   });
 
   if (!updateAppDialog[0].showModal) {
@@ -12314,6 +12484,20 @@ function getWebGLCapabilitySummary() {
     (ambientWebGL2Supported ? t('Yes') : t('No'));
 }
 
+function getTvAudioOutputMode() {
+  try {
+    var tvAudioControl = typeof tizen !== 'undefined' ? tizen.tvaudiocontrol : null;
+    if (tvAudioControl && typeof tvAudioControl.getOutputMode === 'function') {
+      var outputMode = tvAudioControl.getOutputMode();
+      if (typeof outputMode === 'string' && outputMode.trim()) return outputMode.trim();
+    }
+  } catch (error) {
+    console.warn('%c[index.js, audio output]', 'color: gray;',
+      'Could not read TV audio output mode:', error);
+  }
+  return null;
+}
+
 function loadSystemInfo() {
   console.log('%c[index.js, loadSystemInfo]', 'color: green;', 'Loading system information...');
   const systemInfoPlaceholder = document.getElementById('systemInfoBtn');
@@ -12337,19 +12521,7 @@ function loadSystemInfo() {
   const buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
   var firmwareVersion = t('Unknown');
   var tvIpAddress = t('Unknown');
-  var tvAudioOutputMode = t('Unknown');
-  try {
-    var tvAudioControl = typeof tizen !== 'undefined' ? tizen.tvaudiocontrol : null;
-    if (tvAudioControl && typeof tvAudioControl.getOutputMode === 'function') {
-      var outputMode = tvAudioControl.getOutputMode();
-      if (typeof outputMode === 'string' && outputMode.trim()) {
-        tvAudioOutputMode = outputMode.trim();
-      }
-    }
-  } catch (error) {
-    console.warn('%c[index.js, loadSystemInfo]', 'color: gray;',
-      'Could not read TV audio output mode:', error);
-  }
+  var tvAudioOutputMode = getTvAudioOutputMode() || t('Unknown');
   try {
     if (typeof webapis !== 'undefined' && webapis.network &&
         typeof webapis.network.getIp === 'function') {

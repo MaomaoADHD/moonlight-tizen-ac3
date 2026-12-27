@@ -457,6 +457,7 @@ public:
 
         m_workerFinished.store(false);
         m_stopRequested.store(false);
+        m_audioPacketSubmitted.store(false);
         m_events.reset();
         m_audioCodecData.clear();
         m_opusPreSkipSamples = 0;
@@ -474,7 +475,7 @@ public:
         m_error.clear();
         m_workerResult = -1;
 
-        const char* expectedAudioCodec = audioCodec == 1 ? "ac3" : "opus";
+        const char* expectedAudioCodec = audioCodec == 1 ? "eac3" : "opus";
         if (!parseIndex(videoIndex, videoData, videoSize, "h264",
                         ML_LOCAL_TEST_VIDEO, m_videoData, m_videoPackets) ||
             !parseIndex(audioIndex, audioData, audioSize, expectedAudioCodec,
@@ -527,7 +528,7 @@ public:
         ml_audio_route_capabilities routeCapabilities{};
         routeRequest.engine = ML_AUDIO_ENGINE_EMSS;
         routeRequest.source = audioCodec == 1
-            ? ML_AUDIO_SOURCE_AC3_51 : ML_AUDIO_SOURCE_OPUS_51;
+            ? ML_AUDIO_SOURCE_EAC3_51 : ML_AUDIO_SOURCE_OPUS_51;
         routeRequest.playback_mode = requestedMode;
         routeRequest.dolby_passthrough_enabled = dolbyEnabled != 0;
         routeRequest.channels = audioChannels;
@@ -556,7 +557,8 @@ public:
         const bool compressedRoute =
             m_audioRoute.processing == ML_AUDIO_PROCESS_NONE &&
             (m_audioRoute.output_format == ML_AUDIO_OUTPUT_OPUS ||
-             m_audioRoute.output_format == ML_AUDIO_OUTPUT_AC3);
+             m_audioRoute.output_format == ML_AUDIO_OUTPUT_AC3 ||
+             m_audioRoute.output_format == ML_AUDIO_OUTPUT_EAC3);
         const bool convertedOpusRoute =
             audioCodec == 2 &&
             ((m_audioRoute.processing == ML_AUDIO_PROCESS_OPUS_TO_PCM &&
@@ -565,7 +567,7 @@ public:
               m_audioRoute.output_format == ML_AUDIO_OUTPUT_EAC3));
         if (!compressedRoute && !convertedOpusRoute) {
             // The resolver's decision is authoritative. This worker currently
-            // executes compressed OPUS/AC-3 and converted Opus->PCM/E-AC-3.
+            // executes compressed OPUS/AC-3/E-AC-3 and converted Opus->PCM/E-AC-3.
             // Every other route fails closed; it is never changed to passthrough.
             return -24;
         }
@@ -719,6 +721,9 @@ private:
         if (m_error.empty()) {
             m_error = message ? message : "unknown";
             m_workerResult = code;
+            if (code != -1) {
+                m_error += " (OperationResult: " + std::to_string(code) + ")";
+            }
         }
         m_changed.notify_all();
     }
@@ -762,7 +767,8 @@ private:
         }
         if (m_audioRoute.processing == ML_AUDIO_PROCESS_NONE) {
             if (m_audioRoute.output_format == ML_AUDIO_OUTPUT_OPUS ||
-                m_audioRoute.output_format == ML_AUDIO_OUTPUT_AC3) return true;
+                m_audioRoute.output_format == ML_AUDIO_OUTPUT_AC3 ||
+                m_audioRoute.output_format == ML_AUDIO_OUTPUT_EAC3) return true;
             setError("audio_output_processing_mismatch");
             return false;
         }
@@ -1185,14 +1191,20 @@ private:
                 static_cast<SessionId>(self->m_events.session_id(true))
             };
             auto result = self->m_videoTrack.AppendPacketAsync(emssPacket);
-            return result ? 0 : static_cast<int>(result.operation_result);
+            if (!result) return static_cast<int>(result.operation_result);
+            // RUNNING means the first video packet has been accepted by EMSS,
+            // not merely that the source and tracks have finished preparing.
+            int expectedState = kStarting;
+            (void)self->m_state.compare_exchange_strong(expectedState, kRunning);
+            return 0;
         }
 
         samsung::wasm::ElementaryMediaPacket emssPacket{
             Seconds{static_cast<double>(packet->pts_us) / 1000000.0},
             Seconds{static_cast<double>(packet->dts_us) / 1000000.0},
             Seconds{static_cast<double>(packet->duration_us) / 1000000.0},
-            packet->keyframe != 0, packet->size,
+            (packet->keyframe != 0 ||
+             !self->m_audioPacketSubmitted.exchange(true)), packet->size,
             const_cast<unsigned char*>(packet->data),
             0, 0, 0, 1, static_cast<SessionId>(self->m_events.session_id(false))
         };
@@ -1241,10 +1253,26 @@ private:
     }
 
     void workerLoop() {
-        /* AddTrack is the runtime capability check for the exact EMSS output
-         * codec. Perform it before opening any FFmpeg decoder/encoder. */
-        bool ok = addAudioTrack() && resolveAudioTrackCapability() &&
-            prepareAudioRoute() && addVideoTrack() && openAndPlay();
+        /*
+         * SetSrc() is asynchronous with respect to the EMSS ready-state
+         * transition. Samsung delivers OnSourceClosed() on the main JS thread
+         * when the source reaches kClosed after attachment. Keep this wait on
+         * the worker so the main thread remains free to dispatch that callback.
+         * AddTrack() is invalid until this barrier has completed.
+         */
+        bool ok = waitFor([this] {
+            return m_events.source_is_closed();
+        }, kSetupTimeoutMs);
+        if (!ok) {
+            if (!m_stopRequested.load()) {
+                setError("source_attach_timeout");
+            }
+        } else {
+            /* AddTrack is the runtime capability check for the exact EMSS
+             * output codec. Perform it before opening any FFmpeg decoder/encoder. */
+            ok = addAudioTrack() && resolveAudioTrackCapability() &&
+                prepareAudioRoute() && addVideoTrack() && openAndPlay();
+        }
         if (ok && !m_stopRequested.load()) {
             ml_local_test_feeder_config config{};
             config.video = m_videoPackets.data();
@@ -1259,13 +1287,19 @@ private:
                 setError("feeder_start_failed");
                 ok = false;
             } else {
-                int expectedState = kStarting;
-                (void)m_state.compare_exchange_strong(expectedState, kRunning);
                 if (ml_local_test_feeder_join(&m_feeder) != 0) {
                     setError("feeder_join_failed");
                     ok = false;
                 } else if (m_feeder.result < 0) {
-                    setError("packet_append_failed", m_feeder.result);
+                    if (m_feeder.result == -4 && m_feeder.submit_result != 0) {
+                        setError(
+                            m_feeder.submit_stream == ML_LOCAL_TEST_VIDEO
+                                ? "video_packet_append_failed"
+                                : "audio_packet_append_failed",
+                            m_feeder.submit_result);
+                    } else {
+                        setError("feeder_failed", m_feeder.result);
+                    }
                     ok = false;
                 }
             }
@@ -1287,6 +1321,7 @@ private:
     std::atomic<int> m_state{kIdle};
     std::atomic<bool> m_stopRequested{false};
     std::atomic<bool> m_workerFinished{false};
+    std::atomic<bool> m_audioPacketSubmitted{false};
     EmssLifecycleEvents<SessionId> m_events;
 
     std::mutex m_mutex;

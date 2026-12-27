@@ -222,6 +222,30 @@ static void test_pulseaudio_route_uses_decoder_without_esplus_audio_track(void)
     assert(fake_pulseaudio_write_calls == 1);
 }
 
+static void test_video_rect_maps_to_fixed_tv_video_coordinates(void)
+{
+    assert(LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI == 5);
+    local_window_request request = {
+        720, 360, 480, 360, 1920, 1080, 0
+    };
+    int x = -1, y = -1, width = -1, height = -1;
+
+    assert(map_video_rect_to_display(&request, &x, &y, &width, &height) == 0);
+    assert(x == 720 && y == 360 && width == 480 && height == 360);
+
+    request.x = 480;
+    request.y = 240;
+    request.width = 320;
+    request.height = 240;
+    request.viewport_width = 1280;
+    request.viewport_height = 720;
+    assert(map_video_rect_to_display(&request, &x, &y, &width, &height) == 0);
+    assert(x == 720 && y == 360 && width == 480 && height == 360);
+
+    request.x = 1200;
+    assert(map_video_rect_to_display(&request, &x, &y, &width, &height) != 0);
+}
+
 static void test_audio_preroll_waits_for_video_start(void)
 {
     static const uint8_t audio_bytes[] = { 0x11, 0x22 };
@@ -343,6 +367,17 @@ static void test_teardown_waits_for_callback_quiescence(void)
     assert(atomic_load(&g_test.callbacks_inflight) == 0);
 }
 
+static void test_terminal_state_waits_for_worker_exit(void)
+{
+    reset_test_state();
+    g_test.worker_started = 1;
+    atomic_store(&g_test.worker_finished, 0);
+    atomic_store(&g_test.state, LOCAL_ESPLUS_FINISHED);
+    assert(ml_local_esplus_test_state() == LOCAL_ESPLUS_STOPPING);
+    g_test.worker_started = 0;
+    atomic_store(&g_test.worker_finished, 1);
+}
+
 static void test_stop_during_startup_wakes_waiters(void)
 {
     reset_test_state();
@@ -354,6 +389,7 @@ static void test_stop_during_startup_wakes_waiters(void)
 
 int main(void)
 {
+    test_video_rect_maps_to_fixed_tv_video_coordinates();
     test_audio_preroll_waits_for_video_start();
     test_opus_pcm_route_uses_pre_skip_and_converted_packets();
     test_opus_eac3_route_uses_pre_skip_and_encoder_timeline();
@@ -363,6 +399,7 @@ int main(void)
     test_late_prepare_callback_after_stop_is_ignored();
     test_conflict_callback_stops_local_test();
     test_teardown_waits_for_callback_quiescence();
+    test_terminal_state_waits_for_worker_exit();
     test_stop_during_startup_wakes_waiters();
     puts("ESPlus production-core lifecycle harness passed.");
     return 0;

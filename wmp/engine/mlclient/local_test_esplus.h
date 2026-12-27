@@ -59,9 +59,17 @@ int ml_local_esplus_test_start(
     int video_x, int video_y, int video_width, int video_height,
     int viewport_width, int viewport_height);
 
+/*
+ * Request asynchronous stop. This function never waits for the worker;
+ * poll ml_local_esplus_test_state() until it reaches a terminal state.
+ */
 void ml_local_esplus_test_stop(void);
 
-/* 0=idle, 1=starting, 2=running, 3=stopping, 4=finished, 5=failed. */
+/*
+ * 0=idle, 1=starting, 2=running (first video packet accepted),
+ * 3=stopping, 4=finished, 5=failed.
+ * Reaps the worker thread after its teardown has completed.
+ */
 int ml_local_esplus_test_state(void);
 size_t ml_local_esplus_test_get_error(char *buffer, size_t capacity);
 

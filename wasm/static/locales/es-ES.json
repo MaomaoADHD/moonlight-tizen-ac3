@@ -698,6 +698,8 @@
   "Unstable": "Inestable",
   "Unsupported Feature": "Función no compatible",
   "Update Moonlight": "Actualizar Moonlight",
+  "Update in TV-Store": "Actualizar en TV-Store",
+  "Later": "Más tarde",
   "Using a secure connection": "Usando conexión segura",
   "Using an unencrypted connection": "Usando una conexión sin cifrar",
   "VOLUME DOWN": "BAJAR VOLUMEN",
@@ -821,5 +823,7 @@
   "Playback finished.": "La reproducción ha terminado.",
   "The local sound test could not be completed.": "No se ha podido completar la prueba local de sonido.",
   "Technical error:": "Error técnico:",
-  "Select AC-3 or Opus, then select Play.": "Selecciona AC-3 u Opus y pulsa Reproducir."
+  "Select AC-3 or Opus, then select Play.": "Selecciona E-AC-3 u Opus y después pulsa Reproducir.",
+  "Dolby Digital Plus (E-AC-3) (5.1)": "Dolby Digital Plus (E-AC-3) (5.1)",
+  "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.": "Se ha detectado que la salida de audio del televisor está configurada en PCM, lo que probablemente impedirá obtener sonido envolvente. Comprueba los ajustes de sonido avanzado del televisor y selecciona Automático o Sin procesar. La opción Sin procesar solo está disponible cuando se utiliza una salida HDMI eARC."
 }

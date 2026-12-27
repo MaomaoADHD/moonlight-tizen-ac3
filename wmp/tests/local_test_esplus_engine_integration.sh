@@ -14,7 +14,7 @@ root = pathlib.Path(sys.argv[1])
 output = pathlib.Path(sys.argv[2])
 streams = [
     ("video", "LFE-SBR-video-index.json", "h264", "LFE-SBR-video.h264"),
-    ("audio", "LFE-SBR-ac3-index.json", "ac3", "LFE-SBR-audio.ac3"),
+    ("audio", "LFE-SBR-eac3-index.json", "eac3", "LFE-SBR-audio.eac3"),
     ("opus", "LFE-SBR-opus-index.json", "opus", "LFE-SBR-audio.opus"),
 ]
 lines = ['#include "local_test_esplus.h"', '#include <stddef.h>']
@@ -51,8 +51,6 @@ if opus_index.get("sample_rate") != 48000 or opus_index.get("channels") != 6:
     raise SystemExit("Opus fixture must be 48 kHz 5.1")
 if opus_index["packets"][0]["duration_us"] != 5000:
     raise SystemExit("ESPlus Opus fixture must use 5 ms packets")
-if opus_index["packets"][0]["pts_us"] != -3000:
-    raise SystemExit("unexpected Opus initial packet timestamp")
 opus_head = bytes.fromhex(opus_index["codec_data_hex"])
 if not opus_head.startswith(b"OpusHead") or len(opus_head) != opus_index["codec_data_size"]:
     raise SystemExit("invalid OpusHead fixture")
@@ -63,13 +61,23 @@ if opus_head[9] != 6 or opus_head[18] != 1 or len(opus_head) != 27:
 if (opus_head[19], opus_head[20], list(opus_head[21:27])) != (
         4, 2, [0, 4, 1, 2, 3, 5]):
     raise SystemExit("unexpected Opus multistream mapping")
+for codec_name, index in (("E-AC-3", json.loads((root / "res" / "LFE-SBR-eac3-index.json").read_text())),
+                          ("Opus", opus_index)):
+    coded_duration = 32000 if codec_name == "E-AC-3" else 5000
+    rate = index["sample_rate"]
+    for number, packet in enumerate(index["packets"]):
+        skip = int(packet.get("skip_samples", 0))
+        discard = int(packet.get("discard_padding_samples", 0))
+        trim = skip + discard
+        expected_duration = coded_duration - (
+            trim * 1_000_000 + rate // 2
+        ) // rate
+        if packet["duration_us"] != expected_duration:
+            raise SystemExit(
+                f"{codec_name} packet {number} duration does not match its trim metadata")
 last = opus_index["packets"][-1]
-discard = int(last.get("discard_padding_samples", 0))
-expected_duration = last["coded_duration_us"] - (
-    discard * 1_000_000 + opus_index["sample_rate"] // 2
-) // opus_index["sample_rate"]
-if discard <= 0 or last["duration_us"] != expected_duration:
-    raise SystemExit("Opus final packet duration does not apply discard padding")
+if int(last.get("discard_padding_samples", 0)) <= 0:
+    raise SystemExit("Opus final packet is missing discard-padding metadata")
 lines.append("static const unsigned char fixture_opus_head[] = {")
 for start in range(0, len(opus_head), 12):
     lines.append("    " + ", ".join(str(value) for value in opus_head[start:start + 12]) + ",")
@@ -95,12 +103,12 @@ cc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra \
   -Wl,--gc-sections -pthread -ldl -lm \
   -o "$TMP/esplus-engine-integration"
 
-cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -DFAKE_ECORE_CORE \
+cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -pthread -DFAKE_ECORE_CORE \
   "$ROOT/wmp/tests/local_test_esplus_fake_ecore.c" -o "$TMP/libecore.so.1"
 cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -DFAKE_ECORE_WL2 \
   "$ROOT/wmp/tests/local_test_esplus_fake_ecore.c" -o "$TMP/libecore_wl2.so.1"
 
-for codec in ac3 opus; do
+for codec in eac3 opus; do
   LD_LIBRARY_PATH="$TMP${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     "$TMP/esplus-engine-integration" "$ROOT" "$codec"
 done

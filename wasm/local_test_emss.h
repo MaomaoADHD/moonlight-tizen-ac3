@@ -39,7 +39,8 @@ int ml_local_emss_test_start(
 
 void ml_local_emss_test_stop(void);
 
-/* 0=idle, 1=starting, 2=running, 3=stopping, 4=finished, 5=failed. */
+/* 0=idle, 1=starting, 2=running (first video packet accepted),
+ * 3=stopping, 4=finished, 5=failed. */
 int ml_local_emss_test_state(void);
 
 /* Copies the current asynchronous error into the caller's buffer. */

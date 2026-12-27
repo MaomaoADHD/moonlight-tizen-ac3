@@ -402,6 +402,43 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_display_mode(
         adapter->api->selected_family, fn(adapter->player, display_mode));
 }
 
+int wmp_esplus_adapter_has_display_roi(const wmp_esplus_adapter_t *adapter)
+{
+    return adapter && adapter->api && adapter->api->library &&
+           adapter->player &&
+           symbol((wmp_esplus_adapter_t *)adapter,
+                  "esplusplayer_set_display_roi") != NULL;
+}
+
+wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
+    wmp_esplus_adapter_t *adapter, int x, int y, int width, int height)
+{
+    typedef int (*display_roi_fn)(void *, int, int, int, int);
+    display_roi_fn fn;
+    int raw_status;
+    wmp_esplus_call_result_t result = {
+        WMP_ESPLUS_CALL_UNCLASSIFIED, 0
+    };
+
+    if (!adapter || !adapter->api || !adapter->api->library ||
+        !adapter->player)
+        return stream_local_error(WMP_ESPLUS_CALL_INVALID_ARGUMENT);
+    fn = (display_roi_fn)symbol(adapter, "esplusplayer_set_display_roi");
+    if (!fn) return stream_local_error(WMP_ESPLUS_CALL_MISSING_FUNCTION);
+
+    /*
+     * The exported set_display_roi wrapper uses the Samsung error convention
+     * (zero success, negative failure), independent of SET/ADD stream ABI.
+     */
+    raw_status = fn(adapter->player, x, y, width, height);
+    result.raw_status = raw_status;
+    if (raw_status == 0)
+        result.status = WMP_ESPLUS_CALL_SUCCESS;
+    else if (raw_status < 0)
+        result.status = WMP_ESPLUS_CALL_NATIVE_FAILURE;
+    return result;
+}
+
 int wmp_esplus_adapter_has_playing_time(const wmp_esplus_adapter_t *adapter)
 {
     return adapter && adapter->api && adapter->player &&

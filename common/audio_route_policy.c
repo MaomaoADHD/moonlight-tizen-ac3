@@ -103,13 +103,18 @@ static ml_audio_route_status resolve_emss(
         if (status != ML_AUDIO_ROUTE_OK) return status;
     }
 
-    if (request->source == ML_AUDIO_SOURCE_AC3_51) {
+    if (request->source == ML_AUDIO_SOURCE_AC3_51 ||
+        request->source == ML_AUDIO_SOURCE_EAC3_51) {
         /* A negotiated Dolby input is kept compressed in the EMSS route.
          * The selected decoding mode controls EMSS's decoder, not conversion. */
-        status = require_capability(caps->emss_ac3, ML_AUDIO_REQUIRE_EMSS_AC3,
-                                    &result->runtime_requirements);
+        status = request->source == ML_AUDIO_SOURCE_EAC3_51
+            ? require_capability(caps->emss_eac3, ML_AUDIO_REQUIRE_EMSS_EAC3,
+                                 &result->runtime_requirements)
+            : require_capability(caps->emss_ac3, ML_AUDIO_REQUIRE_EMSS_AC3,
+                                 &result->runtime_requirements);
         if (status != ML_AUDIO_ROUTE_OK) return status;
-        result->output_format = ML_AUDIO_OUTPUT_AC3;
+        result->output_format = request->source == ML_AUDIO_SOURCE_EAC3_51
+            ? ML_AUDIO_OUTPUT_EAC3 : ML_AUDIO_OUTPUT_AC3;
         result->output_channels = request->channels;
         return ML_AUDIO_ROUTE_OK;
     }
@@ -172,10 +177,16 @@ static ml_audio_route_status resolve_esplus(
         status = require_capability(caps->pulseaudio,
             ML_AUDIO_REQUIRE_PULSEAUDIO, &result->runtime_requirements);
         if (status != ML_AUDIO_ROUTE_OK) return status;
-        if (request->source == ML_AUDIO_SOURCE_AC3_51) {
-            status = require_capability(caps->ac3_decoder,
-                ML_AUDIO_REQUIRE_AC3_DECODER, &result->runtime_requirements);
-            result->processing = ML_AUDIO_PROCESS_AC3_TO_PULSEAUDIO;
+        if (request->source == ML_AUDIO_SOURCE_AC3_51 ||
+            request->source == ML_AUDIO_SOURCE_EAC3_51) {
+            status = request->source == ML_AUDIO_SOURCE_EAC3_51
+                ? require_capability(caps->eac3_decoder, ML_AUDIO_REQUIRE_EAC3_DECODER,
+                                     &result->runtime_requirements)
+                : require_capability(caps->ac3_decoder, ML_AUDIO_REQUIRE_AC3_DECODER,
+                                     &result->runtime_requirements);
+            result->processing = request->source == ML_AUDIO_SOURCE_EAC3_51
+                ? ML_AUDIO_PROCESS_EAC3_TO_PULSEAUDIO
+                : ML_AUDIO_PROCESS_AC3_TO_PULSEAUDIO;
         } else {
             status = require_capability(caps->opus_decoder,
                 ML_AUDIO_REQUIRE_OPUS_DECODER, &result->runtime_requirements);
@@ -194,21 +205,30 @@ static ml_audio_route_status resolve_esplus(
         return ML_AUDIO_ROUTE_INCOMPATIBLE_MODE;
     }
 
-    if (request->source == ML_AUDIO_SOURCE_AC3_51) {
+    if (request->source == ML_AUDIO_SOURCE_AC3_51 ||
+        request->source == ML_AUDIO_SOURCE_EAC3_51) {
         if (mode == ML_AUDIO_MODE_WMP_DIRECT) {
-            status = require_capability(caps->esplus_ac3,
-                ML_AUDIO_REQUIRE_ESPLUS_AC3, &result->runtime_requirements);
+            status = request->source == ML_AUDIO_SOURCE_EAC3_51
+                ? require_capability(caps->esplus_eac3, ML_AUDIO_REQUIRE_ESPLUS_EAC3,
+                                     &result->runtime_requirements)
+                : require_capability(caps->esplus_ac3, ML_AUDIO_REQUIRE_ESPLUS_AC3,
+                                     &result->runtime_requirements);
             if (status != ML_AUDIO_ROUTE_OK) return status;
-            result->output_format = ML_AUDIO_OUTPUT_AC3;
+            result->output_format = request->source == ML_AUDIO_SOURCE_EAC3_51
+                ? ML_AUDIO_OUTPUT_EAC3 : ML_AUDIO_OUTPUT_AC3;
             result->output_channels = request->channels;
         } else {
-            status = require_capability(caps->ac3_decoder,
-                ML_AUDIO_REQUIRE_AC3_DECODER, &result->runtime_requirements);
+            status = request->source == ML_AUDIO_SOURCE_EAC3_51
+                ? require_capability(caps->eac3_decoder, ML_AUDIO_REQUIRE_EAC3_DECODER,
+                                     &result->runtime_requirements)
+                : require_capability(caps->ac3_decoder, ML_AUDIO_REQUIRE_AC3_DECODER,
+                                     &result->runtime_requirements);
             if (status != ML_AUDIO_ROUTE_OK) return status;
             status = require_capability(caps->esplus_pcm,
                 ML_AUDIO_REQUIRE_ESPLUS_PCM, &result->runtime_requirements);
             if (status != ML_AUDIO_ROUTE_OK) return status;
-            result->processing = ML_AUDIO_PROCESS_AC3_TO_PCM;
+            result->processing = request->source == ML_AUDIO_SOURCE_EAC3_51
+                ? ML_AUDIO_PROCESS_EAC3_TO_PCM : ML_AUDIO_PROCESS_AC3_TO_PCM;
             result->output_format = ML_AUDIO_OUTPUT_PCM_S16;
             result->output_channels = request->requested_output_channels;
         }
@@ -275,7 +295,8 @@ ml_audio_route_status ml_audio_resolve_route(
     if ((request->engine != ML_AUDIO_ENGINE_EMSS &&
          request->engine != ML_AUDIO_ENGINE_ESPLUS) ||
         (request->source != ML_AUDIO_SOURCE_OPUS_51 &&
-         request->source != ML_AUDIO_SOURCE_AC3_51) ||
+         request->source != ML_AUDIO_SOURCE_AC3_51 &&
+         request->source != ML_AUDIO_SOURCE_EAC3_51) ||
         request->channels != 6 || request->sample_rate != 48000 ||
         (request->requested_output_channels != 2 &&
          request->requested_output_channels != 6 &&
