@@ -54,6 +54,7 @@ typedef struct {
  */
 #define LOCAL_ESPLUS_DISPLAY_WIDTH 1920
 #define LOCAL_ESPLUS_DISPLAY_HEIGHT 1080
+#define LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI 5
 
 static int map_video_rect_to_display(const local_window_request *request,
                                      int *x, int *y, int *width, int *height)
@@ -636,8 +637,8 @@ static void *create_window_main(void *opaque)
         request->rc = -4;
         return NULL;
     }
-    result = wmp_esplus_adapter_set_display_mode(&g_test.adapter,
-                                                 0 /* LETTER_BOX */);
+    result = wmp_esplus_adapter_set_display_mode(
+        &g_test.adapter, LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI /* DST_ROI */);
     request->rc = result.status == WMP_ESPLUS_CALL_SUCCESS ? 0 : 1;
     return NULL;
 }
