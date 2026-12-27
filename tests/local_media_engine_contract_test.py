@@ -193,12 +193,16 @@ opus_head_dump = (
 parsed_opus_head = generator_module.parse_ffprobe_hex_dump(opus_head_dump)
 require(len(parsed_opus_head) == 27 and parsed_opus_head[-1] == 5,
         "FFprobe OpusHead parser must retain a final one-byte mapping entry")
-valid_duration, discarded = generator_module.packet_valid_duration_us(
+valid_duration, skipped, discarded = generator_module.packet_valid_duration_us(
     5000, [{"side_data_type": "Skip Samples", "discard_padding": 100}], 48000, "opus-last")
-require((valid_duration, discarded) == (2917, 100),
+require((valid_duration, skipped, discarded) == (2917, 0, 100),
         "100 Opus end-trim samples must shorten a 5 ms packet")
 require(generator_module.packet_valid_duration_us(32000, [], 48000, "ac3") ==
-        (32000, 0), "AC-3 packet duration must remain unchanged")
+        (32000, 0, 0), "AC-3 packet duration must remain unchanged")
+require(generator_module.packet_valid_duration_us(
+    5000, [{"side_data_type": "Skip Samples", "skip_samples": 10,
+            "discard_padding": 100}], 48000, "opus-trim") == (2708, 10, 100),
+        "leading skip and trailing discard samples must both shorten presentation duration")
 try:
     generator_module.packet_valid_duration_us(
         1000, [{"side_data_type": "Skip Samples", "discard_padding": 100}], 48000, "bad")
@@ -207,10 +211,13 @@ except RuntimeError:
 else:
     raise AssertionError("invalid end-trim larger than packet duration must be rejected")
 generator = (ROOT / "scripts/generate-local-test-media.py").read_text()
-require('"discard_padding_samples"' in generator and
-        '"coded_duration_us": coded_duration' in generator and
+require('entry["discard_padding_samples"] = discard_padding' in generator and
+        'entry["skip_samples"] = skip_samples' in generator and
+        '"duration_us": duration' in generator and
+        '"coded_duration_us": coded_duration' not in generator and
+        'entry["side_data"]' not in generator and
         "valid_duration = coded_duration_us -" in generator,
-        "generated packet duration must exclude codec end-trimming without losing coded duration")
+        "generated indexes must preserve packet trim counts without serializing redundant coded-duration or side-data fields")
 require("packet->stream == ML_LOCAL_TEST_VIDEO ? packet->dts_us : packet->pts_us" in feeder,
         "feeder must schedule video by DTS and audio by PTS")
 require("pthread_create(&feeder->thread, NULL, feeder_thread, feeder)" in feeder,
