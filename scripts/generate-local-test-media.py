@@ -266,6 +266,8 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
 
     # Preserve the source frame cadence and colors; no fps conversion or inversion.
     frame_rate = parse_fraction(stream.get("avg_frame_rate") or stream.get("r_frame_rate"), "frecuencia de vídeo")
+    if frame_rate.denominator != 1:
+        raise RuntimeError(f"El harness H.264 requiere una cadencia CFR entera: {frame_rate}")
     frame_rate_int = frame_rate.numerator
     raw_video = temp_dir / "LFE-SBR-video.h264"
 
