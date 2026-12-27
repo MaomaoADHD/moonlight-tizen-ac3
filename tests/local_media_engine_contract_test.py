@@ -376,7 +376,8 @@ require("res/wgt/static/res/LFE-SBR-" not in asset_bridge,
 # destination rectangle passed to ESPlus retains the mapped x/y and size.
 window_setup = body(
     esplus, "static void *create_window_main(", "static void *reveal_window_main(")
-require("ctx->window_new(ctx->display, NULL, 0, 0,\\n                                  video_width, video_height)" in window_setup and
+window_setup_normalized = " ".join(window_setup.split())
+require("ctx->window_new(ctx->display, NULL, 0, 0, video_width, video_height)" in window_setup_normalized and
         "screen_width" not in window_setup and "screen_height" not in window_setup,
         "ESPlus local-test Ecore window must use the mapped video dimensions at the unchanged origin")
 require("video_x, video_y, video_width, video_height" in window_setup and
