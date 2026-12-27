@@ -268,7 +268,11 @@
             return transport.endLocalTest(lease).then(function() {
               activeEngine = null;
               activeWmpLease = null;
-              return status || result;
+              return {
+                engine: 'ESPLUSPLAYER',
+                state: status.payload.state,
+                error: typeof status.payload.error === 'string' ? status.payload.error : ''
+              };
             });
           });
         }, function(error) {
