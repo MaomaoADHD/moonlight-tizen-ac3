@@ -163,7 +163,7 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
 {
     (void)a;
     assert(mock_dst_roi_selected && "ROI must be configured after DST_ROI");
-    assert(x == 720 && y == 405 && width == 480 && height == 270);
+    assert(x == 640 && y == 360 && width == 640 && height == 360);
     ++mock_display_roi_count;
     return call_ok();
 }
