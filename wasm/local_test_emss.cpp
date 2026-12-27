@@ -475,7 +475,7 @@ public:
         m_error.clear();
         m_workerResult = -1;
 
-        const char* expectedAudioCodec = audioCodec == 1 ? "ac3" : "opus";
+        const char* expectedAudioCodec = audioCodec == 1 ? "eac3" : "opus";
         if (!parseIndex(videoIndex, videoData, videoSize, "h264",
                         ML_LOCAL_TEST_VIDEO, m_videoData, m_videoPackets) ||
             !parseIndex(audioIndex, audioData, audioSize, expectedAudioCodec,
@@ -528,7 +528,7 @@ public:
         ml_audio_route_capabilities routeCapabilities{};
         routeRequest.engine = ML_AUDIO_ENGINE_EMSS;
         routeRequest.source = audioCodec == 1
-            ? ML_AUDIO_SOURCE_AC3_51 : ML_AUDIO_SOURCE_OPUS_51;
+            ? ML_AUDIO_SOURCE_EAC3_51 : ML_AUDIO_SOURCE_OPUS_51;
         routeRequest.playback_mode = requestedMode;
         routeRequest.dolby_passthrough_enabled = dolbyEnabled != 0;
         routeRequest.channels = audioChannels;
