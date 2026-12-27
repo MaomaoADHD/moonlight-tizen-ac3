@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "local_test_esplus.h"
+#include "mlengine.h"
 
 #include "wmp_esplus_abi.h"
 #include "wmp_esplus_adapter.h"
