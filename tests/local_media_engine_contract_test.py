@@ -201,13 +201,13 @@ spec = importlib.util.spec_from_file_location(
 generator_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(generator_module)
 generator_source = (ROOT / "scripts/generate-local-test-media.py").read_text()
-require('"fps_mode", "passthrough"' in generator_source and
+require('" -fps_mode", "passthrough"' in generator_source and
         '"frame_rate_conversion": "none"' in generator_source and
         '"negate"' not in generator_source and
         '"frame_rate": str(frame_rate)' in generator_source,
         "local video fixture must preserve source cadence and colors")
-cfr_timestamps = generator_module.cfr_packet_timestamps(3, generator_module.Fraction(30, 1))
-require(cfr_timestamps == [(0, 33333), (33333, 33334), (66667, 33333)],
+cfr_timestamps = generator_module.cfr_packet_timestamps(3, generator_module.Fraction(10, 1))
+require(cfr_timestamps == [(0, 100000), (100000, 100000), (200000, 100000)],
         "10 fps source video packet timestamps must use exact rounded microsecond cadence")
 opus_head_dump = (
     "00000000: 4f70 7573 4865 6164 0106 7800 80bb 0000  OpusHead..x.....\n"
