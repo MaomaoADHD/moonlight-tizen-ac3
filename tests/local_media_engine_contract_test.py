@@ -440,8 +440,8 @@ require("localAudioTestSpinnerOverlay" in local_dialog and
         "if (spinnerOverlay) spinnerOverlay.hidden = !visible;" in local_dialog and
         "background: rgba(0, 0, 0, 0.5)" in style,
         "the spinner and 50-percent black overlay must share one visibility state")
-require(html.find("id=\\\"localAudioTestAudioWarning\\\"") < html.find("id=\\\"localAudioTestError\\\"") and
-        "class=\\\"material-symbols-outlined\\\" aria-hidden=\\\"true\\\">error" in html,
+require(html.find('id="localAudioTestAudioWarning"') < html.find('id="localAudioTestError"') and
+        'class="material-symbols-outlined" aria-hidden="true">error' in html,
         "the PCM warning must appear below the track selector and before technical errors with a round warning icon")
 require("function getTvAudioOutputMode()" in platform_index and
         "getTvAudioOutputMode() || t('Unknown')" in platform_index and
