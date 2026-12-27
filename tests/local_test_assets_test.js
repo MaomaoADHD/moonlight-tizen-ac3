@@ -6,10 +6,18 @@ const fs = require('fs');
 const vm = require('vm');
 
 const remoteControllerSource = fs.readFileSync('wasm/platform/remote_controller.js', 'utf8');
-assert.ok(remoteControllerSource.includes('if (isInGame === true) {'),
-  'media keys may enter the streaming menu only during an active game session');
-assert.ok(!/if\s*\(isInGame\s*\|\|[\s\S]{0,180}isNativeStreamingEngineActive/.test(remoteControllerSource),
-  'native engine state alone must never route media keys to the streaming menu');
+const streamIndexSource = fs.readFileSync('wasm/platform/index.js', 'utf8');
+const streamMessagesSource = fs.readFileSync('wasm/platform/messages.js', 'utf8');
+assert.ok(remoteControllerSource.includes('if (window._streamTransitionHiddenForSession === true) {'),
+  'media keys may enter the streaming menu only inside the transition-bounded active interval');
+assert.ok(!/if\s*\(isInGame\s*===\s*true\)\s*\{[\s\S]{0,160}toggleStreamMenuDialog/.test(remoteControllerSource),
+  'game-session state must not replace the transition lifecycle boundary for media keys');
+assert.ok(streamIndexSource.includes('window._streamTransitionHiddenForSession = false;') &&
+  /hideStreamTransitionBackground\(function\(\)\s*\{[\s\S]{0,220}window\._streamTransitionHiddenForSession = true;/.test(streamIndexSource),
+  'the controls become active only after the startup transition has fully disappeared');
+assert.ok(streamMessagesSource.includes('window._streamTransitionHiddenForSession = false;') &&
+  /var streamTransitionWasHiddenAtTermination = window\._streamTransitionHiddenForSession === true;[\s\S]{0,180}window\._streamTransitionHiddenForSession = false;/.test(streamMessagesSource),
+  'the controls become inactive as soon as stream termination starts');
 
 const videoData = Uint8Array.from([1, 2, 3, 4]);
 const ac3Data = Uint8Array.from([5, 6, 7]);
