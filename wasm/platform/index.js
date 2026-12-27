@@ -12394,6 +12394,20 @@ function getWebGLCapabilitySummary() {
     (ambientWebGL2Supported ? t('Yes') : t('No'));
 }
 
+function getTvAudioOutputMode() {
+  try {
+    var tvAudioControl = typeof tizen !== 'undefined' ? tizen.tvaudiocontrol : null;
+    if (tvAudioControl && typeof tvAudioControl.getOutputMode === 'function') {
+      var outputMode = tvAudioControl.getOutputMode();
+      if (typeof outputMode === 'string' && outputMode.trim()) return outputMode.trim();
+    }
+  } catch (error) {
+    console.warn('%c[index.js, audio output]', 'color: gray;',
+      'Could not read TV audio output mode:', error);
+  }
+  return null;
+}
+
 function loadSystemInfo() {
   console.log('%c[index.js, loadSystemInfo]', 'color: green;', 'Loading system information...');
   const systemInfoPlaceholder = document.getElementById('systemInfoBtn');
@@ -12417,19 +12431,7 @@ function loadSystemInfo() {
   const buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
   var firmwareVersion = t('Unknown');
   var tvIpAddress = t('Unknown');
-  var tvAudioOutputMode = t('Unknown');
-  try {
-    var tvAudioControl = typeof tizen !== 'undefined' ? tizen.tvaudiocontrol : null;
-    if (tvAudioControl && typeof tvAudioControl.getOutputMode === 'function') {
-      var outputMode = tvAudioControl.getOutputMode();
-      if (typeof outputMode === 'string' && outputMode.trim()) {
-        tvAudioOutputMode = outputMode.trim();
-      }
-    }
-  } catch (error) {
-    console.warn('%c[index.js, loadSystemInfo]', 'color: gray;',
-      'Could not read TV audio output mode:', error);
-  }
+  var tvAudioOutputMode = getTvAudioOutputMode() || t('Unknown');
   try {
     if (typeof webapis !== 'undefined' && webapis.network &&
         typeof webapis.network.getIp === 'function') {
