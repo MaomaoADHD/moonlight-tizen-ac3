@@ -1191,7 +1191,12 @@ private:
                 static_cast<SessionId>(self->m_events.session_id(true))
             };
             auto result = self->m_videoTrack.AppendPacketAsync(emssPacket);
-            return result ? 0 : static_cast<int>(result.operation_result);
+            if (!result) return static_cast<int>(result.operation_result);
+            // RUNNING means the first video packet has been accepted by EMSS,
+            // not merely that the source and tracks have finished preparing.
+            int expectedState = kStarting;
+            (void)self->m_state.compare_exchange_strong(expectedState, kRunning);
+            return 0;
         }
 
         samsung::wasm::ElementaryMediaPacket emssPacket{
@@ -1282,8 +1287,6 @@ private:
                 setError("feeder_start_failed");
                 ok = false;
             } else {
-                int expectedState = kStarting;
-                (void)m_state.compare_exchange_strong(expectedState, kRunning);
                 if (ml_local_test_feeder_join(&m_feeder) != 0) {
                     setError("feeder_join_failed");
                     ok = false;
