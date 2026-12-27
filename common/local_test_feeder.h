@@ -51,6 +51,10 @@ typedef struct {
     ml_local_test_feeder_config config;
     ml_local_test_feeder_state state;
     int result;
+    /* Original submit callback failure, preserved separately from feeder status. */
+    int submit_result;
+    ml_local_test_stream submit_stream;
+    size_t submit_packet_index;
     int initialized;
     int thread_started;
 } ml_local_test_feeder;
