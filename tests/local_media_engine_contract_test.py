@@ -449,6 +449,7 @@ require("function getTvAudioOutputMode()" in platform_index and
         "About and the local sound test must share the same TV output-mode query")
 locales = ROOT / "wasm/static/locales"
 warning_key = "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output."
+require(warning_key in html, "the warning markup must use the exact localized message key")
 for locale in ("en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "pt-BR", "ru-RU"):
     import json
     data = json.loads((locales / (locale + ".json")).read_text())
