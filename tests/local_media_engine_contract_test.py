@@ -385,8 +385,14 @@ require("video_x, video_y, video_width, video_height" in window_setup and
         "ESPlus DST_ROI destination coordinates must remain unchanged")
 esplus_integration = (ROOT / "wmp/tests/local_test_esplus_engine_integration.c").read_text()
 require("assert(x == 720 && y == 360 && width == 480 && height == 360);" in esplus_integration and
-        "set_display_roi" not in esplus_integration,
-        "ESPlus integration harness must verify the unchanged destination rectangle without the reverted ROI API")
+        "assert(mock_dst_roi_selected" in esplus_integration and
+        "mock_display_roi_count == 1" in esplus_integration,
+        "ESPlus integration harness must verify the ROI coordinates and enforce mode-before-ROI ordering")
+mode_call = window_setup.find("wmp_esplus_adapter_set_display_mode")
+roi_capability = window_setup.find("wmp_esplus_adapter_has_display_roi")
+roi_call = window_setup.find("wmp_esplus_adapter_set_display_roi")
+require(mode_call >= 0 and roi_capability > mode_call and roi_call > roi_capability,
+        "ESPlus local-test must select DST_ROI before configuring its destination ROI")
 fake_ecore = (ROOT / "wmp/tests/local_test_esplus_fake_ecore.c").read_text()
 require("assert(x == 0 && y == 0);" in fake_ecore and
         "assert(width == 480 && height == 360);" in fake_ecore,
