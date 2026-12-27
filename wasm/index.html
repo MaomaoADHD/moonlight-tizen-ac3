@@ -1090,7 +1090,8 @@
       <h3 class="mdl-dialog__title" data-i18n="Sound Test">Sound Test</h3>
       <div class="mdl-dialog__content local-audio-test-content">
         <div id="localAudioTestVideoSlot" class="local-audio-test-video-slot">
-          <video id="localAudioTestVideo" autoplay tabindex="-1" aria-hidden="true"></video>
+          <video id="localAudioTestVideo" autoplay poster="static/res/local-audio-test-poster.png" tabindex="-1" aria-hidden="true"></video>
+          <div id="localAudioTestSpinner" class="local-audio-test-spinner" role="presentation" aria-hidden="true" hidden></div>
         </div>
         <p class="local-audio-test-instructions" data-i18n="Select the sound format you want to test.">Select the sound format you want to test.</p>
         <div class="local-audio-test-track">
@@ -1102,7 +1103,6 @@
             </ul>
           </div>
         </div>
-        <p id="localAudioTestStatus" class="local-audio-test-status" role="status" aria-live="polite"></p>
         <pre id="localAudioTestError" class="local-audio-test-error" hidden></pre>
       </div>
       <div class="mdl-dialog__actions">
