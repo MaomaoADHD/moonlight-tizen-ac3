@@ -4766,9 +4766,8 @@ function showSettings() {
     if (settingsList) settingsList.getBoundingClientRect();
     if (settingsPane) settingsPane.getBoundingClientRect();
 
-    // Keep the indicator for two rendered frames after the first layout pass.
-    // The first paint presents the complete Settings view; the next frame lets
-    // any immediate layout adjustments settle before the indicator is removed.
+    // Keep the indicator visible through the first complete Settings paint.
+    // The following animation frame runs after that paint and removes the indicator.
     if (typeof window.requestAnimationFrame === 'function') {
       var remainingSettingsPaints = 2;
       function hideSettingsLoadingIndicatorAfterPaint() {
