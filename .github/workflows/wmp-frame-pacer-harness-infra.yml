@@ -58,6 +58,11 @@ jobs:
             -c wmp/engine/mlclient/engine_pulseaudio.c \
             -o "${RUNNER_TEMP}/engine_pulseaudio.o"
 
+      - name: Compile production video transport source
+        run: |
+          set -eu
+          bash wmp/tests/wmp_video_transport_compile_probe.sh
+
       - name: Run WMP audio routing and sustained-backpressure recovery tests
         env:
           CC: ${{ matrix.compiler }}
