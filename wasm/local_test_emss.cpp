@@ -766,7 +766,8 @@ private:
         }
         if (m_audioRoute.processing == ML_AUDIO_PROCESS_NONE) {
             if (m_audioRoute.output_format == ML_AUDIO_OUTPUT_OPUS ||
-                m_audioRoute.output_format == ML_AUDIO_OUTPUT_AC3) return true;
+                m_audioRoute.output_format == ML_AUDIO_OUTPUT_AC3 ||
+                m_audioRoute.output_format == ML_AUDIO_OUTPUT_EAC3) return true;
             setError("audio_output_processing_mismatch");
             return false;
         }
