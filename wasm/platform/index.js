@@ -4685,6 +4685,122 @@ function showSettingsMode() {
 }
 
 // Show the Settings list
+// Wait until the visible Settings layout has stopped changing before removing
+// the transition indicator. The view must be revealed first so the browser can
+// calculate its real geometry while the indicator still covers it.
+function waitForSettingsLayoutToSettle(transitionStartedAt) {
+  return new Promise(function(resolve) {
+    var settingsList = document.getElementById('settings-list');
+    var stableFrames = 0;
+    var previousGeometry = null;
+    var finished = false;
+    var resizeObserver = null;
+    var mutationObserver = null;
+
+    function readGeometry() {
+      if (!settingsList) return '';
+      var elements = [document.getElementById('main-header'), settingsList];
+      elements = elements.concat(Array.prototype.slice.call(settingsList.querySelectorAll('*')));
+      return elements.map(function(element) {
+        if (!element || !element.getClientRects().length) return '';
+        var rect = element.getBoundingClientRect();
+        return [
+          Math.round(rect.left * 10) / 10,
+          Math.round(rect.top * 10) / 10,
+          Math.round(rect.width * 10) / 10,
+          Math.round(rect.height * 10) / 10
+        ].join(',');
+      }).join('|');
+    }
+
+    function cleanup() {
+      if (resizeObserver) resizeObserver.disconnect();
+      if (mutationObserver) mutationObserver.disconnect();
+    }
+
+    function finishWhenMinimumElapsed() {
+      var remaining = Math.max(0, 500 - (Date.now() - transitionStartedAt));
+      window.setTimeout(function() {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        resolve();
+      }, remaining);
+    }
+
+    function checkNextFrame() {
+      if (finished) return;
+      var geometry = readGeometry();
+      if (geometry && geometry === previousGeometry) {
+        stableFrames++;
+      } else {
+        stableFrames = 0;
+      }
+      previousGeometry = geometry;
+
+      // Four consecutive equal frame measurements provide a quiet window
+      // after font loading, resize notifications and DOM-driven layout changes.
+      if (stableFrames >= 4) {
+        finishWhenMinimumElapsed();
+        return;
+      }
+      window.requestAnimationFrame(checkNextFrame);
+    }
+
+    if (typeof window.ResizeObserver === 'function' && settingsList) {
+      resizeObserver = new ResizeObserver(function() {
+        stableFrames = 0;
+        previousGeometry = null;
+      });
+      resizeObserver.observe(settingsList);
+      var observedElements = settingsList.querySelectorAll(
+        '#settings-left-pane, .settings-categories, .settings-category, ' +
+        '.settings-category label, #settings-right-pane'
+      );
+      Array.prototype.forEach.call(observedElements, function(element) {
+        resizeObserver.observe(element);
+      });
+    }
+
+    if (typeof window.MutationObserver === 'function' && settingsList) {
+      mutationObserver = new MutationObserver(function() {
+        stableFrames = 0;
+        previousGeometry = null;
+      });
+      mutationObserver.observe(settingsList, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['class', 'style', 'hidden']
+      });
+    }
+
+    var fontsReady = document.fonts && document.fonts.ready
+      ? document.fonts.ready
+      : Promise.resolve();
+    Promise.resolve(fontsReady).then(function() {
+      if (finished) return;
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(checkNextFrame);
+      } else {
+        // Tizen 5.0's Chrome M69 supports requestAnimationFrame; retain a
+        // defensive fallback for unusual embedded runtimes.
+        var fallbackCheck = function() {
+          if (finished) return;
+          var geometry = readGeometry();
+          stableFrames = geometry && geometry === previousGeometry ? stableFrames + 1 : 0;
+          previousGeometry = geometry;
+          if (stableFrames >= 4) finishWhenMinimumElapsed();
+          else window.setTimeout(fallbackCheck, 16);
+        };
+        window.setTimeout(fallbackCheck, 16);
+      }
+    });
+  });
+}
+
+// Show the Settings list
 function showSettings() {
   // Do not touch Ambilight during Moonlight startup. Initialize its settings
   // controls and perform the passive platform-version check only after the user
@@ -4720,71 +4836,49 @@ function showSettings() {
   configSummaryTemporarilyHidden = true;
   updateConfigSummaryBar();
 
-  // Stop navigation before showing the loading screen
+  // Stop navigation before showing the loading screen.
   Navigation.stop();
 
-  // Hide the main header and content before showing a loading screen
+  // Hide the main header and content before showing the transition indicator.
   $('#main-header').children().hide();
   $('#main-header').css({'backgroundColor': 'transparent', 'boxShadow': 'none'});
   $('#host-grid, #game-grid').hide();
   updateGamepadTestButtonVisibility();
 
-  // Show a spinner while the setting list loads
+  // Show the transition indicator and record its start time. Settings will be
+  // revealed behind it after 250 ms, not after the 500 ms minimum has elapsed.
+  var transitionStartedAt = Date.now();
   $('#wasmSpinner').css('display', 'inline-block');
   $('#wasmSpinnerLogo').hide();
   $('#wasmSpinnerMessage').text(t('Loading Settings...'));
 
-  setTimeout(() => {
-    // The loading spinner has now been visible for 500 ms. Query panel and HDR
-    // capabilities while it remains on screen, then apply them before showing Settings.
+  window.setTimeout(function() {
+    // Prepare platform-dependent controls before revealing the Settings view.
     refreshPanelResolutionCapabilities();
     refreshHdrCapability();
     updateVideoResolutionAvailability();
     updateHighResolutionH264FramerateAvailability();
     updateHdrControlState();
 
-    // Reveal the complete Settings view while the loading indicator remains visible.
+    // Reveal Settings behind the still-visible transition indicator. This gives
+    // the browser time to perform intrinsic sizing and subsequent reflows unseen.
     $('#main-header').children().show();
     $('#main-header').css({'backgroundColor': 'var(--theme-surface-deep)', 'boxShadow': '0 0 4px 0 rgba(0, 0, 0, 1)'});
-
-    $('#settings-list').removeClass('hide-container');
-    $('#settings-list').css('display', 'flex');
-    $('#settings-list').show();
+    $('#settings-list').removeClass('hide-container').css('display', 'flex').show();
 
     // The settings list now controls the summary bar's visibility normally.
     configSummaryTemporarilyHidden = false;
     updateConfigSummaryBar();
 
-    // Make the Settings layout active before waiting for its first complete paints.
     Navigation.push(Views.Settings);
     showSettingsMode();
 
-    // Force the newly visible panes to resolve their layout while the indicator
-    // still covers the transition. This avoids exposing the first deferred reflow.
-    var settingsList = document.getElementById('settings-list');
-    var settingsPane = document.getElementById('settings-right-pane');
-    if (settingsList) settingsList.getBoundingClientRect();
-    if (settingsPane) settingsPane.getBoundingClientRect();
-
-    // Keep the indicator visible through the first complete Settings paint.
-    // The following animation frame runs after that paint and removes the indicator.
-    if (typeof window.requestAnimationFrame === 'function') {
-      var remainingSettingsPaints = 2;
-      function hideSettingsLoadingIndicatorAfterPaint() {
-        remainingSettingsPaints--;
-        if (remainingSettingsPaints > 0) {
-          window.requestAnimationFrame(hideSettingsLoadingIndicatorAfterPaint);
-        } else {
-          $('#wasmSpinner').hide();
-        }
-      }
-      window.requestAnimationFrame(hideSettingsLoadingIndicatorAfterPaint);
-    } else {
-      window.setTimeout(function() {
-        $('#wasmSpinner').hide();
-      }, 50);
-    }
-  }, 500);
+    // Keep the indicator until fonts, dimensions, positions and DOM-driven
+    // layout changes have settled, while always preserving the 500 ms minimum.
+    waitForSettingsLayoutToSettle(transitionStartedAt).then(function() {
+      $('#wasmSpinner').hide();
+    });
+  }, 250);
 }
 
 // The last category remains visible while the left navigation has focus.
