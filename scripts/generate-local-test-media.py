@@ -264,19 +264,15 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
     if any(source_pts[i] > source_pts[i + 1] for i in range(len(source_pts) - 1)):
         raise RuntimeError("La secuencia de frames decodificados no tiene PTS monótonos")
 
-    # This fixture has a fixed 30 fps contract. The fps filter duplicates source
-    # frames as needed; it does not interpolate or change the 800x600 geometry.
+    # Preserve the source frame cadence and colors; no fps conversion or inversion.
     frame_rate = parse_fraction(stream.get("avg_frame_rate") or stream.get("r_frame_rate"), "frecuencia de vídeo")
     frame_rate_int = frame_rate.numerator
     raw_video = temp_dir / "LFE-SBR-video.h264"
 
-    # No B-frames: output access-unit order is also DTS order. The fps filter
-    # converts the source cadence to 30 CFR by duplicating frames as needed.
-    # negate is intentional: the Fraunhofer test must have a black background
-    # and white lettering in the generated presentation video.
+    # No B-frames: output access-unit order is also DTS order. Encode each
+    # decoded source frame once, preserving its original colors and geometry.
     run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
-         "-map", f"0:{stream_index}", "-an", "-fps_mode", "passthrough",
-         "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "medium",
+         "-map", f"0:{stream_index}", "-an", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "medium",
          "-crf", "18", "-pix_fmt", "yuv420p", "-bf", "0", "-g", str(frame_rate_int),
          "-keyint_min", str(frame_rate_int), "-sc_threshold", "0",
          "-x264-params", "repeat-headers=1:annexb=1", "-f", "h264", str(raw_video)])
@@ -313,10 +309,10 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
 
 def build_video_poster(ffmpeg: str, ffprobe: str, video: Path,
                       destination: Path, expected_width: int,
-                      expected_height: int) -> None:
+                      expected_height: int, frame_rate: Fraction) -> None:
     """Extract the first already-processed presentation frame without changing it."""
     run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-         "-f", "h264", "-framerate", "30", "-i", str(video),
+         "-f", "h264", "-framerate", str(frame_rate), "-i", str(video),
          "-frames:v", "1", "-c:v", "png", str(destination)])
     streams = probe_json(ffprobe, "-select_streams", "v:0", "-show_streams",
                          str(destination)).get("streams", [])
@@ -379,6 +375,8 @@ def main() -> int:
         raise RuntimeError(
             f"La pista E-AC-3 de origen debe ser 5.1 (6 canales); tiene "
             f"{source_audio.get('channels')} canales")
+    if int(source_audio.get("sample_rate", 0)) != 48000:
+        raise RuntimeError("La pista E-AC-3 de origen debe ser de 48000 Hz")
     if source_audio.get("channel_layout") not in {"5.1", "5.1(side)"}:
         raise RuntimeError(
             f"No se puede confirmar el orden de canales 5.1 de la pista E-AC-3: "
@@ -394,8 +392,10 @@ def main() -> int:
         temp_dir = Path(temp_name)
         video_data, video_index = build_video_asset(ffmpeg, ffprobe, source, videos[0], temp_dir)
         poster_data = temp_dir / "local-audio-test-poster.png"
+        source_rate = parse_fraction(videos[0].get("avg_frame_rate") or videos[0].get("r_frame_rate"),
+                                     "frecuencia de vídeo")
         build_video_poster(ffmpeg, ffprobe, video_data, poster_data,
-                           int(videos[0]["width"]), int(videos[0]["height"]))
+                           int(videos[0]["width"]), int(videos[0]["height"]), source_rate)
         eac3_data, eac3_index = build_audio_asset(ffmpeg, ffprobe, source, source_audio, "eac3", temp_dir, output_names["eac3"])
         opus_container = temp_dir / "generated-opus.mka"
         transcode_opus_asset(ffmpeg, source, source_audio, opus_container)
