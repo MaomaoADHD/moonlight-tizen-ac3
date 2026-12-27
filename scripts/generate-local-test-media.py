@@ -106,27 +106,33 @@ def packet_side_data(packet: dict[str, Any]) -> list[dict[str, Any]]:
 
 def packet_valid_duration_us(coded_duration_us: int,
                              side_data: list[dict[str, Any]],
-                             sample_rate: int, label: str) -> tuple[int, int]:
-    """Return presentation duration and end-trim sample count for one packet."""
+                             sample_rate: int, label: str) -> tuple[int, int, int]:
+    """Return presentation duration and leading/trailing trim sample counts."""
+    skip_samples = sum(
+        int(item.get("skip_samples", 0) or 0)
+        for item in side_data
+        if item.get("side_data_type") == "Skip Samples"
+    )
     discard_padding = sum(
         int(item.get("discard_padding", 0) or 0)
         for item in side_data
         if item.get("side_data_type") == "Skip Samples"
     )
-    if discard_padding == 0:
-        return coded_duration_us, 0
+    trim_samples = skip_samples + discard_padding
+    if trim_samples == 0:
+        return coded_duration_us, 0, 0
     if sample_rate <= 0 or coded_duration_us <= 0 or (
-        discard_padding * 1_000_000 >= coded_duration_us * sample_rate
+        trim_samples * 1_000_000 >= coded_duration_us * sample_rate
     ):
         raise RuntimeError(
-            f"Recorte final no válido en {label}: "
-            f"{discard_padding} muestras para {coded_duration_us} us")
+            f"Recorte no válido en {label}: {skip_samples} muestras iniciales y "
+            f"{discard_padding} finales para {coded_duration_us} us")
     valid_duration = coded_duration_us - (
-        discard_padding * 1_000_000 + sample_rate // 2
+        trim_samples * 1_000_000 + sample_rate // 2
     ) // sample_rate
     if valid_duration <= 0:
         raise RuntimeError(f"Duración presentada no positiva en {label}")
-    return valid_duration, discard_padding
+    return valid_duration, skip_samples, discard_padding
 
 
 def extract_copy_stream(ffmpeg: str, source: Path, stream_index: int,
@@ -187,15 +193,14 @@ def build_audio_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
                                      f"duración {codec}[{number}]")
         side_data = packet_side_data(packet)
         sample_rate = int(stream.get("sample_rate", 0) or 0)
-        duration, discard_padding = packet_valid_duration_us(
+        duration, skip_samples, discard_padding = packet_valid_duration_us(
             coded_duration, side_data, sample_rate, f"{codec}[{number}]")
         entry = {"pos": offset, "size": size, "pts_us": pts, "dts_us": dts,
-                 "duration_us": duration, "coded_duration_us": coded_duration,
-                 "flags": packet.get("flags", "")}
+                 "duration_us": duration}
+        if skip_samples:
+            entry["skip_samples"] = skip_samples
         if discard_padding:
             entry["discard_padding_samples"] = discard_padding
-        if side_data:
-            entry["side_data"] = side_data
         entries.append(entry)
         offset += size
 
@@ -273,7 +278,9 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
     raw_video = temp_dir / "LFE-SBR-video.h264"
 
     # No B-frames: output access-unit order is also DTS order. The fps filter
-    # converts the source cadence to 30 CFR; negate inverts the test pattern.
+    # converts the source cadence to 30 CFR by duplicating frames as needed.
+    # negate is intentional: the Fraunhofer test must have a black background
+    # and white lettering in the generated presentation video.
     run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
          "-map", f"0:{stream_index}", "-an", "-vf", "fps=30,negate",
          "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "medium",
@@ -312,7 +319,10 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
     return raw_video, index
 
 def write_json(path: Path, value: dict[str, Any]) -> None:
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # Packet indexes contain thousands of entries; whitespace adds size but no
+    # information. Keep the JSON readable at the top level, not per packet.
+    path.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n",
+                    encoding="utf-8")
 
 
 def validate_audio_stream(stream: dict[str, Any], codec: str) -> None:
