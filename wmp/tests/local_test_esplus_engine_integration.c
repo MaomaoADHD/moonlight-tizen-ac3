@@ -163,7 +163,7 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
 {
     (void)a;
     assert(mock_dst_roi_selected && "ROI must be configured after DST_ROI");
-    assert(x == 720 && y == 360 && width == 480 && height == 360);
+    assert(x == 720 && y == 405 && width == 480 && height == 270);
     ++mock_display_roi_count;
     return call_ok();
 }
@@ -193,7 +193,7 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_audio_info(
         memcpy(mock_audio_codec_data, info->codec_data, info->codec_data_size);
         mock_audio_codec_data_size = info->codec_data_size;
     } else {
-        assert(info->mime_type == WMP_ESPLUS_AUDIO_MIME_AC3);
+        assert(info->mime_type == WMP_ESPLUS_AUDIO_MIME_EAC3);
         assert(info->codec_data == NULL || info->codec_data_size == 0);
     }
     atomic_fetch_add(&mock_audio_info_count, 1);
@@ -278,7 +278,7 @@ int main(int argc, char **argv)
     size_t codec_data_size = 0;
     assert(argc == 3);
     audio_codec = strcmp(argv[2], "opus") == 0 ? 2 : 1;
-    assert(strcmp(argv[2], "ac3") == 0 || strcmp(argv[2], "opus") == 0);
+    assert(strcmp(argv[2], "eac3") == 0 || strcmp(argv[2], "opus") == 0);
     mock_expected_audio_codec = audio_codec;
     if (audio_codec == 2) {
         codec_data = fixture_opus_head;
@@ -288,7 +288,7 @@ int main(int argc, char **argv)
     video = read_file(path, &video_size);
     assert(video != NULL);
     snprintf(path, sizeof(path), "%s/res/LFE-SBR-audio.%s", argv[1],
-             audio_codec == 2 ? "opus" : "ac3");
+             audio_codec == 2 ? "opus" : "eac3");
     audio = read_file(path, &audio_size);
     assert(audio != NULL);
 
@@ -300,7 +300,7 @@ int main(int argc, char **argv)
         audio_codec, 6, 6, 48000, codec_data, codec_data_size,
         ML_AUDIO_MODE_WMP_DIRECT, 0, ML_AUDIO_LAYOUT_DEFAULT,
         0, 0, 1, 1,
-        720, 360, 480, 360, 1920, 1080) == 0);
+        720, 405, 480, 270, 1920, 1080) == 0);
 
     while ((state = ml_local_esplus_test_state()) == LOCAL_ESPLUS_STARTING &&
            waited < 10000) {
