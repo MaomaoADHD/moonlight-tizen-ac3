@@ -102,12 +102,8 @@ test -s "$widget/config.xml"
 test -s "$widget/index.html"
 test -s "$widget/moonlight-wasm.js"
 test -s "$widget/moonlight-wasm.wasm"
-test -s "$widget/static/res/LFE-SBR-video.h264"
-test -s "$widget/static/res/LFE-SBR-audio.ac3"
-test -s "$widget/static/res/LFE-SBR-audio.opus"
-test -s "$widget/static/res/LFE-SBR-video-index.json"
-test -s "$widget/static/res/LFE-SBR-ac3-index.json"
-test -s "$widget/static/res/LFE-SBR-opus-index.json"
+# Local-test media is packaged only in the WMP service shared/res/local-test tree.
+# scripts/package-hybrid-wgt.sh validates all six assets at their canonical location.
 test -s "$widget/service/service.js"
 cp "$ROOT/res/icon.png" "$widget/"
 if [[ "$FORCE_GAME_MODE" == "true" ]]; then
