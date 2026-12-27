@@ -139,7 +139,8 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_ecore_display(
     int x, int y, int width, int height)
 {
     (void)a; (void)type; (void)display;
-    assert(x == 640 && y == 360 && width == 640 && height == 360);
+    /* Ecore surface coordinates are local; DST_ROI owns screen placement. */
+    assert(x == 0 && y == 0 && width == 640 && height == 360);
     return call_ok();
 }
 
