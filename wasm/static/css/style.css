@@ -862,24 +862,18 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     text-transform: uppercase;
     text-shadow: 2px 2px 5px rgba(0, 0, 0, 0.4);
 }
+.mdl-layout__header .mdl-button--icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
 .navigation-button-icons {
-    margin: 0 8px 0 -4px;
-    font-size: 32px !important;
-}
-#refreshHostsBtn, #regenerateAppImagesBtn, #gamepadTestBtn, #localAudioTestBtn {
-    text-align: center;
-    line-height: 50px;
-}
-#refreshHostsBtn .navigation-button-icons,
-#regenerateAppImagesBtn .navigation-button-icons,
-#gamepadTestBtn .navigation-button-icons,
-#localAudioTestBtn .navigation-button-icons {
-    display: inline-block;
-    width: 32px;
+    display: block;
+    width: 1em;
+    height: 1em;
     margin: 0;
+    font-size: 32px !important;
     line-height: 1;
-    text-align: center;
-    vertical-align: middle;
 }
 .nav-menu-parent {
     position: relative;
@@ -3733,16 +3727,13 @@ html:not(.streaming-active) body * {
     min-width: 56px;
     height: 56px;
     flex: 0 0 56px;
-    margin: 0;
+    margin: 0 12px;
     padding: 0;
     border: 0;
     border-radius: 50%;
     color: var(--theme-text-primary);
     background-color: var(--theme-surface);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
-}
-.local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon + button.mdl-button--icon {
-    margin-left: 24px;
 }
 .local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon .material-symbols-outlined {
     display: block;
@@ -3762,9 +3753,6 @@ html:not(.streaming-active) body * {
     color: var(--theme-error, #d32f2f);
     font-family: monospace;
     font-size: 1rem;
-}
-#localAudioTestBtn .navigation-button-icons {
-    font-size: 32px !important;
 }
 @media (max-width: 700px) {
     .mdl-dialog.local-audio-test-dialog { width: calc(100vw - 32px); }
