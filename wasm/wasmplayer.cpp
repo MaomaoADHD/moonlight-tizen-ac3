@@ -1502,7 +1502,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         g_Instance->m_AudioTrackChannels.store(registeredChannelCount(channelLayout, trackChannelCount));
         g_Instance->m_OpusPassthrough.store(true);
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE") {
-        ClLogMessage("Using the libopus + PCM route for Moonlight processing\n");
+        ClLogMessage("Using the FFmpeg Opus decoder + PCM route for Moonlight processing\n");
         g_Instance->m_OpusPassthrough.store(false);
         g_Instance->m_OpusHardwareActive.store(false);
         const int addResult = addPcmTrack(channelLayout, outputChannels, "Opus", compressedDecodingModeName);
