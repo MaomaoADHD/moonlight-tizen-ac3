@@ -83,8 +83,9 @@ function remoteControllerHandler(e) {
         break;
       }
       // Use the registered Tizen remote-controller events for media keys.
-      if (isInGame || (typeof window.isNativeStreamingEngineActive === 'function' &&
-          window.isNativeStreamingEngineActive())) {
+      // A selected or confirmed engine is not proof that a stream is currently running.
+      // Media controls may open the stream menu only while the game session is active.
+      if (isInGame === true) {
         e.preventDefault();
         toggleStreamMenuDialog();
       }
