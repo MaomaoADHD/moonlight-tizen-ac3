@@ -11,7 +11,6 @@
 #include <string>
 
 #include <Limelight.h>
-#include <opus_multistream.h>
 
 #include "lib.hpp"
 
@@ -387,7 +386,6 @@ class MoonlightInstance {
   pthread_t m_ConnectionThread{0};
   pthread_t m_InputThread{0};
 
-  OpusMSDecoder* m_OpusDecoder;
 
 #ifndef SAMSUNG_TIZEN_TV
   double m_LastPadTimestamps[4];
