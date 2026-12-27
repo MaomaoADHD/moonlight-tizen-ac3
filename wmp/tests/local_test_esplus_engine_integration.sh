@@ -107,7 +107,7 @@ cc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra \
   -Wl,--gc-sections -pthread -ldl -lm \
   -o "$TMP/esplus-engine-integration"
 
-cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -DFAKE_ECORE_CORE \
+cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -pthread -DFAKE_ECORE_CORE \
   "$ROOT/wmp/tests/local_test_esplus_fake_ecore.c" -o "$TMP/libecore.so.1"
 cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -DFAKE_ECORE_WL2 \
   "$ROOT/wmp/tests/local_test_esplus_fake_ecore.c" -o "$TMP/libecore_wl2.so.1"
