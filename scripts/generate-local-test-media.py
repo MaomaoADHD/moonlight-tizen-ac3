@@ -148,7 +148,7 @@ def transcode_opus_asset(ffmpeg: str, source: Path, stream: dict[str, Any],
     encoder = "libopus"
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
                "-map", f"0:{stream_index}", "-vn", "-sn", "-dn", "-ar", "48000",
-               "-ac", "6", "-channel_layout", "5.1(side)", "-c:a", encoder]
+               "-ac", "6", "-c:a", encoder]
     # Opus mapping family 1 accepts the canonical 5.1 layout (rear channels).
     # The source E-AC-3 remains untouched with its 5.1(side) layout.
     command += ["-channel_layout", "5.1", "-mapping_family", "1", "-frame_duration", "5"]
