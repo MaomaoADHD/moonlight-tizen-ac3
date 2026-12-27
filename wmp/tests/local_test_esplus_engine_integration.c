@@ -307,6 +307,10 @@ int main(int argc, char **argv)
         wait_ms(10);
         waited += 10;
     }
+    if (state != LOCAL_ESPLUS_RUNNING && state != LOCAL_ESPLUS_FINISHED) {
+        (void)ml_local_esplus_test_get_error(error, sizeof(error));
+        fprintf(stderr, "ESPlus startup failed: state=%d error=%s\\n", state, error);
+    }
     assert(state == LOCAL_ESPLUS_RUNNING || state == LOCAL_ESPLUS_FINISHED);
     if (state == LOCAL_ESPLUS_RUNNING) {
         void (*block_next_sync)(void);
