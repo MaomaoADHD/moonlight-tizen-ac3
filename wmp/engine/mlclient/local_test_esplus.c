@@ -1633,7 +1633,7 @@ int ml_local_esplus_test_start(
 {
     int rc;
     if (video_x < 0 || video_y < 0 || video_width != 480 ||
-        video_height != 360 || viewport_width <= 0 || viewport_height <= 0 ||
+        video_height != 270 || viewport_width <= 0 || viewport_height <= 0 ||
         (int64_t)video_x + video_width > viewport_width ||
         (int64_t)video_y + video_height > viewport_height)
         return -18;
