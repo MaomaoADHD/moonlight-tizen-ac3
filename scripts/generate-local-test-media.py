@@ -388,7 +388,7 @@ def main() -> int:
     output_names = {
         "video": "LFE-SBR-video.h264", "eac3": "LFE-SBR-audio.eac3",
         "opus": "LFE-SBR-audio.opus", "video_index": "LFE-SBR-video-index.json",
-        "eeac3_index": "LFE-SBR-eac3-index.json", "opus_index": "LFE-SBR-opus-index.json",
+        "eac3_index": "LFE-SBR-eac3-index.json", "opus_index": "LFE-SBR-opus-index.json",
     }
     with tempfile.TemporaryDirectory(prefix="moonlight-local-test-media-") as temp_name:
         temp_dir = Path(temp_name)
@@ -398,8 +398,7 @@ def main() -> int:
                            int(videos[0]["width"]), int(videos[0]["height"]))
         eac3_data, eac3_index = build_audio_asset(ffmpeg, ffprobe, source, source_audio, "eac3", temp_dir, output_names["eac3"])
         opus_container = temp_dir / "generated-opus.mka"
-        opus_container = temp_dir / "generated-opus.mka"
-        transcode_audio_asset(ffmpeg, source, source_audio, "opus", opus_container)
+        transcode_opus_asset(ffmpeg, source, source_audio, opus_container)
         opus_streams = probe_json(ffprobe, "-show_streams", "-show_data", str(opus_container)).get("streams", [])
         if len(opus_streams) != 1 or opus_streams[0].get("codec_name") != "opus":
             raise RuntimeError("FFmpeg no ha generado una única pista Opus válida")
@@ -407,13 +406,13 @@ def main() -> int:
         opus_data, opus_index = build_audio_asset(ffmpeg, ffprobe, opus_container, opus_streams[0],
                                                   "opus", temp_dir, output_names["opus"])
         write_json(temp_dir / output_names["video_index"], video_index)
-        write_json(temp_dir / output_names["eac3_index"], ac3_index)
+        write_json(temp_dir / output_names["eac3_index"], eac3_index)
         write_json(temp_dir / output_names["opus_index"], opus_index)
 
         staged = {
             "video": video_data, "eac3": eac3_data, "opus": opus_data,
             "video_index": temp_dir / output_names["video_index"],
-            "ac3_index": temp_dir / output_names["ac3_index"],
+            "eac3_index": temp_dir / output_names["eac3_index"],
             "opus_index": temp_dir / output_names["opus_index"],
         }
         # Publish only after every stream and index has passed validation.
