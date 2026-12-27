@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "esplus_player.h"
+#include "../engine/mlclient/shared_av_scheduler.h"
 
 extern int __real_pthread_mutex_lock(pthread_mutex_t *mutex);
 extern int __real_pthread_mutex_unlock(pthread_mutex_t *mutex);
@@ -245,6 +246,7 @@ int esplus_opus_fallback_ready(void) { return 0; }
 void LiReportVideoRendererError(void) {}
 /* The lifecycle harness does not link the video feed implementation. */
 void VidEsplus_NotifyVideoReady(void) {}
+void VidEsplus_NotifyAudioQueued(void) {}
 
 #include "../engine/mlclient/dolby_pcm_decoder.h"
 #include "../engine/mlclient/engine_pulseaudio.h"
@@ -309,6 +311,27 @@ int real_esplus_opus_fallback_ready_unused(void);
 #include "../engine/mlclient/esplus_player.c"
 #undef esplus_opus_fallback_ready
 #undef esplus_audio_preroll_record
+
+static bool test_shared_av_scheduler_selection(void)
+{
+    if (wmp_av_scheduler_select(0, 0, 0, 0, 0) != WMP_AV_SCHEDULER_NONE)
+        return false;
+    if (wmp_av_scheduler_select(1, 100, 0, 0, 0) != WMP_AV_SCHEDULER_AUDIO)
+        return false;
+    if (wmp_av_scheduler_select(0, 0, 0, 1, 100) != WMP_AV_SCHEDULER_VIDEO)
+        return false;
+    if (wmp_av_scheduler_select(1, 90, 0, 1, 100) != WMP_AV_SCHEDULER_AUDIO)
+        return false;
+    if (wmp_av_scheduler_select(1, 110, 0, 1, 100) != WMP_AV_SCHEDULER_VIDEO)
+        return false;
+    if (wmp_av_scheduler_select(1, 100, 0, 1, 100) != WMP_AV_SCHEDULER_VIDEO)
+        return false;
+    if (wmp_av_scheduler_select(1, 10, 1, 1, 100) != WMP_AV_SCHEDULER_VIDEO)
+        return false;
+    if (wmp_av_scheduler_select(1, 10, 1, 0, 0) != WMP_AV_SCHEDULER_NONE)
+        return false;
+    return true;
+}
 
 static bool check_tracker_clean(bool *saw_ordered_pair)
 {
@@ -1239,6 +1262,10 @@ static bool run_concurrency_suite(void)
         return false;
     }
     bool ok = true;
+    if (!test_shared_av_scheduler_selection()) {
+        fprintf(stderr, "Shared A/V scheduler selection failed\n");
+        ok = false;
+    }
     if (!test_audio_pending_duration_limit()) { fprintf(stderr, "Audio pending duration limit failed\\n"); ok = false; }
     if (!test_metadata_callback_pairs_balance()) { fprintf(stderr, "Metadata callback pairs did not balance\n"); ok = false; }
     if (!test_begin_waits_for_producer()) { fprintf(stderr, "Begin did not drain producer\n"); ok = false; }

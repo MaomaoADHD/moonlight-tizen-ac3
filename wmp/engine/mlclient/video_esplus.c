@@ -18,6 +18,7 @@
 #include "VideoPtsOrigin.h"
 #include "esplus_stats.h"
 #include "esplus_player.h"
+#include "shared_av_scheduler.h"
 #include "mldiag.h"
 #include "mltrace.h"
 #include "video_pts.h"
@@ -99,6 +100,7 @@ static uint32_t s_video_transport_producers;
 static uint64_t s_video_transport_generation = 1;
 static int s_video_transport_transitioning;
 static int s_video_transport_submit_inflight;
+static int s_audio_pending_blocked;
 static uint32_t s_video_preroll_count;
 static int s_video_preroll_has_idr, s_video_preroll_notified;
 static uint64_t s_video_preroll_generation;
@@ -247,28 +249,25 @@ static void *video_transport_consumer(void *unused)
         uint64_t effective_pts_ns = 0;
         uint64_t accepted_submit_mono_ms = 0;
 
+        uint64_t audio_pts_ns = 0;
+        int audio_pending = 0;
+        int video_available = 0;
+
         pthread_mutex_lock(&s_video_transport_mutex);
-        while (!s_video_transport_stopping &&
-               (s_video_transport_transitioning || s_video_transport_paused ||
-                __atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE) ||
-                video_transport_queue_depth() == 0 ||
-                s_video_preroll_state != VIDEO_PREROLL_FEED_ENABLED ||
-                !esplus_video_feed_enabled())) {
-            if (s_video_transport_transitioning && !s_video_transport_paused &&
-                !s_video_transport_stopping &&
-                !__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE)) {
-                pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
-                continue;
-            }
-            if (!s_video_transport_paused &&
-                !__atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE) &&
-                (video_transport_queue_depth() == 0 ||
-                 s_video_preroll_state != VIDEO_PREROLL_FEED_ENABLED ||
-                 !esplus_video_feed_enabled())) {
-                pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
-                continue;
-            }
-            break;
+        for (;;) {
+            if (s_video_transport_stopping ||
+                s_video_transport_transitioning ||
+                s_video_transport_paused ||
+                __atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE))
+                break;
+
+            audio_pending = AudEsplus_PeekPendingAudioPts(&audio_pts_ns);
+            video_available = video_transport_queue_depth() != 0 &&
+                s_video_preroll_state == VIDEO_PREROLL_FEED_ENABLED &&
+                esplus_video_feed_enabled();
+            if ((audio_pending && !s_audio_pending_blocked) || video_available)
+                break;
+            pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
         }
 
         if (s_video_transport_stopping) {
@@ -301,9 +300,38 @@ static void *video_transport_consumer(void *unused)
             continue;
         }
 
-        if (s_video_transport_transitioning || !video_transport_peek(&entry)) {
+        if (s_video_transport_transitioning) {
             pthread_mutex_unlock(&s_video_transport_mutex);
             continue;
+        }
+
+        audio_pending = AudEsplus_PeekPendingAudioPts(&audio_pts_ns);
+        video_available = video_transport_peek(&entry) &&
+            s_video_preroll_state == VIDEO_PREROLL_FEED_ENABLED &&
+            esplus_video_feed_enabled();
+        /* Match the WGT merge rule: video wins equal-PTS ties. A transiently
+         * blocked audio head is bypassed so it cannot stall eligible video. */
+        {
+            int selected = wmp_av_scheduler_select(
+                audio_pending, audio_pts_ns, s_audio_pending_blocked,
+                video_available, video_available ? entry.packet.pts_ns : 0);
+            if (selected == WMP_AV_SCHEDULER_AUDIO) {
+                int audio_result;
+                s_video_transport_submit_inflight = 1;
+                pthread_mutex_unlock(&s_video_transport_mutex);
+                audio_result = AudEsplus_SubmitPendingAudio();
+                pthread_mutex_lock(&s_video_transport_mutex);
+                s_video_transport_submit_inflight = 0;
+                if (audio_result == 2)
+                    s_audio_pending_blocked = 1;
+                pthread_cond_broadcast(&s_video_transport_cond);
+                pthread_mutex_unlock(&s_video_transport_mutex);
+                continue;
+            }
+            if (selected != WMP_AV_SCHEDULER_VIDEO) {
+                pthread_mutex_unlock(&s_video_transport_mutex);
+                continue;
+            }
         }
         if (entry.generation != s_video_transport_generation) {
             video_transport_release_slot();
@@ -530,6 +558,7 @@ static int video_transport_start(void)
     s_video_transport_stopping = 0;
     s_video_transport_transitioning = 0;
     s_video_transport_submit_inflight = 0;
+    s_audio_pending_blocked = 0;
     ++s_video_transport_generation;
     s_video_preroll_generation = s_video_transport_generation;
     s_video_preroll_count = 0;
@@ -830,6 +859,7 @@ static void video_transport_pause(void)
 static void video_transport_resume(void)
 {
     pthread_mutex_lock(&s_video_transport_mutex);
+    s_audio_pending_blocked = 0;
     if (s_video_transport_running && !s_video_transport_stopping) {
         s_video_preroll_generation = s_video_transport_generation;
         s_video_preroll_count = 0;
@@ -948,6 +978,7 @@ void VidEsplus_EndSeek(int accepted)
     uint64_t generation;
 
     pthread_mutex_lock(&s_video_transport_mutex);
+    s_audio_pending_blocked = 0;
     if (s_video_transport_running && !s_video_transport_stopping &&
         s_video_transport_transitioning) {
         if (accepted) {
@@ -978,11 +1009,20 @@ void VidEsplus_EndSeek(int accepted)
         (unsigned long long)generation);
 }
 
+void VidEsplus_NotifyAudioQueued(void)
+{
+    pthread_mutex_lock(&s_video_transport_mutex);
+    s_audio_pending_blocked = 0;
+    pthread_cond_broadcast(&s_video_transport_cond);
+    pthread_mutex_unlock(&s_video_transport_mutex);
+}
+
 void VidEsplus_NotifyVideoReady(void)
 {
     uint64_t generation;
     uint32_t queued;
     pthread_mutex_lock(&s_video_transport_mutex);
+    s_audio_pending_blocked = 0;
     if (esplus_video_feed_enabled())
         s_video_preroll_state = VIDEO_PREROLL_FEED_ENABLED;
     generation = s_video_transport_generation;
