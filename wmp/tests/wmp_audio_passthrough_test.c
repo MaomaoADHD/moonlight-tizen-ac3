@@ -36,6 +36,16 @@ void esplus_audio_preroll_record(uint32_t bytes, uint32_t codec)
     (void)codec;
 }
 
+/* The isolated audio-routing harness has no video worker. Drain the shared
+ * audio FIFO here to model successful worker wakeups and retry boundaries. */
+void VidEsplus_NotifyAudioQueued(void)
+{
+    int result;
+    do {
+        result = AudEsplus_SubmitPendingAudio();
+    } while (result == 1 || result == -1);
+}
+
 void ml_engine_notify_audio_ready(void) {}
 void ml_engine_notify_surround_upmix_applied(uint64_t request_id, int enabled, int success)
 {
