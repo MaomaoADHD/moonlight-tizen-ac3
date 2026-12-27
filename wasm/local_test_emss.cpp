@@ -1284,7 +1284,15 @@ private:
                     setError("feeder_join_failed");
                     ok = false;
                 } else if (m_feeder.result < 0) {
-                    setError("packet_append_failed", m_feeder.result);
+                    if (m_feeder.result == -4 && m_feeder.submit_result != 0) {
+                        setError(
+                            m_feeder.submit_stream == ML_LOCAL_TEST_VIDEO
+                                ? "video_packet_append_failed"
+                                : "audio_packet_append_failed",
+                            m_feeder.submit_result);
+                    } else {
+                        setError("feeder_failed", m_feeder.result);
+                    }
                     ok = false;
                 }
             }
