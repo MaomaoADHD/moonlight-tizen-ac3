@@ -3785,12 +3785,18 @@ html:not(.streaming-active) body * {
 }
 
 
+.local-audio-test-dialog > .mdl-dialog__content {
+    padding-top: 5px;
+}
 .local-audio-test-instructions {
-    margin: 0 0 18px;
+    width: 640px;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0 auto 18px;
     color: var(--theme-text-primary);
     font-size: 1.45rem;
     line-height: 1.45;
-    text-align: center;
+    text-align: justify;
 }
 .local-audio-test-video-slot {
     margin-bottom: 18px;
