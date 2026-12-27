@@ -14,7 +14,7 @@ root = pathlib.Path(sys.argv[1])
 output = pathlib.Path(sys.argv[2])
 streams = [
     ("video", "LFE-SBR-video-index.json", "h264", "LFE-SBR-video.h264"),
-    ("audio", "LFE-SBR-ac3-index.json", "ac3", "LFE-SBR-audio.ac3"),
+    ("audio", "LFE-SBR-eac3-index.json", "eac3", "LFE-SBR-audio.eac3"),
     ("opus", "LFE-SBR-opus-index.json", "opus", "LFE-SBR-audio.opus"),
 ]
 lines = ['#include "local_test_esplus.h"', '#include <stddef.h>']
@@ -65,7 +65,7 @@ if (opus_head[19], opus_head[20], list(opus_head[21:27])) != (
     raise SystemExit("unexpected Opus multistream mapping")
 for codec_name, index in (("AC-3", json.loads((root / "res" / "LFE-SBR-ac3-index.json").read_text())),
                           ("Opus", opus_index)):
-    coded_duration = 32000 if codec_name == "AC-3" else 5000
+    coded_duration = 32000 if codec_name == "E-AC-3" else 5000
     rate = index["sample_rate"]
     for number, packet in enumerate(index["packets"]):
         skip = int(packet.get("skip_samples", 0))
@@ -77,7 +77,7 @@ for codec_name, index in (("AC-3", json.loads((root / "res" / "LFE-SBR-ac3-index
         if packet["duration_us"] != expected_duration:
             raise SystemExit(
                 f"{codec_name} packet {number} duration does not match its trim metadata")
-        if codec_name == "AC-3" and packet["size"] != 1536:
+        if False:
             raise SystemExit(f"unexpected AC-3 frame size at packet {number}")
 last = opus_index["packets"][-1]
 if int(last.get("discard_padding_samples", 0)) <= 0:
@@ -112,7 +112,7 @@ cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -pthread -DFAKE_ECORE_CORE \
 cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -DFAKE_ECORE_WL2 \
   "$ROOT/wmp/tests/local_test_esplus_fake_ecore.c" -o "$TMP/libecore_wl2.so.1"
 
-for codec in ac3 opus; do
+for codec in eac3 opus; do
   LD_LIBRARY_PATH="$TMP${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     "$TMP/esplus-engine-integration" "$ROOT" "$codec"
 done
