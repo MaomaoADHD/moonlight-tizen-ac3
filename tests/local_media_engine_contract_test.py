@@ -220,7 +220,7 @@ valid_duration, skipped, discarded = generator_module.packet_valid_duration_us(
 require((valid_duration, skipped, discarded) == (2917, 0, 100),
         "100 Opus end-trim samples must shorten a 5 ms packet")
 require(generator_module.packet_valid_duration_us(32000, [], 48000, "eac3") ==
-        (32000, 0, 0), "AC-3 packet duration must remain unchanged")
+        (32000, 0, 0), "E-AC-3 packet duration must remain unchanged")
 require(generator_module.packet_valid_duration_us(
     5000, [{"side_data_type": "Skip Samples", "skip_samples": 10,
             "discard_padding": 100}], 48000, "opus-trim") == (2708, 10, 100),
