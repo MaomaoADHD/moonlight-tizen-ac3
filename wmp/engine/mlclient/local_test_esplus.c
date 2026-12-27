@@ -815,9 +815,19 @@ static int submit_packet(void *opaque, const ml_local_test_packet *packet)
         test->pending_audio_count = 0;
     }
 
-    return packet->stream == ML_LOCAL_TEST_AUDIO
-        ? submit_audio_packet(test, packet)
-        : submit_native_packet(test, packet);
+    {
+        int result = packet->stream == ML_LOCAL_TEST_AUDIO
+            ? submit_audio_packet(test, packet)
+            : submit_native_packet(test, packet);
+        if (result == 0 && packet->stream == ML_LOCAL_TEST_VIDEO && test->started) {
+            /* RUNNING begins only after ESPlus accepts its first video packet. */
+            int expected_state = LOCAL_ESPLUS_STARTING;
+            (void)atomic_compare_exchange_strong_explicit(
+                &test->state, &expected_state, LOCAL_ESPLUS_RUNNING,
+                memory_order_acq_rel, memory_order_acquire);
+        }
+        return result;
+    }
 }
 
 enum {
@@ -1196,12 +1206,6 @@ static void *worker_main(void *opaque)
         goto done;
     }
     pthread_mutex_unlock(&test->feeder_mutex);
-    {
-        int expected_state = LOCAL_ESPLUS_STARTING;
-        (void)atomic_compare_exchange_strong_explicit(
-            &test->state, &expected_state, LOCAL_ESPLUS_RUNNING,
-            memory_order_acq_rel, memory_order_acquire);
-    }
     if (ml_local_test_feeder_join(&test->feeder) != 0 ||
         test->feeder.result < 0) {
         if (!atomic_load_explicit(&test->stop_requested, memory_order_acquire))
