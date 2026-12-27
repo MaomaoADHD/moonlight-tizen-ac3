@@ -3653,7 +3653,7 @@ html:not(.streaming-active) body * {
 .local-audio-test-dialog .mdl-dialog__content { color: var(--theme-text-primary); }
 .local-audio-test-video-slot {
     width: 480px;
-    height: 360px;
+    height: 270px;
     max-width: 100%;
     margin: 16px auto 24px;
     padding: 0;
