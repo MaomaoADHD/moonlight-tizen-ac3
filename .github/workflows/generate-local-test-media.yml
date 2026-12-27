@@ -81,8 +81,10 @@ jobs:
           opus = json.loads(Path("res/LFE-SBR-opus-index.json").read_text(encoding="utf-8"))
           assert opus["opus_head"]["channels"] == 6
           assert opus["sample_rate"] == 48000 and opus["channels"] == 6
+          assert opus["channel_layout"] == "5.1"
           eac3 = json.loads(Path("res/LFE-SBR-eac3-index.json").read_text(encoding="utf-8"))
           assert eac3["sample_rate"] == 48000 and eac3["channels"] == 6
+          assert eac3["channel_layout"] == "5.1(side)"
           for codec, index in (("eac3", eac3), ("opus", opus)):
               coded_duration = 32000 if codec == "eac3" else 5000
               rate = index["sample_rate"]
