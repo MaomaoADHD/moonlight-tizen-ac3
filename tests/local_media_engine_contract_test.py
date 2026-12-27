@@ -201,7 +201,7 @@ spec = importlib.util.spec_from_file_location(
 generator_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(generator_module)
 generator_source = (ROOT / "scripts/generate-local-test-media.py").read_text()
-require('" -fps_mode", "passthrough"' in generator_source and
+require('"-fps_mode", "passthrough"' in generator_source and
         '"frame_rate_conversion": "none"' in generator_source and
         '"negate"' not in generator_source and
         '"frame_rate": str(frame_rate)' in generator_source,
