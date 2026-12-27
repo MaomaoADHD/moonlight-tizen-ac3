@@ -201,10 +201,10 @@ test -s "$wmp_service_project/shared/res/WmpService.png"
 # shared/res tree through their respective Tizen APIs.
 local_test_assets=(
   LFE-SBR-video.h264
-  LFE-SBR-audio.ac3
+  LFE-SBR-audio.eac3
   LFE-SBR-audio.opus
   LFE-SBR-video-index.json
-  LFE-SBR-ac3-index.json
+  LFE-SBR-eac3-index.json
   LFE-SBR-opus-index.json
 )
 mkdir -p "$wmp_service_project/shared/res/local-test"
@@ -258,10 +258,10 @@ files:
   - res/lib/libmlengine_tizen10.so
   - shared/res/WmpService.png
   - shared/res/local-test/LFE-SBR-video.h264
-  - shared/res/local-test/LFE-SBR-audio.ac3
+  - shared/res/local-test/LFE-SBR-audio.eac3
   - shared/res/local-test/LFE-SBR-audio.opus
   - shared/res/local-test/LFE-SBR-video-index.json
-  - shared/res/local-test/LFE-SBR-ac3-index.json
+  - shared/res/local-test/LFE-SBR-eac3-index.json
   - shared/res/local-test/LFE-SBR-opus-index.json
 deps: []
 YAML
@@ -364,7 +364,7 @@ with zipfile.ZipFile(sys.argv[1]) as package:
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
     if configuration == "Release" and pdb_files:
         raise SystemExit("Release WMP TPK contains forbidden debug symbol files: " + ", ".join(pdb_files))
-    required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "shared/res/WmpService.png", "tizen-manifest.xml", "shared/res/local-test/LFE-SBR-video.h264", "shared/res/local-test/LFE-SBR-audio.ac3", "shared/res/local-test/LFE-SBR-audio.opus", "shared/res/local-test/LFE-SBR-video-index.json", "shared/res/local-test/LFE-SBR-ac3-index.json", "shared/res/local-test/LFE-SBR-opus-index.json"}
+    required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "shared/res/WmpService.png", "tizen-manifest.xml", "shared/res/local-test/LFE-SBR-video.h264", "shared/res/local-test/LFE-SBR-audio.eac3", "shared/res/local-test/LFE-SBR-audio.opus", "shared/res/local-test/LFE-SBR-video-index.json", "shared/res/local-test/LFE-SBR-eac3-index.json", "shared/res/local-test/LFE-SBR-opus-index.json"}
     missing = sorted(required - names)
     if missing:
         raise SystemExit("WMP TPK is missing: " + ", ".join(missing))
@@ -634,10 +634,10 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         "res/lib/libmlengine_tizen10.so",
         "shared/res/WmpService.png",
         "shared/res/local-test/LFE-SBR-video.h264",
-        "shared/res/local-test/LFE-SBR-audio.ac3",
+        "shared/res/local-test/LFE-SBR-audio.eac3",
         "shared/res/local-test/LFE-SBR-audio.opus",
         "shared/res/local-test/LFE-SBR-video-index.json",
-        "shared/res/local-test/LFE-SBR-ac3-index.json",
+        "shared/res/local-test/LFE-SBR-eac3-index.json",
         "shared/res/local-test/LFE-SBR-opus-index.json",
         "res/wgt/config.xml", "res/wgt/index.html",
         "res/wgt/moonlight-wasm.js", "res/wgt/moonlight-wasm.wasm",
@@ -650,10 +650,10 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         "res/wgt/static/res/" + name
         for name in (
             "LFE-SBR-video.h264",
-            "LFE-SBR-audio.ac3",
+            "LFE-SBR-audio.eac3",
             "LFE-SBR-audio.opus",
             "LFE-SBR-video-index.json",
-            "LFE-SBR-ac3-index.json",
+            "LFE-SBR-eac3-index.json",
             "LFE-SBR-opus-index.json",
         )
         if "res/wgt/static/res/" + name in names
