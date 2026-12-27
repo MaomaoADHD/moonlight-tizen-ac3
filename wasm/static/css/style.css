@@ -3735,3 +3735,102 @@ html:not(.streaming-active) body * {
     .mdl-dialog.local-audio-test-dialog { width: calc(100vw - 32px); }
     .local-audio-test-track { gap: 12px; }
 }
+
+
+/* Local sound test dialog refinements. Keep these rules scoped to this dialog. */
+.mdl-dialog.local-audio-test-dialog > .mdl-dialog__title {
+    text-align: center;
+}
+.local-audio-test-instructions {
+    margin: 0 0 18px;
+    color: var(--theme-text-primary);
+    font-size: 1.3rem;
+    line-height: 1.45;
+    text-align: center;
+}
+.local-audio-test-video-slot {
+    margin-bottom: 18px;
+}
+.local-audio-test-codec-menu {
+    width: 480px;
+    max-width: 100%;
+}
+#selectLocalAudioTestCodec {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    text-indent: 0;
+    padding: 0 20px;
+    white-space: nowrap;
+}
+.localAudioTestCodecMenu {
+    width: 100% !important;
+    min-width: 0;
+    height: auto !important;
+    max-height: none !important;
+}
+.local-audio-test-menu-container {
+    width: 480px !important;
+    max-width: calc(100vw - 48px) !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+}
+.local-audio-test-menu-container .mdl-menu__outline {
+    width: 100% !important;
+}
+.localAudioTestCodecMenu .mdl-menu__item {
+    min-height: 48px;
+    height: auto;
+    line-height: 48px;
+    padding: 0 16px;
+    text-indent: 0;
+    white-space: nowrap;
+    font-size: 1.3rem;
+}
+.local-audio-test-status,
+.local-audio-test-error {
+    font-size: 1.2rem;
+    line-height: 1.45;
+}
+.local-audio-test-error {
+    box-sizing: border-box;
+    width: 100%;
+    max-height: 220px;
+    margin: 12px 0 0;
+    padding: 12px 16px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+.local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon .material-icons {
+    display: block;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    line-height: 1;
+    vertical-align: middle;
+}
+#localAudioTestBtn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+#localAudioTestBtn .navigation-button-icons {
+    display: block;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    line-height: 1;
+    text-align: center;
+    vertical-align: middle;
+}
