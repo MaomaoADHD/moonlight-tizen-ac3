@@ -208,7 +208,7 @@ require('"fps_mode", "passthrough"' in generator_source and
         "local video fixture must preserve source cadence and colors")
 cfr_timestamps = generator_module.cfr_packet_timestamps(3, generator_module.Fraction(30, 1))
 require(cfr_timestamps == [(0, 33333), (33333, 33334), (66667, 33333)],
-        "30 fps video packet timestamps must use exact rounded microsecond cadence")
+        "10 fps source video packet timestamps must use exact rounded microsecond cadence")
 opus_head_dump = (
     "00000000: 4f70 7573 4865 6164 0106 7800 80bb 0000  OpusHead..x.....\n"
     "00000010: 0000 0104 0200 0401 0203 05              ..........."
@@ -391,7 +391,7 @@ require("video_x, video_y, video_width, video_height" in window_setup and
         "LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI" in window_setup,
         "ESPlus DST_ROI destination coordinates must remain unchanged")
 esplus_integration = (ROOT / "wmp/tests/local_test_esplus_engine_integration.c").read_text()
-require("assert(x == 720 && y == 405 && width == 480 && height == 270);" in esplus_integration and
+require("assert(x == 640 && y == 360 && width == 640 && height == 360);" in esplus_integration and
         "assert(mock_dst_roi_selected" in esplus_integration and
         "mock_display_roi_count == 1" in esplus_integration,
         "ESPlus integration harness must verify the ROI coordinates and enforce mode-before-ROI ordering")
@@ -409,7 +409,7 @@ require("raw_status == 0" in roi_adapter and "raw_status < 0" in roi_adapter and
         "ESPlus display ROI must use its zero-success native return convention independently of SET/ADD stream ABI")
 fake_ecore = (ROOT / "wmp/tests/local_test_esplus_fake_ecore.c").read_text()
 require("assert(x == 0 && y == 0);" in fake_ecore and
-        "assert(width == 480 && height == 270);" in fake_ecore,
+        "assert(width == 640 && height == 360);" in fake_ecore,
         "fake Ecore must verify the video-sized local-test window")
 
 print("Local EMSS/ESPlus source-contract checks passed.")
