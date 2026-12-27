@@ -62,6 +62,7 @@ require("avcodec_find_decoder(AV_CODEC_ID_OPUS)" in emss and
         "EMSS must verify FFmpeg and platform track capabilities before conversion initialization")
 require("ml_audio_resolve_route(" in route_policy_impl and
         "ML_AUDIO_SOURCE_EAC3_51" in route_policy and
+        "request->source != ML_AUDIO_SOURCE_EAC3_51" in route_policy_impl and
         "ML_AUDIO_PROCESS_EAC3_TO_PCM" in route_policy_impl and
         "ML_AUDIO_ENGINE_EMSS" in route_policy,
         "the shared deterministic route policy must remain the production resolver contract")
