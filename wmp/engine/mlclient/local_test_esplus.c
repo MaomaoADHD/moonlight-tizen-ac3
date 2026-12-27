@@ -46,6 +46,50 @@ typedef struct {
     int rc;
 } local_window_request;
 
+/*
+ * Samsung TV video display rectangles use a fixed 1920x1080 coordinate
+ * space, independently of the WebApp viewport and the physical panel mode.
+ * The Wayland screen size is used to create the fullscreen shell window only;
+ * it must not scale the ESPlus video-plane destination rectangle.
+ */
+#define LOCAL_ESPLUS_DISPLAY_WIDTH 1920
+#define LOCAL_ESPLUS_DISPLAY_HEIGHT 1080
+
+static int map_video_rect_to_display(const local_window_request *request,
+                                     int *x, int *y, int *width, int *height)
+{
+    int64_t mapped_x, mapped_y, mapped_width, mapped_height;
+
+    if (!request || !x || !y || !width || !height ||
+        request->viewport_width <= 0 || request->viewport_height <= 0 ||
+        request->x < 0 || request->y < 0 ||
+        request->width <= 0 || request->height <= 0 ||
+        (int64_t)request->x + request->width > request->viewport_width ||
+        (int64_t)request->y + request->height > request->viewport_height)
+        return -1;
+
+    mapped_x = ((int64_t)request->x * LOCAL_ESPLUS_DISPLAY_WIDTH +
+                request->viewport_width / 2) / request->viewport_width;
+    mapped_y = ((int64_t)request->y * LOCAL_ESPLUS_DISPLAY_HEIGHT +
+                request->viewport_height / 2) / request->viewport_height;
+    mapped_width = ((int64_t)request->width * LOCAL_ESPLUS_DISPLAY_WIDTH +
+                    request->viewport_width / 2) / request->viewport_width;
+    mapped_height = ((int64_t)request->height * LOCAL_ESPLUS_DISPLAY_HEIGHT +
+                     request->viewport_height / 2) / request->viewport_height;
+
+    if (mapped_x < 0 || mapped_y < 0 ||
+        mapped_width <= 0 || mapped_height <= 0 ||
+        mapped_x + mapped_width > LOCAL_ESPLUS_DISPLAY_WIDTH ||
+        mapped_y + mapped_height > LOCAL_ESPLUS_DISPLAY_HEIGHT)
+        return -1;
+
+    *x = (int)mapped_x;
+    *y = (int)mapped_y;
+    *width = (int)mapped_width;
+    *height = (int)mapped_height;
+    return 0;
+}
+
 typedef struct {
     void *ecore_lib;
     void *ecore_wl2_lib;
@@ -547,6 +591,12 @@ static void *create_window_main(void *opaque)
     int video_x, video_y, video_width, video_height;
     wmp_esplus_call_result_t result;
 
+    if (map_video_rect_to_display(request, &video_x, &video_y,
+                                 &video_width, &video_height) != 0) {
+        request->rc = -5;
+        return NULL;
+    }
+
     if (ctx->ecore_wl2_init() <= 0) {
         request->rc = -1;
         return NULL;
@@ -579,28 +629,6 @@ static void *create_window_main(void *opaque)
     ctx->display_flush(ctx->display);
     if (ctx->display_sync) ctx->display_sync(ctx->display);
 
-    if (request->viewport_width <= 0 || request->viewport_height <= 0 ||
-        request->x < 0 || request->y < 0 ||
-        request->width <= 0 || request->height <= 0 ||
-        (int64_t)request->x + request->width > request->viewport_width ||
-        (int64_t)request->y + request->height > request->viewport_height) {
-        request->rc = -5;
-        return NULL;
-    }
-    video_x = (int)(((int64_t)request->x * screen_width +
-                     request->viewport_width / 2) / request->viewport_width);
-    video_y = (int)(((int64_t)request->y * screen_height +
-                     request->viewport_height / 2) / request->viewport_height);
-    video_width = (int)(((int64_t)request->width * screen_width +
-                         request->viewport_width / 2) / request->viewport_width);
-    video_height = (int)(((int64_t)request->height * screen_height +
-                          request->viewport_height / 2) / request->viewport_height);
-    if (video_x < 0 || video_y < 0 || video_width <= 0 || video_height <= 0 ||
-        (int64_t)video_x + video_width > screen_width ||
-        (int64_t)video_y + video_height > screen_height) {
-        request->rc = -5;
-        return NULL;
-    }
     result = wmp_esplus_adapter_set_ecore_display(
         &g_test.adapter, 1 /* OVERLAY */, ctx->window,
         video_x, video_y, video_width, video_height);

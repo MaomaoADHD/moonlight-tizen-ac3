@@ -103,8 +103,8 @@ void ecore_wl2_display_flush(void *display) { (void)display; }
 void ecore_wl2_display_screen_size_get(void *display, int *width, int *height)
 {
     (void)display;
-    if (width) *width = 1920;
-    if (height) *height = 1080;
+    if (width) *width = 3840;
+    if (height) *height = 2160;
 }
 void ecore_wl2_display_sync(void *display) { (void)display; }
 #endif

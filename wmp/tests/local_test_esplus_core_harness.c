@@ -222,6 +222,29 @@ static void test_pulseaudio_route_uses_decoder_without_esplus_audio_track(void)
     assert(fake_pulseaudio_write_calls == 1);
 }
 
+static void test_video_rect_maps_to_fixed_tv_video_coordinates(void)
+{
+    local_window_request request = {
+        720, 360, 480, 360, 1920, 1080, 0
+    };
+    int x = -1, y = -1, width = -1, height = -1;
+
+    assert(map_video_rect_to_display(&request, &x, &y, &width, &height) == 0);
+    assert(x == 720 && y == 360 && width == 480 && height == 360);
+
+    request.x = 480;
+    request.y = 240;
+    request.width = 320;
+    request.height = 240;
+    request.viewport_width = 1280;
+    request.viewport_height = 720;
+    assert(map_video_rect_to_display(&request, &x, &y, &width, &height) == 0);
+    assert(x == 720 && y == 360 && width == 480 && height == 360);
+
+    request.x = 1200;
+    assert(map_video_rect_to_display(&request, &x, &y, &width, &height) != 0);
+}
+
 static void test_audio_preroll_waits_for_video_start(void)
 {
     static const uint8_t audio_bytes[] = { 0x11, 0x22 };
@@ -365,6 +388,7 @@ static void test_stop_during_startup_wakes_waiters(void)
 
 int main(void)
 {
+    test_video_rect_maps_to_fixed_tv_video_coordinates();
     test_audio_preroll_waits_for_video_start();
     test_opus_pcm_route_uses_pre_skip_and_converted_packets();
     test_opus_eac3_route_uses_pre_skip_and_encoder_timeline();
