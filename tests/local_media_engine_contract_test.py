@@ -85,6 +85,10 @@ require("m_opusPcmDecoder.Decode(" in emss and
         "input.skip_samples, input.discard_padding_samples" in emss and
         "m_opusPreSkipSamples" in emss,
         "EMSS local conversion must preserve Opus pre-skip and packet trim metadata")
+require("m_audioPacketSubmitted.store(false)" in emss and
+        "!self->m_audioPacketSubmitted.exchange(true)" in emss and
+        "packet->keyframe != 0 ||" in emss,
+        "the first packet submitted to a newly opened EMSS audio track must be marked as a keyframe for both compressed and converted audio")
 require(emss.count("AppendPacketAsync(emssPacket)") == 2,
         "EMSS audio and video must both use AppendPacketAsync")
 require("OnSessionIdChanged(SessionId id)" in emss and
