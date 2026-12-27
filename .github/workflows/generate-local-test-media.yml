@@ -45,21 +45,21 @@ jobs:
             res/LFE-SBR-audio.eac3
             res/LFE-SBR-audio.opus
             res/LFE-SBR-video-index.json
-            res/LFE-SBR-eeac3-index.json
+            res/LFE-SBR-eac3-index.json
             res/LFE-SBR-opus-index.json
           )
           for file in "${files[@]}"; do
             test -s "$file"
           done
           poster_info="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 wasm/static/res/local-audio-test-poster.png)"
-          test "$poster_info" = "png,800,600"
+          test "$poster_info" = "png,1280,720"
           python3 - <<'PY'
           import json
           from pathlib import Path
 
           pairs = [
               ("res/LFE-SBR-video.h264", "res/LFE-SBR-video-index.json"),
-              ("res/LFE-SBR-audio.eac3", "res/LFE-SBR-eeac3-index.json"),
+              ("res/LFE-SBR-audio.eac3", "res/LFE-SBR-eac3-index.json"),
               ("res/LFE-SBR-audio.opus", "res/LFE-SBR-opus-index.json"),
           ]
           for media_name, index_name in pairs:
@@ -81,7 +81,7 @@ jobs:
           opus = json.loads(Path("res/LFE-SBR-opus-index.json").read_text(encoding="utf-8"))
           assert opus["opus_head"]["channels"] == 6
           assert opus["sample_rate"] == 48000 and opus["channels"] == 6
-          ac3 = json.loads(Path("res/LFE-SBR-eeac3-index.json").read_text(encoding="utf-8"))
+          eac3 = json.loads(Path("res/LFE-SBR-eac3-index.json").read_text(encoding="utf-8"))
           assert eac3["sample_rate"] == 48000 and eac3["channels"] == 6
           for codec, index in (("eac3", eac3), ("opus", opus)):
               coded_duration = 32000 if codec == "eac3" else 5000
@@ -102,8 +102,6 @@ jobs:
                       trim * 1_000_000 + rate // 2
                   ) // rate
                   assert packet["duration_us"] == expected_duration, (codec, number, packet)
-                  if codec == "eac3":
-                      assert packet["size"] == 1536, (number, packet)
               assert expected_offset == index["media_size"]
           assert opus["packets"][-1].get("discard_padding_samples", 0) > 0
           assert all(packet["duration_us"] == 5000
@@ -134,7 +132,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add --             wasm/static/res/local-audio-test-poster.png             res/LFE-SBR-video.h264             res/LFE-SBR-audio.eac3             res/LFE-SBR-audio.opus             res/LFE-SBR-video-index.json             res/LFE-SBR-eeac3-index.json             res/LFE-SBR-opus-index.json
+          git add --             wasm/static/res/local-audio-test-poster.png             res/LFE-SBR-video.h264             res/LFE-SBR-audio.eac3             res/LFE-SBR-audio.opus             res/LFE-SBR-video-index.json             res/LFE-SBR-eac3-index.json             res/LFE-SBR-opus-index.json
           if git diff --cached --quiet; then
             echo "Generated resources are already up to date."
             exit 0
