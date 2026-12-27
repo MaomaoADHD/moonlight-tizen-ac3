@@ -557,7 +557,8 @@ public:
         const bool compressedRoute =
             m_audioRoute.processing == ML_AUDIO_PROCESS_NONE &&
             (m_audioRoute.output_format == ML_AUDIO_OUTPUT_OPUS ||
-             m_audioRoute.output_format == ML_AUDIO_OUTPUT_AC3);
+             m_audioRoute.output_format == ML_AUDIO_OUTPUT_AC3 ||
+             m_audioRoute.output_format == ML_AUDIO_OUTPUT_EAC3);
         const bool convertedOpusRoute =
             audioCodec == 2 &&
             ((m_audioRoute.processing == ML_AUDIO_PROCESS_OPUS_TO_PCM &&
@@ -566,7 +567,7 @@ public:
               m_audioRoute.output_format == ML_AUDIO_OUTPUT_EAC3));
         if (!compressedRoute && !convertedOpusRoute) {
             // The resolver's decision is authoritative. This worker currently
-            // executes compressed OPUS/AC-3 and converted Opus->PCM/E-AC-3.
+            // executes compressed OPUS/AC-3/E-AC-3 and converted Opus->PCM/E-AC-3.
             // Every other route fails closed; it is never changed to passthrough.
             return -24;
         }
