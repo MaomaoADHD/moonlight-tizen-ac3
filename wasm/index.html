@@ -92,6 +92,12 @@
 
     </div>
   </div>
+  <div id="settings-transition-overlay" aria-hidden="true">
+    <div id="wasmSpinner" class="mdl-progress mdl-js-progress mdl-progress__indeterminate">
+      <img src="static/res/ic_moonlight_logo.svg" id="wasmSpinnerLogo">
+      <h4 id="wasmSpinnerMessage"></h4>
+    </div>
+  </div>
   <div id="stream-transition-layer" aria-hidden="true">
     <canvas id="stream-transition-frame" width="0" height="0" aria-hidden="true"></canvas>
     <div id="loadingSpinner" class="loading-spinner">
@@ -1028,13 +1034,7 @@
       <div id="listener"></div>
     </main>
   </div>
-    <div id="settings-transition-overlay" aria-hidden="true">
-      <div id="wasmSpinner" class="mdl-progress mdl-js-progress mdl-progress__indeterminate">
-        <img src="static/res/ic_moonlight_logo.svg" id="wasmSpinnerLogo">
-        <h4 id="wasmSpinnerMessage"></h4>
-      </div>
     </div>
-  </div>
   <div id="stream-diagnostics-layer">
     <div id="connection-warnings"></div>
     <div id="performance-stats"></div>
