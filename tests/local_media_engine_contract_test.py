@@ -48,7 +48,9 @@ require("addAudioTrack() && resolveAudioTrackCapability() && prepareAudioRoute()
         "m_opusPcmDecoder.InitializeOpus(" in emss and
         "m_opusDolbyTranscoder.Initialize(" in emss,
         "EMSS local test must execute the resolved PCM/E-AC-3 conversion route instead of rejecting it")
-require("const bool convertedOpusRoute" in emss and
+require("ML_AUDIO_SOURCE_EAC3_51" in emss and
+        'audioCodec == 1 ? "eac3" : "opus"' in emss and
+        "const bool convertedOpusRoute" in emss and
         "ML_AUDIO_PROCESS_OPUS_TO_PCM" in emss and
         "ML_AUDIO_PROCESS_OPUS_TO_EAC3" in emss and
         "!compressedRoute && !convertedOpusRoute" in emss,
@@ -59,6 +61,8 @@ require("avcodec_find_decoder(AV_CODEC_ID_OPUS)" in emss and
         "m_audioRoute.runtime_requirements != 0" in emss,
         "EMSS must verify FFmpeg and platform track capabilities before conversion initialization")
 require("ml_audio_resolve_route(" in route_policy_impl and
+        "ML_AUDIO_SOURCE_EAC3_51" in route_policy and
+        "ML_AUDIO_PROCESS_EAC3_TO_PCM" in route_policy_impl and
         "ML_AUDIO_ENGINE_EMSS" in route_policy,
         "the shared deterministic route policy must remain the production resolver contract")
 
@@ -140,6 +144,7 @@ require("prepare_audio_route(test)" in esplus and
         "ESPlus local test must execute the resolved PCM/E-AC-3/PulseAudio route without substituting DIRECT")
 require("dolby_pcm_decoder_has_opus_decoder()" in esplus and
         "dolby_pcm_decoder_has_ac3_decoder()" in esplus and
+        "dolby_pcm_decoder_has_eac3_decoder()" in esplus and
         "opus_eac3_transcoder_has_eac3_encoder()" in esplus and
         "pulseaudio_backend_probe()" in esplus and
         "audio_route.runtime_requirements != 0" in esplus,
@@ -195,10 +200,11 @@ spec = importlib.util.spec_from_file_location(
 generator_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(generator_module)
 generator_source = (ROOT / "scripts/generate-local-test-media.py").read_text()
-require('"fps=30,negate"' in generator_source and
-        '"frame_rate": "30"' in generator_source and
-        '"frame_rate_conversion": "duplicate"' in generator_source,
-        "local video fixture must duplicate source frames to a fixed 30 fps")
+require('"fps_mode", "passthrough"' in generator_source and
+        '"frame_rate_conversion": "none"' in generator_source and
+        '"negate"' not in generator_source and
+        '"frame_rate": str(frame_rate)' in generator_source,
+        "local video fixture must preserve source cadence and colors")
 cfr_timestamps = generator_module.cfr_packet_timestamps(3, generator_module.Fraction(30, 1))
 require(cfr_timestamps == [(0, 33333), (33333, 33334), (66667, 33333)],
         "30 fps video packet timestamps must use exact rounded microsecond cadence")
@@ -213,7 +219,7 @@ valid_duration, skipped, discarded = generator_module.packet_valid_duration_us(
     5000, [{"side_data_type": "Skip Samples", "discard_padding": 100}], 48000, "opus-last")
 require((valid_duration, skipped, discarded) == (2917, 0, 100),
         "100 Opus end-trim samples must shorten a 5 ms packet")
-require(generator_module.packet_valid_duration_us(32000, [], 48000, "ac3") ==
+require(generator_module.packet_valid_duration_us(32000, [], 48000, "eac3") ==
         (32000, 0, 0), "AC-3 packet duration must remain unchanged")
 require(generator_module.packet_valid_duration_us(
     5000, [{"side_data_type": "Skip Samples", "skip_samples": 10,
@@ -332,8 +338,8 @@ host_protocol = (ROOT / "wmp/dotnet-host/HostProtocol.cs").read_text()
 engine_api = (ROOT / "wmp/dotnet-host/EngineApi.cs").read_text()
 html = (ROOT / "wasm/index.html").read_text()
 for asset_name in (
-    "LFE-SBR-video.h264", "LFE-SBR-audio.ac3", "LFE-SBR-audio.opus",
-    "LFE-SBR-video-index.json", "LFE-SBR-ac3-index.json",
+    "LFE-SBR-video.h264", "LFE-SBR-audio.eac3", "LFE-SBR-audio.opus",
+    "LFE-SBR-video-index.json", "LFE-SBR-eac3-index.json",
     "LFE-SBR-opus-index.json",
 ):
     require(asset_name in asset_bridge and asset_name in host_protocol,
