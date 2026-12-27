@@ -58,8 +58,14 @@
     var waitForStart = startPromise ? startPromise.catch(function() {}) : Promise.resolve();
     operationPromise = waitForStart.then(function() {
       return global.MoonlightLocalAudioTest.stop();
-    }).then(function() {
-      return pollUntilStopped(Date.now() + 20000);
+    }).then(function(stopResult) {
+      return pollUntilStopped(Date.now() + 20000).then(function(result) {
+        // ESPlus releases its WMP lease only after terminal status, so the
+        // subsequent state query is idle. Preserve that terminal result here.
+        if (result.state === 0 && stopResult && typeof stopResult.state === 'number')
+          return stopResult;
+        return result;
+      });
     }).then(function(result) {
       startPromise = null;
       if (result.state === 5 || result.error) showError(result.error || t('The local sound test could not be completed.'));
