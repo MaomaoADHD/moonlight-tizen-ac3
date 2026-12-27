@@ -3674,6 +3674,28 @@ html:not(.streaming-active) body * {
     object-fit: contain;
     background: #000;
 }
+.local-audio-test-spinner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 52px;
+    height: 52px;
+    margin: -26px 0 0 -26px;
+    box-sizing: border-box;
+    border: 5px solid rgba(255, 255, 255, 0.28);
+    border-top-color: var(--theme-accent);
+    border-radius: 50%;
+    animation: local-audio-test-spin 0.8s linear infinite;
+    pointer-events: none;
+    z-index: 2;
+}
+.local-audio-test-spinner[hidden] {
+    display: none !important;
+}
+@keyframes local-audio-test-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
 .local-audio-test-track {
     display: flex;
     align-items: center;
@@ -3801,7 +3823,6 @@ html:not(.streaming-active) body * {
     white-space: nowrap;
     font-size: 1.3rem;
 }
-.local-audio-test-status,
 .local-audio-test-error {
     font-size: 1.2rem;
     line-height: 1.45;
