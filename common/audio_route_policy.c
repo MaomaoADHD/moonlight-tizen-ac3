@@ -295,7 +295,8 @@ ml_audio_route_status ml_audio_resolve_route(
     if ((request->engine != ML_AUDIO_ENGINE_EMSS &&
          request->engine != ML_AUDIO_ENGINE_ESPLUS) ||
         (request->source != ML_AUDIO_SOURCE_OPUS_51 &&
-         request->source != ML_AUDIO_SOURCE_AC3_51) ||
+         request->source != ML_AUDIO_SOURCE_AC3_51 &&
+         request->source != ML_AUDIO_SOURCE_EAC3_51) ||
         request->channels != 6 || request->sample_rate != 48000 ||
         (request->requested_output_channels != 2 &&
          request->requested_output_channels != 6 &&
