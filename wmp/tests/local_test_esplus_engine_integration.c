@@ -296,11 +296,11 @@ int main(int argc, char **argv)
 
         wait_ms(300);
         assert(__atomic_load_n(&g_test.video_submitted, __ATOMIC_ACQUIRE));
-        block_next_sync = (void (*)(void))dlsym(
+        *(void **)(&block_next_sync) = dlsym(
             g_test.ecore.ecore_lib, "fake_ecore_block_next_sync");
-        wait_for_sync = (int (*)(unsigned))dlsym(
+        *(void **)(&wait_for_sync) = dlsym(
             g_test.ecore.ecore_lib, "fake_ecore_wait_for_sync");
-        release_sync = (void (*)(void))dlsym(
+        *(void **)(&release_sync) = dlsym(
             g_test.ecore.ecore_lib, "fake_ecore_release_sync");
         assert(block_next_sync && wait_for_sync && release_sync);
 
