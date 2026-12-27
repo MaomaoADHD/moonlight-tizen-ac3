@@ -3806,3 +3806,21 @@ html:not(.streaming-active) body * {
     overflow-wrap: break-word;
 }
 
+/* The local codec control is highlighted by navigation focus, not by a
+   pointer left over it when the dialog or menu is opened. */
+.local-audio-test-dialog #selectLocalAudioTestCodec:hover:not(.hovered):not(:focus) {
+    background-color: var(--theme-surface) !important;
+    box-shadow: none !important;
+}
+.local-audio-test-menu-container .mdl-menu__item:hover:not(.hovered):not(:focus),
+.local-audio-test-menu-container:not(.is-visible) .mdl-menu__item.hovered,
+.local-audio-test-menu-container:not(.is-visible) .mdl-menu__item:focus {
+    color: var(--theme-text-primary) !important;
+    background-color: var(--theme-surface-deep) !important;
+}
+.local-audio-test-menu-container.is-visible .mdl-menu__item.hovered,
+.local-audio-test-menu-container.is-visible .mdl-menu__item:focus {
+    color: var(--theme-background-dark) !important;
+    background-color: var(--theme-accent) !important;
+}
+
