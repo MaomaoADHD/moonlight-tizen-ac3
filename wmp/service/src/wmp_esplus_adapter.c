@@ -402,6 +402,28 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_display_mode(
         adapter->api->selected_family, fn(adapter->player, display_mode));
 }
 
+int wmp_esplus_adapter_has_display_roi(const wmp_esplus_adapter_t *adapter)
+{
+    return adapter && adapter->api && adapter->api->library &&
+           symbol((wmp_esplus_adapter_t *)adapter,
+                  "esplusplayer_set_display_roi") != NULL;
+}
+
+wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
+    wmp_esplus_adapter_t *adapter, int x, int y, int width, int height)
+{
+    typedef int (*display_roi_fn)(void *, int, int, int, int);
+    display_roi_fn fn;
+    if (!adapter || !adapter->api || !adapter->api->library ||
+        !adapter->player)
+        return stream_local_error(WMP_ESPLUS_CALL_INVALID_ARGUMENT);
+    fn = (display_roi_fn)symbol(adapter, "esplusplayer_set_display_roi");
+    if (!fn) return stream_local_error(WMP_ESPLUS_CALL_MISSING_FUNCTION);
+    return wmp_esplus_normalize_lifecycle_result(
+        adapter->api->selected_family,
+        fn(adapter->player, x, y, width, height));
+}
+
 int wmp_esplus_adapter_has_playing_time(const wmp_esplus_adapter_t *adapter)
 {
     return adapter && adapter->api && adapter->player &&
