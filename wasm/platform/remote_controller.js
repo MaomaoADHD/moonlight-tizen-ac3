@@ -19,7 +19,7 @@ function remoteControllerHandler(e) {
 
   // In native-engine mode the WASM input loop does not own the stream.
   // Forward TV remote navigation keys directly to Moonlight Common C instead.
-  if (isInGame === true && isDialogOpen !== true && window._activeStreamingEngine === 'ESPLUSPLAYER' &&
+  if (window._streamTransitionHiddenForSession === true && isDialogOpen !== true && window._activeStreamingEngine === 'ESPLUSPLAYER' &&
       window.ESPlusPlayerTransport &&
       typeof window.ESPlusPlayerTransport.sendKey === 'function') {
     let virtualKey = 0;
@@ -111,7 +111,7 @@ function remoteControllerHandler(e) {
       break;
     case tvKey.KEY_RED:
       // Terminate the connection
-      if (isInGame === true) {
+      if (window._streamTransitionHiddenForSession === true) {
         requestManualStreamStop();
       }
       break;
