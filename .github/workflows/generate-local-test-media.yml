@@ -42,10 +42,10 @@ jobs:
           files=(
             wasm/static/res/local-audio-test-poster.png
             res/LFE-SBR-video.h264
-            res/LFE-SBR-audio.ac3
+            res/LFE-SBR-audio.eac3
             res/LFE-SBR-audio.opus
             res/LFE-SBR-video-index.json
-            res/LFE-SBR-ac3-index.json
+            res/LFE-SBR-eeac3-index.json
             res/LFE-SBR-opus-index.json
           )
           for file in "${files[@]}"; do
@@ -59,7 +59,7 @@ jobs:
 
           pairs = [
               ("res/LFE-SBR-video.h264", "res/LFE-SBR-video-index.json"),
-              ("res/LFE-SBR-audio.ac3", "res/LFE-SBR-ac3-index.json"),
+              ("res/LFE-SBR-audio.eac3", "res/LFE-SBR-eeac3-index.json"),
               ("res/LFE-SBR-audio.opus", "res/LFE-SBR-opus-index.json"),
           ]
           for media_name, index_name in pairs:
@@ -72,19 +72,19 @@ jobs:
               assert index["packets"][-1]["pos"] + index["packets"][-1]["size"] == media.stat().st_size, index_name
               print(f"{media_name}: {media.stat().st_size} bytes, {index['packet_count']} packets")
           video = json.loads(Path("res/LFE-SBR-video-index.json").read_text(encoding="utf-8"))
-          assert video["width"] == 800 and video["height"] == 600
-          assert video["frame_rate"] == "30"
-          assert video["frame_rate_conversion"] == "duplicate"
-          assert video["packet_count"] > 1000
-          assert all(packet["duration_us"] in (33333, 33334)
+          assert video["width"] == 1280 and video["height"] == 720
+          assert video["frame_rate"] == "10"
+          assert video["frame_rate_conversion"] == "none"
+          assert video["packet_count"] > 100
+          assert all(packet["duration_us"] in (100000, 100001)
                      for packet in video["packets"])
           opus = json.loads(Path("res/LFE-SBR-opus-index.json").read_text(encoding="utf-8"))
           assert opus["opus_head"]["channels"] == 6
           assert opus["sample_rate"] == 48000 and opus["channels"] == 6
-          ac3 = json.loads(Path("res/LFE-SBR-ac3-index.json").read_text(encoding="utf-8"))
-          assert ac3["sample_rate"] == 48000 and ac3["channels"] == 6
-          for codec, index in (("ac3", ac3), ("opus", opus)):
-              coded_duration = 32000 if codec == "ac3" else 5000
+          ac3 = json.loads(Path("res/LFE-SBR-eeac3-index.json").read_text(encoding="utf-8"))
+          assert eac3["sample_rate"] == 48000 and eac3["channels"] == 6
+          for codec, index in (("eac3", eac3), ("opus", opus)):
+              coded_duration = 32000 if codec == "eac3" else 5000
               rate = index["sample_rate"]
               expected_offset = 0
               previous_pts = None
@@ -102,7 +102,7 @@ jobs:
                       trim * 1_000_000 + rate // 2
                   ) // rate
                   assert packet["duration_us"] == expected_duration, (codec, number, packet)
-                  if codec == "ac3":
+                  if codec == "eac3":
                       assert packet["size"] == 1536, (number, packet)
               assert expected_offset == index["media_size"]
           assert opus["packets"][-1].get("discard_padding_samples", 0) > 0
@@ -112,7 +112,7 @@ jobs:
               bytes.fromhex(opus["codec_data_hex"])[10:12], "little")
           video_end = video["packets"][-1]["pts_us"] + video["packets"][-1]["duration_us"]
           audio_ends = {}
-          for codec, index in (("ac3", ac3), ("opus", opus)):
+          for codec, index in (("eac3", eac3), ("opus", opus)):
               audio_start = index["packets"][0]["pts_us"]
               audio_end = index["packets"][-1]["pts_us"] + index["packets"][-1]["duration_us"]
               assert abs(audio_start - video["packets"][0]["pts_us"]) <= 10000, (
@@ -120,7 +120,7 @@ jobs:
               assert abs(audio_end - video_end) <= 20000, (
                   codec, "audio/video end mismatch", audio_end, video_end)
               audio_ends[codec] = audio_end
-          assert abs(audio_ends["ac3"] - audio_ends["opus"]) <= 10000, audio_ends
+          assert abs(audio_ends["eac3"] - audio_ends["opus"]) <= 10000, audio_ends
           PY
 
       - name: Exercise generated resources through the real ESPlus integration harness
@@ -134,7 +134,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add --             wasm/static/res/local-audio-test-poster.png             res/LFE-SBR-video.h264             res/LFE-SBR-audio.ac3             res/LFE-SBR-audio.opus             res/LFE-SBR-video-index.json             res/LFE-SBR-ac3-index.json             res/LFE-SBR-opus-index.json
+          git add --             wasm/static/res/local-audio-test-poster.png             res/LFE-SBR-video.h264             res/LFE-SBR-audio.eac3             res/LFE-SBR-audio.opus             res/LFE-SBR-video-index.json             res/LFE-SBR-eeac3-index.json             res/LFE-SBR-opus-index.json
           if git diff --cached --quiet; then
             echo "Generated resources are already up to date."
             exit 0
