@@ -5,6 +5,12 @@ const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
 
+const remoteControllerSource = fs.readFileSync('wasm/platform/remote_controller.js', 'utf8');
+assert.ok(remoteControllerSource.includes('if (isInGame === true) {'),
+  'media keys may enter the streaming menu only during an active game session');
+assert.ok(!/if\s*\(isInGame\s*\|\|[\s\S]{0,180}isNativeStreamingEngineActive/.test(remoteControllerSource),
+  'native engine state alone must never route media keys to the streaming menu');
+
 const videoData = Uint8Array.from([1, 2, 3, 4]);
 const ac3Data = Uint8Array.from([5, 6, 7]);
 const opusData = Uint8Array.from([8, 9, 10, 11]);
