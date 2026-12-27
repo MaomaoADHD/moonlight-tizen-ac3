@@ -37,6 +37,36 @@ static void test_async_source_and_track_open_order()
     assert(events.session_id(true) == 22);
 }
 
+static void test_track_registration_waits_for_initial_source_closed()
+{
+    Events events;
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool workerWaiting = false;
+    bool addTrackStarted = false;
+
+    std::thread worker([&] {
+        std::unique_lock<std::mutex> lock(mutex);
+        workerWaiting = true;
+        changed.notify_all();
+        changed.wait(lock, [&] { return events.source_is_closed(); });
+        addTrackStarted = true;
+    });
+
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        assert(changed.wait_for(lock, std::chrono::seconds(1),
+                                [&] { return workerWaiting; }));
+        assert(!addTrackStarted);
+    }
+
+    // The SetSrc() attachment callback is the gate that permits AddTrack().
+    events.source_closed();
+    changed.notify_all();
+    worker.join();
+    assert(addTrackStarted);
+}
+
 static void test_session_id_changes_are_observed()
 {
     Events events;
@@ -120,6 +150,7 @@ static void test_callbacks_racing_close()
 int main()
 {
     test_async_source_and_track_open_order();
+    test_track_registration_waits_for_initial_source_closed();
     test_session_id_changes_are_observed();
     test_close_callback_is_a_teardown_barrier();
     test_track_close_and_reopen();
