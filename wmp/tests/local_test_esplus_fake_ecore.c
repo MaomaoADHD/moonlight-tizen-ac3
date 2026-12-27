@@ -29,7 +29,11 @@ void ecore_wl2_window_show(void *window)
     (void)window;
     assert(window_alpha_enabled && "local-test window must be transparent before it is shown");
 }
-void ecore_wl2_window_lower(void *window) { (void)window; }
+void ecore_wl2_window_lower(void *window)
+{
+    (void)window;
+    assert(!"local-test window must not be lowered behind Moonlight");
+}
 void ecore_wl2_window_activate(void *window) { (void)window; }
 void ecore_wl2_window_alpha_set(void *window, unsigned char alpha)
 {
