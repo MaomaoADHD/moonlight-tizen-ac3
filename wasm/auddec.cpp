@@ -227,7 +227,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
   // Latch the audio backend selected for this streaming session
   s_AudioBackend = g_Instance->m_AudioBackend;
 
-  // Skip creating the Opus decoder when the audio output is disabled, as every audio packet is discarded
+  // Skip initializing audio decoders when the audio output is disabled, as every audio packet is discarded
   if (s_AudioBackend == AudioBackend::Disabled) {
     ClLogMessage("Audio output is disabled, so the audio stream will be discarded\n");
     g_Instance->m_StatsLayoutAudioReady.store(true, std::memory_order_release);
@@ -688,6 +688,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     // Every supported EMSS Opus mode is selected during track registration.
     // Reaching this branch means the session has no valid decoder route.
     ClLogMessage("Unexpected Opus packet without a selected decoder route\n");
+    return;
   }
 
   // Update the estimated audio end time to prevent future overflow
