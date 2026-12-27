@@ -227,15 +227,19 @@ async function main() {
     const classes = new Set();
     return {
       id: id, disabled: false, hidden: false, textContent: '', onclick: null,
-      attributes: {},
+      listeners: {}, attributes: {},
       classList: {
         add: function(name) { classes.add(name); },
         remove: function(name) { classes.delete(name); },
         contains: function(name) { return classes.has(name); }
       },
+      addEventListener: function(name, callback) { this.listeners[name] = callback; },
       setAttribute: function(name, value) { this.attributes[name] = value; },
       getAttribute: function(name) { return this.attributes[name] || null; },
-      click: function() { if (typeof this.onclick === 'function') this.onclick(); }
+      click: function() {
+        if (typeof this.onclick === 'function') this.onclick();
+        if (typeof this.listeners.click === 'function') this.listeners.click();
+      }
     };
   }
   const dialogIds = [
