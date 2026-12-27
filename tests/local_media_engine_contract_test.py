@@ -370,4 +370,25 @@ require('src="platform/local_test_assets.js"' in html,
 require("res/wgt/static/res/LFE-SBR-" not in asset_bridge,
         "the local-test loader must not use a private duplicate of shared assets")
 
+
+# The ESPlus local-test shell must be sized to the mapped video destination,
+# not the physical Wayland output. Its origin stays at (0,0), and the
+# destination rectangle passed to ESPlus retains the mapped x/y and size.
+window_setup = body(
+    esplus, "static void *create_window_main(", "static void *reveal_window_main(")
+require("ctx->window_new(ctx->display, NULL, 0, 0,\\n                                  video_width, video_height)" in window_setup and
+        "screen_width" not in window_setup and "screen_height" not in window_setup,
+        "ESPlus local-test Ecore window must use the mapped video dimensions at the unchanged origin")
+require("video_x, video_y, video_width, video_height" in window_setup and
+        "LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI" in window_setup,
+        "ESPlus DST_ROI destination coordinates must remain unchanged")
+esplus_integration = (ROOT / "wmp/tests/local_test_esplus_engine_integration.c").read_text()
+require("assert(x == 720 && y == 360 && width == 480 && height == 360);" in esplus_integration and
+        "set_display_roi" not in esplus_integration,
+        "ESPlus integration harness must verify the unchanged destination rectangle without the reverted ROI API")
+fake_ecore = (ROOT / "wmp/tests/local_test_esplus_fake_ecore.c").read_text()
+require("assert(x == 0 && y == 0);" in fake_ecore and
+        "assert(width == 480 && height == 360);" in fake_ecore,
+        "fake Ecore must verify the video-sized local-test window")
+
 print("Local EMSS/ESPlus source-contract checks passed.")

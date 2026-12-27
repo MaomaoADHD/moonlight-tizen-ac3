@@ -78,6 +78,9 @@ void *ecore_wl2_window_new(void *display, void *parent,
                            int x, int y, int width, int height)
 {
     (void)parent;
+    assert(display != NULL);
+    assert(x == 0 && y == 0);
+    assert(width == 480 && height == 360);
     if (!display || x < 0 || y < 0 || width <= 0 || height <= 0) return NULL;
     return &window_token;
 }

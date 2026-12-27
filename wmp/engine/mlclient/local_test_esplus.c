@@ -107,7 +107,6 @@ typedef struct {
     void (*window_alpha_set)(void *, unsigned char);
     void (*window_free)(void *);
     void (*display_flush)(void *);
-    void (*display_screen_size_get)(void *, int *, int *);
     void (*display_sync)(void *);
     void *(*main_loop_thread_safe_call_sync)(void *(*)(void *), void *);
     void *display;
@@ -570,9 +569,6 @@ static int load_ecore(local_ecore_context *ctx)
                                                 "ecore_wl2_window_lower");
     ctx->window_activate = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
                                                   "ecore_wl2_window_activate");
-    ctx->display_screen_size_get =
-        (void (*)(void *, int *, int *))dlsym(ctx->ecore_wl2_lib,
-                                              "ecore_wl2_display_screen_size_get");
     ctx->display_sync = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
                                                 "ecore_wl2_display_sync");
     return 0;
@@ -588,7 +584,6 @@ static void *create_window_main(void *opaque)
 {
     local_window_request *request = (local_window_request *)opaque;
     local_ecore_context *ctx = &g_test.ecore;
-    int screen_width = 0, screen_height = 0;
     int video_x, video_y, video_width, video_height;
     wmp_esplus_call_result_t result;
 
@@ -609,21 +604,15 @@ static void *create_window_main(void *opaque)
         return NULL;
     }
     if (ctx->display_sync) ctx->display_sync(ctx->display);
-    if (ctx->display_screen_size_get)
-        ctx->display_screen_size_get(ctx->display, &screen_width, &screen_height);
-    if (screen_width <= 0 || screen_height <= 0) {
-        screen_width = 1920;
-        screen_height = 1080;
-    }
     ctx->window = ctx->window_new(ctx->display, NULL, 0, 0,
-                                  screen_width, screen_height);
+                                  video_width, video_height);
     if (!ctx->window) {
         request->rc = -3;
         return NULL;
     }
-    /* This is a fullscreen transparent shell owned only by the local test.
-     * Enable alpha before mapping it so the dialog controls remain visible
-     * outside the ESPlus video rectangle, including during startup. */
+    /* The transparent shell is the video-sized DST_ROI destination.
+     * Keep its origin at (0,0): the mapped video_x/video_y passed to ESPlus
+     * retain the destination position established by the dialog viewport. */
     ctx->window_alpha_set(ctx->window, 1);
     ctx->window_show(ctx->window);
     if (ctx->window_activate) ctx->window_activate(ctx->window);
