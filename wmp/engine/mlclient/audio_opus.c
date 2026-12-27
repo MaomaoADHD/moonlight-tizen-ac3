@@ -646,13 +646,15 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet, uint32_t co
                 free(s_audio_pending_overflow);
                 s_audio_pending_overflow = NULL;
                 ++s_audio_fifo_diag.queue_dropped;
+                wake_worker = s_audio_pending_head != NULL;
             }
         } else {
             ++s_audio_fifo_diag.queue_dropped;
+            wake_worker = s_audio_pending_head != NULL;
         }
     } else {
         queued = audio_pending_enqueue_locked(&candidate, codec) == 0;
-        wake_worker = queued;
+        wake_worker = queued || s_audio_pending_head != NULL;
     }
     pthread_mutex_unlock(&s_audio_pending_lock);
 
