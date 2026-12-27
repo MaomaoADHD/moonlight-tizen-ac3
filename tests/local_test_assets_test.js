@@ -216,7 +216,7 @@ async function main() {
   assert.ok(statusPollCount >= 3,
     'ESPlus stop must wait for the native worker to reach a terminal state');
   const endCallIndex = transportCalls.lastIndexOf('end');
-  const finalStatusIndex = transportCalls.map(call => typeof call === 'object' && call.status).lastIndexOf(true);
+  const finalStatusIndex = transportCalls.map(call => typeof call === 'object' && call.status === 4).lastIndexOf(true);
   assert.ok(finalStatusIndex !== -1 && finalStatusIndex < endCallIndex,
     'the WMP lifecycle lease must be released only after terminal worker status');
 
