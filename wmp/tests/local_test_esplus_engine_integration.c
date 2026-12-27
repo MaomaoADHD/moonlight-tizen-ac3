@@ -234,6 +234,16 @@ static void wait_ms(unsigned ms)
     nanosleep(&delay, NULL);
 }
 
+static atomic_int stop_returned = ATOMIC_VAR_INIT(0);
+
+static void *request_stop(void *opaque)
+{
+    (void)opaque;
+    ml_local_esplus_test_stop();
+    atomic_store_explicit(&stop_returned, 1, memory_order_release);
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
     char path[1024];
@@ -279,11 +289,41 @@ int main(int argc, char **argv)
     }
     assert(state == LOCAL_ESPLUS_RUNNING || state == LOCAL_ESPLUS_FINISHED);
     if (state == LOCAL_ESPLUS_RUNNING) {
+        void (*block_next_sync)(void);
+        int (*wait_for_sync)(unsigned);
+        void (*release_sync)(void);
+        pthread_t stopper;
+
         wait_ms(300);
-        ml_local_esplus_test_stop();
+        assert(__atomic_load_n(&g_test.video_submitted, __ATOMIC_ACQUIRE));
+        block_next_sync = (void (*)(void))dlsym(
+            g_test.ecore.ecore_lib, "fake_ecore_block_next_sync");
+        wait_for_sync = (int (*)(unsigned))dlsym(
+            g_test.ecore.ecore_lib, "fake_ecore_wait_for_sync");
+        release_sync = (void (*)(void))dlsym(
+            g_test.ecore.ecore_lib, "fake_ecore_release_sync");
+        assert(block_next_sync && wait_for_sync && release_sync);
+
+        /*
+         * Hold the worker inside the synchronous Ecore teardown call. Stop
+         * must return without joining that worker, otherwise the command
+         * thread and the Ecore callback deadlock each other.
+         */
+        block_next_sync();
+        assert(pthread_create(&stopper, NULL, request_stop, NULL) == 0);
+        assert(wait_for_sync(2000) == 1);
+        assert(atomic_load_explicit(&stop_returned, memory_order_acquire) == 1);
+        assert(ml_local_esplus_test_state() == LOCAL_ESPLUS_STOPPING);
+        release_sync();
+        pthread_join(stopper, NULL);
     }
 
-    state = ml_local_esplus_test_state();
+    waited = 0;
+    while ((state = ml_local_esplus_test_state()) != LOCAL_ESPLUS_FINISHED &&
+           waited < 5000) {
+        wait_ms(10);
+        waited += 10;
+    }
     assert(state == LOCAL_ESPLUS_FINISHED);
     assert(atomic_load(&mock_open_count) == 1);
     assert(atomic_load(&mock_video_info_count) == 1);
