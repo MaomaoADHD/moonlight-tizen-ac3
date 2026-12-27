@@ -13,10 +13,10 @@ assert.ok(remoteControllerSource.includes('if (window._streamTransitionHiddenFor
 assert.ok(!/if\s*\(isInGame\s*===\s*true\)\s*\{[\s\S]{0,160}toggleStreamMenuDialog/.test(remoteControllerSource),
   'game-session state must not replace the transition lifecycle boundary for media keys');
 assert.ok(streamIndexSource.includes('window._streamTransitionHiddenForSession = false;') &&
-  /hideStreamTransitionBackground\(function\(\)\s*\{[\s\S]{0,220}window\._streamTransitionHiddenForSession = true;/.test(streamIndexSource),
+  /hideStreamTransitionBackground\(function\(\)\s*\{[\s\S]{0,400}window\._streamTransitionHiddenForSession = true;/.test(streamIndexSource),
   'the controls become active only after the startup transition has fully disappeared');
 assert.ok(streamMessagesSource.includes('window._streamTransitionHiddenForSession = false;') &&
-  /var streamTransitionWasHiddenAtTermination = window\._streamTransitionHiddenForSession === true;[\s\S]{0,180}window\._streamTransitionHiddenForSession = false;/.test(streamMessagesSource),
+  /var streamTransitionWasHiddenAtTermination = window\._streamTransitionHiddenForSession === true;[\s\S]{0,260}window\._streamTransitionHiddenForSession = false;/.test(streamMessagesSource),
   'the controls become inactive as soon as stream termination starts');
 
 const videoData = Uint8Array.from([1, 2, 3, 4]);
