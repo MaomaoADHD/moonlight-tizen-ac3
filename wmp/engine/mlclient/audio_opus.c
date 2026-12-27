@@ -605,10 +605,13 @@ static int audio_pending_assign_pts_locked(wmp_esplus_packet_t *packet)
  * chooses the next eligible track head and is the sole ESPlus submitter. */
 /* Audio producers only publish owned packets. The shared A/V consumer
  * chooses the next eligible track head and is the sole ESPlus submitter. */
+/* Audio producers only publish owned packets. The shared A/V consumer
+ * chooses the next eligible track head and is the sole ESPlus submitter. */
 static void audio_submit_or_queue(const wmp_esplus_packet_t *packet, uint32_t codec)
 {
     wmp_esplus_packet_t candidate;
     int queued = 0;
+    int wake_worker = 0;
 
     if (!packet || !packet->data || packet->size == 0) return;
     pthread_mutex_lock(&s_audio_pending_lock);
@@ -616,16 +619,19 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet, uint32_t co
     if (!s_audio_pending_head && !s_audio_pending_overflow)
         (void)audio_pending_assign_pts_locked(&candidate);
 
-    if (packet->duration_ns != 0 &&
-        packet->duration_ns <= AUDIO_PENDING_MAX_DURATION_NS &&
-        s_audio_pending_duration_ns <= AUDIO_PENDING_MAX_DURATION_NS &&
-        packet->duration_ns >
-            AUDIO_PENDING_MAX_DURATION_NS - s_audio_pending_duration_ns) {
+    if (s_audio_pending_overflow) {
+        /* Preserve FIFO order: while an older deferred packet exists, drop
+         * this newer packet but still wake the worker to retry the FIFO head. */
+        ++s_audio_fifo_diag.queue_dropped;
+        wake_worker = 1;
+    } else if (packet->duration_ns != 0 &&
+               packet->duration_ns <= AUDIO_PENDING_MAX_DURATION_NS &&
+               s_audio_pending_duration_ns <= AUDIO_PENDING_MAX_DURATION_NS &&
+               packet->duration_ns >
+                   AUDIO_PENDING_MAX_DURATION_NS - s_audio_pending_duration_ns) {
         /* Keep one deferred current packet outside the 100 ms FIFO budget.
          * It is promoted only after an older packet retires; if that retry
-         * remains blocked, the deferred packet is dropped just as the old
-         * callback-side FIFO policy dropped the newest packet. */
-        audio_pending_overflow_drop_locked();
+         * remains blocked, the deferred packet is dropped. */
         s_audio_pending_overflow = calloc(1, sizeof(*s_audio_pending_overflow));
         if (s_audio_pending_overflow) {
             s_audio_pending_overflow->payload = malloc(packet->size);
@@ -635,6 +641,7 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet, uint32_t co
                 s_audio_pending_overflow->packet.data = s_audio_pending_overflow->payload;
                 s_audio_pending_overflow->codec = codec;
                 queued = 1;
+                wake_worker = 1;
             } else {
                 free(s_audio_pending_overflow);
                 s_audio_pending_overflow = NULL;
@@ -645,13 +652,14 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet, uint32_t co
         }
     } else {
         queued = audio_pending_enqueue_locked(&candidate, codec) == 0;
+        wake_worker = queued;
     }
     pthread_mutex_unlock(&s_audio_pending_lock);
 
-    if (queued) {
+    if (queued)
         esplus_audio_preroll_record(packet->size, codec);
+    if (wake_worker)
         VidEsplus_NotifyAudioQueued();
-    }
 }
 
 /* Lock-free snapshot: the audio FIFO publishes its head PTS under its mutex.
