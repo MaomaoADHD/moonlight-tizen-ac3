@@ -5486,7 +5486,6 @@ function checkForAppUpdatesAtStartup() {
               snackbarLogLong('Version %1$s is now available! Check out the latest features & improvements.', latestVersion);
               // Create and display the Update App button with tooltip and additional layout spacer
               updateAppButton(latestVersion);
-              openMoonlightInTvStore();
             } else {
               // The installed app is current; remove any stale update button from this session.
               $('#updateAppBtn, #updateAppBtnTooltip, #updateAppBtnSpacer').remove();
