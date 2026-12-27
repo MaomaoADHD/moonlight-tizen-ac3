@@ -63,7 +63,7 @@ if opus_head[9] != 6 or opus_head[18] != 1 or len(opus_head) != 27:
 if (opus_head[19], opus_head[20], list(opus_head[21:27])) != (
         4, 2, [0, 4, 1, 2, 3, 5]):
     raise SystemExit("unexpected Opus multistream mapping")
-for codec_name, index in (("AC-3", json.loads((root / "res" / "LFE-SBR-ac3-index.json").read_text())),
+for codec_name, index in (("E-AC-3", json.loads((root / "res" / "LFE-SBR-eac3-index.json").read_text())),
                           ("Opus", opus_index)):
     coded_duration = 32000 if codec_name == "E-AC-3" else 5000
     rate = index["sample_rate"]
@@ -77,8 +77,6 @@ for codec_name, index in (("AC-3", json.loads((root / "res" / "LFE-SBR-ac3-index
         if packet["duration_us"] != expected_duration:
             raise SystemExit(
                 f"{codec_name} packet {number} duration does not match its trim metadata")
-        if False:
-            raise SystemExit(f"unexpected AC-3 frame size at packet {number}")
 last = opus_index["packets"][-1]
 if int(last.get("discard_padding_samples", 0)) <= 0:
     raise SystemExit("Opus final packet is missing discard-padding metadata")
