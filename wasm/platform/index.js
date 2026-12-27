@@ -12775,6 +12775,7 @@ function readStreamingSettingsSnapshot() {
       selectHoldStreamMenu: boolValue(values.selectHoldStreamMenu, true) ? 1 : 0,
       flipABfaceButtons: boolValue(values.flipABfaceButtons, false) ? 1 : 0,
       flipXYfaceButtons: boolValue(values.flipXYfaceButtons, false) ? 1 : 0,
+      dolbyEnabled: ac3Enabled,
       opticalOutputEnabled: ac3Enabled,
       audioBackend: backend,
       audioPlaybackMode: mode,

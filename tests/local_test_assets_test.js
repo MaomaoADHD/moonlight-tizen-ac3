@@ -111,7 +111,7 @@ const windowObject = {
     streamingEngine: 'EMSS', audioBackend: 'EMSS',
     audioPlaybackMode: 'EMSS_OPUS_HARDWARE',
     audioConfig: '51Surround', dolbyChannelLayout: 'Normal',
-    opticalOutputEnabled: false, audioSync: true, videoSync: true
+    dolbyEnabled: false, audioSync: true, videoSync: true
   }
 };
 const context = {
@@ -169,9 +169,8 @@ async function main() {
     streamingEngine: 'ESPLUSPLAYER',
     audioPlaybackMode: 'WMP_DIRECT',
     audioConfig: '51Surround',
-    dolbyPassthroughEnabled: true,
+    dolbyEnabled: true,
     dolbyChannelLayout: 'Back',
-    opticalOutputEnabled: true,
     legacyMode: true, gameMode: true, audioSync: true, videoSync: false
   };
   const presentation = {
@@ -188,7 +187,9 @@ async function main() {
   assert.ok(startCall);
   assert.strictEqual(startCall.start.audioCodec, 1);
   assert.strictEqual(startCall.start.audioPlaybackMode, 'WMP_DIRECT');
-  assert.strictEqual(startCall.start.dolbyPassthroughEnabled, true);
+  assert.strictEqual(startCall.start.dolbyEnabled, true);
+  assert.ok(!Object.prototype.hasOwnProperty.call(startCall.start, 'opticalOutputEnabled'));
+  assert.ok(!Object.prototype.hasOwnProperty.call(startCall.start, 'dolbyPassthroughEnabled'));
   assert.strictEqual(startCall.start.dolbyChannelLayout, 'Back');
   assert.strictEqual(startCall.start.legacyModeEnabled, true);
   assert.strictEqual(startCall.start.videoSyncEnabled, false);

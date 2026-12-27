@@ -155,7 +155,7 @@
         audioPtr, assets.audioData.length, audioIndexPtr,
         assets.audioCodec, emssBackend(settings), 6, requestedChannels(settings.audioConfig),
         layoutPtr, playbackModePtr,
-        settings.opticalOutputEnabled ? 1 : 0);
+        settings.dolbyEnabled ? 1 : 0);
       if (result !== 0) throw new Error('EMSS local-test start failed: ' + result);
       activeEngine = 'EMSS';
       return {engine: activeEngine, state: 1};
@@ -187,9 +187,8 @@
         audioCodec: codecId,
         audioPlaybackMode: settings.audioPlaybackMode,
         audioConfig: settings.audioConfig,
-        dolbyPassthroughEnabled: !!(settings.dolbyPassthroughEnabled != null ? settings.dolbyPassthroughEnabled : settings.opticalOutputEnabled),
+        dolbyEnabled: !!settings.dolbyEnabled,
         dolbyChannelLayout: settings.dolbyChannelLayout,
-        opticalOutputEnabled: !!settings.opticalOutputEnabled,
         legacyModeEnabled: !!(settings.legacyModeEnabled != null ? settings.legacyModeEnabled : settings.legacyMode),
         gameModeEnabled: !!(settings.gameModeEnabled != null ? settings.gameModeEnabled : settings.gameMode),
         audioSyncEnabled: !!(settings.audioSyncEnabled != null ? settings.audioSyncEnabled : settings.audioSync),

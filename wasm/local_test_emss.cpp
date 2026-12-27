@@ -442,7 +442,7 @@ public:
               const uint8_t* audioData, size_t audioSize, const char* audioIndex,
               int audioCodec, int audioBackend, int audioChannels,
               int requestedOutputChannels, const char* channelLayoutName, const char* playbackMode,
-              int opticalOutputEnabled) {
+              int dolbyEnabled) {
         if (m_state.load() == kStarting || m_state.load() == kRunning ||
             m_state.load() == kStopping) return -1;
         if (audioBackend != 0) return -2;
@@ -529,7 +529,7 @@ public:
         routeRequest.source = audioCodec == 1
             ? ML_AUDIO_SOURCE_AC3_51 : ML_AUDIO_SOURCE_OPUS_51;
         routeRequest.playback_mode = requestedMode;
-        routeRequest.dolby_passthrough_enabled = opticalOutputEnabled != 0;
+        routeRequest.dolby_passthrough_enabled = dolbyEnabled != 0;
         routeRequest.channels = audioChannels;
         routeRequest.sample_rate = kSampleRate;
         routeRequest.requested_output_channels = requestedOutputChannels;
@@ -1354,12 +1354,12 @@ EMSCRIPTEN_KEEPALIVE int ml_local_emss_test_start(
     const uint8_t* audio_data, size_t audio_size, const char* audio_index_json,
     int audio_codec, int audio_backend, int audio_channels,
     int requested_output_channels, const char* dolby_channel_layout, const char* audio_playback_mode,
-    int optical_output_enabled) {
+    int dolby_enabled) {
     return g_localEmssTest.start(
         video_data, video_size, video_index_json,
         audio_data, audio_size, audio_index_json,
         audio_codec, audio_backend, audio_channels,
-        requested_output_channels, dolby_channel_layout, audio_playback_mode, optical_output_enabled);
+        requested_output_channels, dolby_channel_layout, audio_playback_mode, dolby_enabled);
 }
 
 EMSCRIPTEN_KEEPALIVE void ml_local_emss_test_stop(void) {
