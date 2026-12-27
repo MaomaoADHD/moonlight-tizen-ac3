@@ -1,12 +1,13 @@
 (function(global) {
   'use strict';
-  var dialog, overlay, videoSpinner, codecButton, playButton, stopButton, closeButton, errorPanel;
+  var dialog, overlay, videoSpinner, spinnerOverlay, codecButton, playButton, stopButton, closeButton, errorPanel, audioWarning;
   var opened = false, busy = false, startPromise = null, monitorTimer = null;
   var operationPromise = null, closeRequested = false;
 
   function t(key) { return typeof global.t === 'function' ? global.t(key) : key; }
   function setSpinner(visible) {
     if (videoSpinner) videoSpinner.hidden = !visible;
+    if (spinnerOverlay) spinnerOverlay.hidden = !visible;
   }
   function showError(error) {
     var detail = error && error.message ? error.message : String(error || t('The local sound test could not be completed.'));
@@ -95,7 +96,9 @@
     if (!opened || !startPromise || busy) return;
     global.MoonlightLocalAudioTest.state().then(function(result) {
       if (!opened || !startPromise) return;
+      if (result && result.state === 2) setSpinner(false);
       if (result && (result.state === 4 || result.state === 5)) {
+        setSpinner(false);
         var terminalError = result.state === 5 || !!result.error
           ? (result.error || t('The local sound test could not be completed.')) : '';
         // ESPlus keeps its WMP lifecycle lease after natural playback completion.
@@ -137,7 +140,7 @@
       codecButton.getAttribute('data-value'), presentation);
     startPromise.then(function() {
       if (!opened) return;
-      setBusy(false); setSpinner(false); stopButton.disabled = false; codecButton.disabled = true;
+      setBusy(false); stopButton.disabled = false; codecButton.disabled = true;
       focusNavigationControl(2);
       monitorPlayback();
     }).catch(function(error) {
@@ -224,10 +227,17 @@
     stopButton = global.document.getElementById('localAudioTestStop');
     closeButton = global.document.getElementById('localAudioTestClose');
     videoSpinner = global.document.getElementById('localAudioTestSpinner');
+    spinnerOverlay = global.document.getElementById('localAudioTestSpinnerOverlay');
+    audioWarning = global.document.getElementById('localAudioTestAudioWarning');
     errorPanel = global.document.getElementById('localAudioTestError');
     if (!dialog || !overlay || !global.MoonlightLocalAudioTest) return;
     opened = true; closeRequested = false; startPromise = null; operationPromise = null;
     setBusy(false); clearError(); setSpinner(false);
+    if (audioWarning) {
+      var outputMode = typeof global.getTvAudioOutputMode === 'function'
+        ? global.getTvAudioOutputMode() : null;
+      audioWarning.hidden = String(outputMode || '').trim().toUpperCase() !== 'PCM';
+    }
     global.fadeInUiElement(global.jQuery(overlay), 'flex');
     global.showUiDialog(dialog); global.isDialogOpen = true;
     navigationView.view.index = 1;
