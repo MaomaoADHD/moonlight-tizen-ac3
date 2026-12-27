@@ -412,4 +412,46 @@ require("assert(x == 0 && y == 0);" in fake_ecore and
         "assert(width == 640 && height == 360);" in fake_ecore,
         "fake Ecore must verify the video-sized local-test window")
 
+# Playback state 2 is the hand-off point for the first video packet, not engine readiness.
+require("m_state.compare_exchange_strong(expectedState, kRunning)" in emss and
+        "m_videoTrack.AppendPacketAsync(emssPacket)" in emss and
+        emss.find("m_state.compare_exchange_strong(expectedState, kRunning)") <
+        emss.find("bool closeSource()"),
+        "EMSS must publish RUNNING from the video packet submission path")
+emss_feeder_start = body(emss, "if (ok && !m_stopRequested.load()) {", "const bool closed = closeSource();")
+require("compare_exchange_strong(expectedState, kRunning)" not in emss_feeder_start,
+        "EMSS must not publish RUNNING merely because the feeder thread was started")
+esplus_submit = body(esplus, "static int submit_packet(", "static void teardown_player(")
+require("packet->stream == ML_LOCAL_TEST_VIDEO && test->started" in esplus_submit and
+        "atomic_compare_exchange_strong_explicit" in esplus_submit,
+        "ESPlus must publish RUNNING only after the first video packet is submitted")
+esplus_worker = body(esplus, "static void *worker_main(", "typedef struct {\n    size_t offset;")
+require("compare_exchange_strong_explicit" not in esplus_worker,
+        "ESPlus must not publish RUNNING merely because the feeder thread was started")
+
+local_dialog = (ROOT / "wasm/platform/local_audio_test_dialog.js").read_text()
+html = (ROOT / "wasm/index.html").read_text()
+style = (ROOT / "wasm/static/css/style.css").read_text()
+platform_index = (ROOT / "wasm/platform/index.js").read_text()
+require("if (result && result.state === 2) setSpinner(false);" in local_dialog and
+        "setBusy(false); stopButton.disabled = false; codecButton.disabled = true;" in local_dialog,
+        "the local-test spinner must remain visible after engine initialization until native playback begins")
+require("localAudioTestSpinnerOverlay" in local_dialog and
+        "if (spinnerOverlay) spinnerOverlay.hidden = !visible;" in local_dialog and
+        "background: rgba(0, 0, 0, 0.5)" in style,
+        "the spinner and 50-percent black overlay must share one visibility state")
+require(html.find("id=\\\"localAudioTestAudioWarning\\\"") < html.find("id=\\\"localAudioTestError\\\"") and
+        "class=\\\"material-symbols-outlined\\\" aria-hidden=\\\"true\\\">error" in html,
+        "the PCM warning must appear below the track selector and before technical errors with a round warning icon")
+require("function getTvAudioOutputMode()" in platform_index and
+        "getTvAudioOutputMode() || t('Unknown')" in platform_index and
+        "global.getTvAudioOutputMode()" in local_dialog,
+        "About and the local sound test must share the same TV output-mode query")
+locales = ROOT / "wasm/static/locales"
+warning_key = "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output."
+for locale in ("en-US", "de-DE", "es-ES", "fr-FR", "it-IT", "pt-BR", "ru-RU"):
+    import json
+    data = json.loads((locales / (locale + ".json")).read_text())
+    require(bool(data.get(warning_key)), f"PCM warning translation is missing for {locale}")
+
 print("Local EMSS/ESPlus source-contract checks passed.")
