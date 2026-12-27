@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   generate:
-    name: Generate and publish the six WGT media resources
+    name: Generate and publish local test media and preview
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -36,10 +36,11 @@ jobs:
       - name: Generate media and packet indexes from the original MP4
         run: python3 scripts/generate-local-test-media.py
 
-      - name: Validate the six packaged resources
+      - name: Validate the six packaged resources and browser poster
         run: |
           set -euo pipefail
           files=(
+            wasm/static/res/local-audio-test-poster.png
             res/LFE-SBR-video.h264
             res/LFE-SBR-audio.ac3
             res/LFE-SBR-audio.opus
@@ -50,6 +51,8 @@ jobs:
           for file in "${files[@]}"; do
             test -s "$file"
           done
+          poster_info="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 wasm/static/res/local-audio-test-poster.png)"
+          test "$poster_info" = "png,800,600"
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -126,12 +129,12 @@ jobs:
       - name: Exercise the WebApp local-test asset bridge
         run: node tests/local_test_assets_test.js
 
-      - name: Commit only the six WGT resources
+      - name: Commit the six WGT resources and WebApp poster
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add --             res/LFE-SBR-video.h264             res/LFE-SBR-audio.ac3             res/LFE-SBR-audio.opus             res/LFE-SBR-video-index.json             res/LFE-SBR-ac3-index.json             res/LFE-SBR-opus-index.json
+          git add --             wasm/static/res/local-audio-test-poster.png             res/LFE-SBR-video.h264             res/LFE-SBR-audio.ac3             res/LFE-SBR-audio.opus             res/LFE-SBR-video-index.json             res/LFE-SBR-ac3-index.json             res/LFE-SBR-opus-index.json
           if git diff --cached --quiet; then
             echo "Generated resources are already up to date."
             exit 0
