@@ -167,8 +167,8 @@
   function startEsplus(codec, settings, presentation) {
     var codecId;
     if (!presentation || !Number.isInteger(presentation.x) ||
-        !Number.isInteger(presentation.y) || presentation.width !== 480 ||
-        presentation.height !== 270 || !Number.isInteger(presentation.viewportWidth) ||
+        !Number.isInteger(presentation.y) || presentation.width !== 640 ||
+        presentation.height !== 360 || !Number.isInteger(presentation.viewportWidth) ||
         !Number.isInteger(presentation.viewportHeight) ||
         presentation.x < 0 || presentation.y < 0 ||
         presentation.viewportWidth <= 0 || presentation.viewportHeight <= 0 ||
