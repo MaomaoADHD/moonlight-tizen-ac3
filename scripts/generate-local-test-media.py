@@ -266,8 +266,8 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
 
     # This fixture has a fixed 30 fps contract. The fps filter duplicates source
     # frames as needed; it does not interpolate or change the 800x600 geometry.
-    frame_rate = Fraction(30, 1)
-    frame_rate_int = 30
+    frame_rate = parse_fraction(stream.get("avg_frame_rate") or stream.get("r_frame_rate"), "frecuencia de vídeo")
+    frame_rate_int = frame_rate.numerator
     raw_video = temp_dir / "LFE-SBR-video.h264"
 
     # No B-frames: output access-unit order is also DTS order. The fps filter
@@ -275,13 +275,13 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
     # negate is intentional: the Fraunhofer test must have a black background
     # and white lettering in the generated presentation video.
     run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
-         "-map", f"0:{stream_index}", "-an", "-vf", "fps=30,negate",
+         "-map", f"0:{stream_index}", "-an", "-fps_mode", "passthrough",
          "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "medium",
          "-crf", "18", "-pix_fmt", "yuv420p", "-bf", "0", "-g", str(frame_rate_int),
          "-keyint_min", str(frame_rate_int), "-sc_threshold", "0",
          "-x264-params", "repeat-headers=1:annexb=1", "-f", "h264", str(raw_video)])
 
-    output_packets = probe_json(ffprobe, "-f", "h264", "-framerate", "30",
+    output_packets = probe_json(ffprobe, "-f", "h264", "-framerate", str(frame_rate),
                                 "-show_packets", "-show_entries", "packet=size,flags",
                                 str(raw_video)).get("packets", [])
     if not output_packets:
@@ -306,8 +306,8 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
         "codec": "h264", "time_unit": "microseconds", "media_size": media_size,
         "packet_count": len(entries), "source_stream_index": stream_index,
         "source_time_base": str(time_base), "width": int(stream["width"]),
-        "height": int(stream["height"]), "frame_rate": "30",
-        "frame_rate_conversion": "duplicate", "packets": entries,
+        "height": int(stream["height"]), "frame_rate": str(frame_rate),
+        "frame_rate_conversion": "none", "packets": entries,
     }
     return raw_video, index
 
