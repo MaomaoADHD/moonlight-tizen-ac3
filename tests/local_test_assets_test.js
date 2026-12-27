@@ -34,7 +34,7 @@ assert.ok(dialogTitle < warningPosition && warningPosition < errorPosition &&
   errorPosition < videoPosition && videoPosition < instructionsPosition &&
   instructionsPosition < codecPosition,
   'Sound-test warning and error messages must appear between the title and video, before instructions and codec selector');
-assert.match(dialogScript, /var rect = videoSlot\\.getBoundingClientRect\\(\\);/,
+assert.match(dialogScript, /var rect = videoSlot\.getBoundingClientRect\(\);/,
   'The native video presentation must use the video slot position after the message layout has been applied');
 
 const remoteControllerSource = fs.readFileSync('wasm/platform/remote_controller.js', 'utf8');
