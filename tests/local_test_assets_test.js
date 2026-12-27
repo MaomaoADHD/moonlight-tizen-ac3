@@ -211,7 +211,9 @@ async function main() {
   assert.strictEqual(terminalEsplusState.engine, 'ESPLUSPLAYER',
     'natural completion must retain the WMP lease until explicit teardown');
   statusPollCount = 0;
-  await windowObject.MoonlightLocalAudioTest.stop();
+  const esplusStopResult = await windowObject.MoonlightLocalAudioTest.stop();
+  assert.strictEqual(esplusStopResult.state, 4,
+    'ESPlus stop must preserve the terminal status after releasing its lease');
   assert.ok(transportCalls.includes('stop'));
   assert.ok(transportCalls.includes('end'));
   assert.ok(statusPollCount >= 3,
