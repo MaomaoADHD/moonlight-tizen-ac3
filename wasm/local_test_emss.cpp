@@ -719,6 +719,9 @@ private:
         if (m_error.empty()) {
             m_error = message ? message : "unknown";
             m_workerResult = code;
+            if (code != -1) {
+                m_error += " (OperationResult: " + std::to_string(code) + ")";
+            }
         }
         m_changed.notify_all();
     }
