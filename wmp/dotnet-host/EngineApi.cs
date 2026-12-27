@@ -158,6 +158,8 @@ namespace MoonlightWmpHost
             public IntPtr SetAudioStreamInfo;
             public IntPtr AddVideoStreamInfo;
             public IntPtr AddAudioStreamInfo;
+            // Appended optional display capability; keep earlier pointer offsets stable.
+            public IntPtr SetDisplayRoi;
             public int SelectedFamily;
         }
 
@@ -619,10 +621,10 @@ namespace MoonlightWmpHost
 
         private static void ValidateEsplusApiLayout()
         {
-            // wmp_esplus_api_t contains 25 pointers followed by its family enum.
+            // wmp_esplus_api_t contains 26 pointers followed by its family enum.
             // Check both the enum offset and the final padded size before native
             // code writes the structure through ref EsplusApi.
-            int expectedFamilyOffset = 25 * IntPtr.Size;
+            int expectedFamilyOffset = 26 * IntPtr.Size;
             int expectedSize = (expectedFamilyOffset + sizeof(int) + IntPtr.Size - 1) &
                 ~(IntPtr.Size - 1);
             int actualFamilyOffset = Marshal.OffsetOf(

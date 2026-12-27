@@ -584,13 +584,48 @@ fail:
 #undef LOAD_ECORE
 }
 
+static int display_call_failure(wmp_esplus_call_result_t result, int fallback)
+{
+    if (result.raw_status == INT_MIN) return fallback;
+    return result.raw_status < 0 ? result.raw_status : fallback;
+}
+
+/*
+ * DST_ROI separates the full output surface from the destination rectangle.
+ * Samsung's multimedia coordinate space is 1920x1080 regardless of panel mode.
+ * Set the full surface first, then its destination ROI, then enable DST_ROI.
+ */
+static int configure_video_display(wmp_esplus_adapter_t *adapter, void *display,
+                                   int roi_x, int roi_y,
+                                   int roi_width, int roi_height)
+{
+    wmp_esplus_call_result_t result;
+
+    result = wmp_esplus_adapter_set_ecore_display(
+        adapter, 1 /* OVERLAY */, display, 0, 0,
+        LOCAL_ESPLUS_DISPLAY_WIDTH, LOCAL_ESPLUS_DISPLAY_HEIGHT);
+    if (result.status != WMP_ESPLUS_CALL_SUCCESS)
+        return display_call_failure(result, -4);
+
+    result = wmp_esplus_adapter_set_display_roi(
+        adapter, roi_x, roi_y, roi_width, roi_height);
+    if (result.status != WMP_ESPLUS_CALL_SUCCESS)
+        return display_call_failure(result, -5);
+
+    result = wmp_esplus_adapter_set_display_mode(
+        adapter, LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI);
+    if (result.status != WMP_ESPLUS_CALL_SUCCESS)
+        return display_call_failure(result, -6);
+
+    return 0;
+}
+
 static void *create_window_main(void *opaque)
 {
     local_window_request *request = (local_window_request *)opaque;
     local_ecore_context *ctx = &g_test.ecore;
     int screen_width = 0, screen_height = 0;
     int video_x, video_y, video_width, video_height;
-    wmp_esplus_call_result_t result;
 
     if (map_video_rect_to_display(request, &video_x, &video_y,
                                  &video_width, &video_height) != 0) {
@@ -630,16 +665,9 @@ static void *create_window_main(void *opaque)
     ctx->display_flush(ctx->display);
     if (ctx->display_sync) ctx->display_sync(ctx->display);
 
-    result = wmp_esplus_adapter_set_ecore_display(
-        &g_test.adapter, 1 /* OVERLAY */, ctx->window,
+    request->rc = configure_video_display(
+        &g_test.adapter, ctx->window,
         video_x, video_y, video_width, video_height);
-    if (result.status != WMP_ESPLUS_CALL_SUCCESS) {
-        request->rc = -4;
-        return NULL;
-    }
-    result = wmp_esplus_adapter_set_display_mode(
-        &g_test.adapter, LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI /* DST_ROI */);
-    request->rc = result.status == WMP_ESPLUS_CALL_SUCCESS ? 0 : 1;
     return NULL;
 }
 
@@ -688,7 +716,7 @@ static int create_video_window(local_esplus_test *test)
     request.viewport_height = test->viewport_height;
     request.rc = -99;
     test->ecore.main_loop_thread_safe_call_sync(create_window_main, &request);
-    if (request.rc < 0) return request.rc;
+    if (request.rc != 0) return request.rc;
     return 0;
 }
 
@@ -1094,9 +1122,12 @@ static void *worker_main(void *opaque)
                              test->audio_sync_enabled,
                              test->video_sync_enabled);
 
-    if (create_video_window(test) != 0) {
-        set_error(test, "esplus_video_window_failed", -1);
-        goto done;
+    {
+        int window_result = create_video_window(test);
+        if (window_result != 0) {
+            set_error(test, "esplus_video_window_failed", window_result);
+            goto done;
+        }
     }
     if (register_streams(test) != 0) goto done;
 

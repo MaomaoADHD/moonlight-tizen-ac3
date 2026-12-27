@@ -61,6 +61,8 @@ typedef struct {
     void *set_audio_stream_info;
     void *add_video_stream_info;
     void *add_audio_stream_info;
+    /* Optional destination ROI API; required only by local DST_ROI presentation. */
+    void *set_display_roi;
 
     wmp_esplus_family_e selected_family;
 } wmp_esplus_api_t;

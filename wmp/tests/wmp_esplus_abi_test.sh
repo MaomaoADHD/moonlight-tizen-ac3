@@ -17,6 +17,8 @@ int esplusplayer_submit_packet(void *p, const void *packet) { (void)p; (void)pac
 #endif
 #ifdef FAKE_SET
 void esplusplayer_set_ecore_display(void) {}
+int esplusplayer_set_display_roi(void *p, int x, int y, int w, int h)
+{ (void)p; (void)x; (void)y; (void)w; (void)h; return 0; }
 void esplusplayer_set_video_stream_info(void) {}
 void esplusplayer_set_audio_stream_info(void) {}
 #endif
@@ -27,6 +29,8 @@ void esplusplayer_set_video_stream_info(void) {}
 #ifdef FAKE_ADD
 /* Deliberately exports set_ecore_display too: it is not an ABI discriminator. */
 void esplusplayer_set_ecore_display(void) {}
+int esplusplayer_set_display_roi(void *p, int x, int y, int w, int h)
+{ (void)p; (void)x; (void)y; (void)w; (void)h; return 0; }
 void esplusplayer_add_video_stream_info(void) {}
 void esplusplayer_add_audio_stream_info(void) {}
 #endif

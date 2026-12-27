@@ -366,4 +366,31 @@ require('src="platform/local_test_assets.js"' in html,
 require("res/wgt/static/res/LFE-SBR-" not in asset_bridge,
         "the local-test loader must not use a private duplicate of shared assets")
 
+abi_header = (ROOT / "wmp/service/src/wmp_esplus_abi.h").read_text()
+abi_source = (ROOT / "wmp/service/src/wmp_esplus_abi.c").read_text()
+adapter_header = (ROOT / "wmp/service/src/wmp_esplus_adapter.h").read_text()
+adapter_source = (ROOT / "wmp/service/src/wmp_esplus_adapter.c").read_text()
+managed_api = (ROOT / "wmp/dotnet-host/EngineApi.cs").read_text()
+require("void *set_display_roi;" in abi_header and
+        'RESOLVE(set_display_roi, "esplusplayer_set_display_roi")' in abi_source and
+        "OPTIONAL_API: get_playing_time=%s seek=%s low_latency=%s display_roi=%s" in abi_source,
+        "ESPlus discovery must expose display ROI as an optional capability")
+require("wmp_esplus_adapter_set_display_roi" in adapter_header and
+        "fn(adapter->player, x, y, width, height)" in adapter_source,
+        "typed ESPlus adapter must preserve the native display ROI rectangle")
+require("public IntPtr SetDisplayRoi;" in managed_api and
+        "26 * IntPtr.Size" in managed_api,
+        "managed EngineApi layout must mirror the appended native display ROI pointer")
+display_setup = body(esplus, "static int configure_video_display(", "static void *create_window_main(")
+require(display_setup.find("wmp_esplus_adapter_set_ecore_display") <
+        display_setup.find("wmp_esplus_adapter_set_display_roi") <
+        display_setup.find("wmp_esplus_adapter_set_display_mode"),
+        "local ESPlus display must configure full surface, destination ROI, then DST_ROI mode")
+require("LOCAL_ESPLUS_DISPLAY_WIDTH, LOCAL_ESPLUS_DISPLAY_HEIGHT" in display_setup and
+        "adapter, roi_x, roi_y, roi_width, roi_height" in display_setup,
+        "local ESPlus DST_ROI must use a full 1920x1080 media surface and the mapped dialog rectangle")
+require("request->rc = configure_video_display(" in esplus and
+        "if (request.rc != 0) return request.rc;" in esplus,
+        "local ESPlus display setup failures, including missing ROI support, must abort startup")
+
 print("Local EMSS/ESPlus source-contract checks passed.")

@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <limits.h>
 
 static void test_neutral_layouts(void)
 {
@@ -141,6 +142,53 @@ static int fake_destroy(void *player)
     return 0;
 }
 
+static int roi_call_count;
+static void *roi_expected_player;
+static int roi_expected_x, roi_expected_y, roi_expected_width, roi_expected_height;
+static int roi_raw_result;
+
+static int fake_set_display_roi(void *player, int x, int y, int width, int height)
+{
+    assert(player == roi_expected_player);
+    ++roi_call_count;
+    roi_expected_x = x; roi_expected_y = y;
+    roi_expected_width = width; roi_expected_height = height;
+    return roi_raw_result;
+}
+
+static void test_adapter_display_roi(void)
+{
+    wmp_esplus_api_t api = {0};
+    wmp_esplus_adapter_t adapter = {0};
+    int player_token = 0;
+    wmp_esplus_call_result_t result;
+
+    api.selected_family = WMP_ESPLUS_FAMILY_SET;
+    api.set_display_roi = (void *)fake_set_display_roi;
+    adapter.api = &api;
+    adapter.player = &player_token;
+    roi_expected_player = &player_token;
+    roi_call_count = 0;
+    roi_raw_result = 0;
+
+    result = wmp_esplus_adapter_set_display_roi(&adapter, 720, 360, 480, 360);
+    assert(result.status == WMP_ESPLUS_CALL_SUCCESS && result.raw_status == 0);
+    assert(roi_call_count == 1);
+    assert(roi_expected_x == 720 && roi_expected_y == 360);
+    assert(roi_expected_width == 480 && roi_expected_height == 360);
+
+    roi_raw_result = -22;
+    result = wmp_esplus_adapter_set_display_roi(&adapter, 1, 2, 3, 4);
+    assert(result.status == WMP_ESPLUS_CALL_NATIVE_FAILURE && result.raw_status == -22);
+    assert(roi_call_count == 2);
+
+    api.set_display_roi = NULL;
+    result = wmp_esplus_adapter_set_display_roi(&adapter, 1, 2, 3, 4);
+    assert(result.status == WMP_ESPLUS_CALL_MISSING_FUNCTION);
+    assert(result.raw_status == INT_MIN);
+    assert(roi_call_count == 2);
+}
+
 static void test_adapter_destroy(void)
 {
     wmp_esplus_api_t api = {0};
@@ -203,6 +251,7 @@ int main(void)
     test_timestamp_conversion();
     test_stream_registration_results();
     test_lifecycle_results();
+    test_adapter_display_roi();
     test_adapter_destroy();
     test_submit_results();
     puts("WMP ESPlus typed adapter tests passed.");
