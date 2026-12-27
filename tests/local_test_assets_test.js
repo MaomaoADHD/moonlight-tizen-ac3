@@ -383,6 +383,8 @@ async function main() {
     'header icons must not inherit asymmetric margins');
   assert.ok(!/#settingsBtn\s+\.navigation-button-icons|#supportBtn\s+\.navigation-button-icons/.test(dialogCss),
     'header centering must not depend on per-button overrides');
+  assert.ok(/\.local-audio-test-dialog\s*>\s*\.mdl-dialog__actions\s*\{[^}]*flex-direction:\s*row;/.test(dialogCss),
+    'action buttons must follow DOM order so left/right navigation matches their visual positions');
   assert.ok(/\.local-audio-test-dialog\s*>\s*\.mdl-dialog__actions\s*>\s*button\.mdl-button--icon\s*\{[^}]*margin:\s*0 12px;/.test(dialogCss),
     'action buttons must have equal horizontal margins without flex gap');
   assert.ok(dialogCss.includes('.local-audio-test-spinner[hidden]'),
