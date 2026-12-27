@@ -3714,6 +3714,7 @@ html:not(.streaming-active) body * {
 .localAudioTestCodecMenu { min-width: 190px; }
 .local-audio-test-dialog > .mdl-dialog__actions {
     display: flex;
+    flex-direction: row;
     justify-content: center;
     align-items: center;
     padding: 8px 16px 16px;
