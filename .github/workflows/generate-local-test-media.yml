@@ -106,6 +106,17 @@ jobs:
                      for packet in opus["packets"][:-1])
           assert opus["opus_head"]["pre_skip"] == int.from_bytes(
               bytes.fromhex(opus["codec_data_hex"])[10:12], "little")
+          video_end = video["packets"][-1]["pts_us"] + video["packets"][-1]["duration_us"]
+          audio_ends = {}
+          for codec, index in (("ac3", ac3), ("opus", opus)):
+              audio_start = index["packets"][0]["pts_us"]
+              audio_end = index["packets"][-1]["pts_us"] + index["packets"][-1]["duration_us"]
+              assert abs(audio_start - video["packets"][0]["pts_us"]) <= 10000, (
+                  codec, "audio/video start mismatch", audio_start)
+              assert abs(audio_end - video_end) <= 20000, (
+                  codec, "audio/video end mismatch", audio_end, video_end)
+              audio_ends[codec] = audio_end
+          assert abs(audio_ends["ac3"] - audio_ends["opus"]) <= 10000, audio_ends
           PY
 
       - name: Exercise generated resources through the real ESPlus integration harness
