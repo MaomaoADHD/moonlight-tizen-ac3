@@ -3667,6 +3667,19 @@ html:not(.streaming-active) body * {
     object-fit: contain;
     background: #000;
 }
+.local-audio-test-spinner-overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    z-index: 1;
+}
+.local-audio-test-spinner-overlay[hidden] {
+    display: none !important;
+}
 .local-audio-test-spinner {
     position: absolute;
     top: 50%;
@@ -3810,6 +3823,35 @@ html:not(.streaming-active) body * {
 .local-audio-test-error {
     font-size: 1.2rem;
     line-height: 1.45;
+}
+.local-audio-test-audio-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 12px 0 0;
+    padding: 12px 16px;
+    border: 1px solid currentColor;
+    border-radius: 10px;
+    color: #ffbf47;
+    background: rgba(255, 191, 71, 0.06);
+    font-size: 1.15rem;
+    line-height: 1.45;
+}
+.local-audio-test-audio-warning[hidden] {
+    display: none !important;
+}
+.local-audio-test-audio-warning .material-symbols-outlined {
+    flex: 0 0 auto;
+    margin-top: 1px;
+    color: inherit;
+    font-size: 22px;
+    line-height: 1.2;
+}
+.local-audio-test-audio-warning p {
+    margin: 0;
+    color: inherit;
 }
 .local-audio-test-error {
     box-sizing: border-box;
