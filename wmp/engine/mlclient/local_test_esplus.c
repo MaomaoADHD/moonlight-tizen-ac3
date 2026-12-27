@@ -1697,17 +1697,29 @@ void ml_local_esplus_test_stop(void)
         pthread_cond_broadcast(&g_test.state_changed);
         pthread_mutex_unlock(&g_test.state_mutex);
     }
-    if (g_test.worker_started &&
-        !pthread_equal(pthread_self(), g_test.worker)) {
-        pthread_join(g_test.worker, NULL);
-        g_test.worker_started = 0;
-    }
+    /*
+     * Do not join an active worker from the command thread. The worker may be
+     * waiting for ecore_main_loop_thread_safe_call_sync() to run on this same
+     * thread while it destroys its native Wayland window. Joining here would
+     * prevent that callback from running and deadlock Stop.
+     *
+     * The status path reaps the thread after worker_finished is published.
+     */
     pthread_mutex_unlock(&g_test.control_mutex);
 }
 
 int ml_local_esplus_test_state(void)
 {
-    return atomic_load_explicit(&g_test.state, memory_order_acquire);
+    int state;
+    pthread_mutex_lock(&g_test.control_mutex);
+    if (g_test.worker_started &&
+        atomic_load_explicit(&g_test.worker_finished, memory_order_acquire)) {
+        pthread_join(g_test.worker, NULL);
+        g_test.worker_started = 0;
+    }
+    state = atomic_load_explicit(&g_test.state, memory_order_acquire);
+    pthread_mutex_unlock(&g_test.control_mutex);
+    return state;
 }
 
 size_t ml_local_esplus_test_get_error(char *buffer, size_t capacity)
