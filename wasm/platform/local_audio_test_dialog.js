@@ -109,7 +109,9 @@
         }).catch(function() {});
         return;
       }
-      monitorTimer = global.setTimeout(monitorPlayback, 250);
+      // Poll the startup hand-off more frequently so the spinner disappears
+      // promptly after the first video packet is accepted by the native renderer.
+      monitorTimer = global.setTimeout(monitorPlayback, result && result.state === 1 ? 50 : 250);
     }).catch(function(error) {
       setSpinner(false);
       showError(error);
