@@ -2,10 +2,10 @@
   'use strict';
   var FILES = {
     video: 'LFE-SBR-video.h264',
-    ac3: 'LFE-SBR-audio.ac3',
+    eac3: 'LFE-SBR-audio.eac3',
     opus: 'LFE-SBR-audio.opus',
     videoIndex: 'LFE-SBR-video-index.json',
-    ac3Index: 'LFE-SBR-ac3-index.json',
+    eac3Index: 'LFE-SBR-eac3-index.json',
     opusIndex: 'LFE-SBR-opus-index.json'
   };
   var activeEngine = null;
@@ -62,7 +62,7 @@
   }
 
   function audioCodecId(codec) {
-    if (codec === 'AC-3' || codec === 'ac3' || codec === 1) return 1;
+    if (codec === 'E-AC-3' || codec === 'eac3' || codec === 1) return 1;
     if (codec === 'Opus' || codec === 'opus' || codec === 2) return 2;
     throw new Error('Unsupported local-test audio codec');
   }
@@ -71,7 +71,7 @@
     var codecId;
     try { codecId = audioCodecId(codec); }
     catch (error) { return Promise.reject(error); }
-    var key = codecId === 1 ? 'ac3' : 'opus';
+    var key = codecId === 1 ? 'eac3' : 'opus';
     try {
       var root = sharedRoot();
       return Promise.all([
