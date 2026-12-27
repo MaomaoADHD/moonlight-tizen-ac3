@@ -820,6 +820,6 @@
   "Playback finished.": "Playback finished.",
   "The local sound test could not be completed.": "The local sound test could not be completed.",
   "Technical error:": "Technical error:",
-  "Select AC-3 or Opus, then select Play.": "Select AC-3 or Opus, then select Play.",
-  "Dolby Digital Plus (E-AC-3) (5.1)": "Dolby Digital Plus (E-AC-3) (5.1)"
+  "Select AC-3 or Opus, then select Play.": "Select E-AC-3 or Opus, then select Play.",
+  "Dolby Digital Plus (E-AC-3) (5.1)": "Select E-AC-3 or Opus, then select Play."
 }
