@@ -196,7 +196,7 @@ async function main() {
     legacyMode: true, gameMode: true, audioSync: true, videoSync: false
   };
   const presentation = {
-    x: 720, y: 405, width: 480, height: 270,
+    x: 640, y: 360, width: 640, height: 360,
     viewportWidth: 1920, viewportHeight: 1080
   };
   await windowObject.MoonlightLocalAudioTest.startFromPersistedPreferences('E-AC-3', presentation);
@@ -215,10 +215,10 @@ async function main() {
   assert.strictEqual(startCall.start.dolbyChannelLayout, 'Back');
   assert.strictEqual(startCall.start.legacyModeEnabled, true);
   assert.strictEqual(startCall.start.videoSyncEnabled, false);
-  assert.strictEqual(startCall.start.videoX, 720);
-  assert.strictEqual(startCall.start.videoY, 405);
-  assert.strictEqual(startCall.start.videoWidth, 480);
-  assert.strictEqual(startCall.start.videoHeight, 270);
+  assert.strictEqual(startCall.start.videoX, 640);
+  assert.strictEqual(startCall.start.videoY, 360);
+  assert.strictEqual(startCall.start.videoWidth, 640);
+  assert.strictEqual(startCall.start.videoHeight, 360);
   assert.strictEqual(startCall.start.viewportWidth, 1920);
   assert.strictEqual(startCall.start.viewportHeight, 1080);
   transportState = 4;
@@ -290,7 +290,7 @@ async function main() {
     document: {
       getElementById: function(id) {
         if (id === 'localAudioTestVideoSlot') return {
-          getBoundingClientRect: function() { return {left: 720, top: 405, width: 480, height: 270}; }
+          getBoundingClientRect: function() { return {left: 640, top: 360, width: 640, height: 360}; }
         };
         return dialogElements[id] || null;
       },
