@@ -112,6 +112,7 @@ const windowObject = {
   tizen: tizen,
   Module: moduleApi,
   ESPlusPlayerTransport: transport,
+  setTimeout: function(callback) { callback(); return 1; },
   configSummarySnapshot: {
     streamingEngine: 'EMSS', audioBackend: 'EMSS',
     audioPlaybackMode: 'EMSS_OPUS_HARDWARE',
