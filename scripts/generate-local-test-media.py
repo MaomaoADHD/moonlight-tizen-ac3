@@ -151,6 +151,7 @@ def transcode_opus_asset(ffmpeg: str, source: Path, stream: dict[str, Any],
                "-ac", "6", "-c:a", encoder]
     # Opus mapping family 1 accepts the canonical 5.1 layout (rear channels).
     # The source E-AC-3 remains untouched with its 5.1(side) layout.
+    # This is a layout-label adaptation only; all six decoded channels are retained.
     command += ["-channel_layout", "5.1", "-mapping_family", "1", "-frame_duration", "5"]
     command += ["-f", "matroska", str(destination)]
     run(command)
