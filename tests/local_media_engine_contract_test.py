@@ -434,6 +434,7 @@ html = (ROOT / "wasm/index.html").read_text()
 style = (ROOT / "wasm/static/css/style.css").read_text()
 platform_index = (ROOT / "wasm/platform/index.js").read_text()
 require("if (result && result.state === 2) setSpinner(false);" in local_dialog and
+        "result && result.state === 1 ? 50 : 250" in local_dialog and
         "setBusy(false); stopButton.disabled = false; codecButton.disabled = true;" in local_dialog,
         "the local-test spinner must remain visible after engine initialization until native playback begins")
 require("localAudioTestSpinnerOverlay" in local_dialog and
