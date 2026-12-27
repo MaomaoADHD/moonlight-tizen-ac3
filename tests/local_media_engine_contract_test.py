@@ -98,6 +98,11 @@ require("pthread_join(self->m_worker, nullptr)" in emss and
         "EMSS teardown must wait for worker and source-close notification")
 require("m_feeder.result < 0" in emss,
         "EMSS worker must propagate feeder submission failures")
+require("m_feeder.submit_result" in emss and
+        "m_feeder.submit_stream == ML_LOCAL_TEST_VIDEO" in emss and
+        "video_packet_append_failed" in emss and
+        "audio_packet_append_failed" in emss,
+        "EMSS must report the original AppendPacketAsync result and identify its failing track")
 append_error = body(emss, "void setAppendError(", "bool waitFor(")
 require("ml_local_test_feeder_stop(&m_feeder)" in append_error,
         "asynchronous EMSS append errors must interrupt pending feeder waits")
