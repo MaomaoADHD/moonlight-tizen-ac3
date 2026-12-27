@@ -30,6 +30,8 @@ static uint64_t mock_first_audio_duration_ns;
 static uint8_t mock_audio_codec_data[64];
 static size_t mock_audio_codec_data_size;
 static int mock_audio_submit_seen;
+static int mock_dst_roi_selected;
+static int mock_display_roi_count;
 
 static wmp_esplus_call_result_t call_ok(void)
 {
@@ -146,6 +148,23 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_display_mode(
 {
     (void)a;
     assert(mode == 5);
+    mock_dst_roi_selected = 1;
+    return call_ok();
+}
+
+int wmp_esplus_adapter_has_display_roi(const wmp_esplus_adapter_t *a)
+{
+    (void)a;
+    return 1;
+}
+
+wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
+    wmp_esplus_adapter_t *a, int x, int y, int width, int height)
+{
+    (void)a;
+    assert(mock_dst_roi_selected && "ROI must be configured after DST_ROI");
+    assert(x == 720 && y == 360 && width == 480 && height == 360);
+    ++mock_display_roi_count;
     return call_ok();
 }
 
@@ -341,6 +360,7 @@ int main(int argc, char **argv)
     assert(mock_first_audio_duration_ns > 0);
     assert(atomic_load(&mock_prepare_count) == 1);
     assert(atomic_load(&mock_start_count) >= 1);
+    assert(mock_display_roi_count == 1);
     assert(atomic_load(&mock_submit_count) >= 4);
     assert(atomic_load(&mock_stop_count) == 1);
     assert(atomic_load(&mock_close_count) == 1);
