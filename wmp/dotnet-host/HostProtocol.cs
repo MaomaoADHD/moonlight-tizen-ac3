@@ -2765,17 +2765,17 @@ namespace MoonlightWmpHost
                     int codec = Int32.Parse(Arg(bundle, "audioCodec"), CultureInfo.InvariantCulture);
                     if (codec != 1 && codec != 2)
                         throw new InvalidDataException("Unsupported selected audio codec");
-                    string codecName = codec == 1 ? "ac3" : "opus";
+                    string codecName = codec == 1 ? "eac3" : "opus";
                     string sharedResource = Application.Current.DirectoryInfo.SharedResource;
                     if (String.IsNullOrEmpty(sharedResource))
                         throw new DirectoryNotFoundException("Tizen returned an empty SharedResource path");
                     string localRoot = Path.Combine(sharedResource, "local-test");
                     string videoPath = Path.Combine(localRoot, "LFE-SBR-video.h264");
                     string audioPath = Path.Combine(localRoot,
-                        codec == 1 ? "LFE-SBR-audio.ac3" : "LFE-SBR-audio.opus");
+                        codec == 1 ? "LFE-SBR-audio.eac3" : "LFE-SBR-audio.opus");
                     string videoIndexPath = Path.Combine(localRoot, "LFE-SBR-video-index.json");
                     string audioIndexPath = Path.Combine(localRoot,
-                        codec == 1 ? "LFE-SBR-ac3-index.json" : "LFE-SBR-opus-index.json");
+                        codec == 1 ? "LFE-SBR-eac3-index.json" : "LFE-SBR-opus-index.json");
 
                     byte[] video = File.ReadAllBytes(videoPath);
                     byte[] audio = File.ReadAllBytes(audioPath);
