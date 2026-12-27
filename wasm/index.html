@@ -1091,6 +1091,7 @@
       <div class="mdl-dialog__content local-audio-test-content">
         <div id="localAudioTestVideoSlot" class="local-audio-test-video-slot">
           <video id="localAudioTestVideo" autoplay poster="static/res/local-audio-test-poster.png" tabindex="-1" aria-hidden="true"></video>
+          <div id="localAudioTestSpinnerOverlay" class="local-audio-test-spinner-overlay" aria-hidden="true" hidden></div>
           <div id="localAudioTestSpinner" class="local-audio-test-spinner" role="presentation" aria-hidden="true" hidden></div>
         </div>
         <p class="local-audio-test-instructions" data-i18n="Select the sound format you want to test.">Select the sound format you want to test.</p>
@@ -1102,6 +1103,10 @@
               <li class="mdl-menu__item" data-value="Opus">Opus (5.1)</li>
             </ul>
           </div>
+        </div>
+        <div id="localAudioTestAudioWarning" class="local-audio-test-audio-warning" role="note" hidden>
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          <p data-i18n="The TV audio output is set to PCM, which may prevent surround sound. Check the TV advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only with an HDMI eARC output.">The TV audio output is set to PCM, which may prevent surround sound. Check the TV advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only with an HDMI eARC output.</p>
         </div>
         <pre id="localAudioTestError" class="local-audio-test-error" hidden></pre>
       </div>
