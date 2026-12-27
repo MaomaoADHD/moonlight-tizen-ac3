@@ -11,16 +11,15 @@
 
 /*
  * EngineApi.EsplusApi is a managed mirror of this structure. Keep the ABI
- * shape explicit: 26 opaque function/data pointers followed by the family
+ * shape explicit: 25 opaque function/data pointers followed by the family
  * enum. The managed side independently validates the corresponding offsets
- * and total size before passing its instance to this module. The ROI pointer
- * is appended to preserve all earlier field offsets.
+ * and total size before passing its instance to this module.
  */
 _Static_assert(offsetof(wmp_esplus_api_t, selected_family) ==
-               26u * sizeof(void *),
+               25u * sizeof(void *),
                "wmp_esplus_api_t pointer field count/order changed");
 _Static_assert(sizeof(wmp_esplus_api_t) ==
-               ((26u * sizeof(void *) + sizeof(wmp_esplus_family_e) +
+               ((25u * sizeof(void *) + sizeof(wmp_esplus_family_e) +
                  sizeof(void *) - 1u) / sizeof(void *)) * sizeof(void *),
                "wmp_esplus_api_t size/alignment changed");
 
@@ -156,7 +155,6 @@ wmp_esplus_probe_result_e wmp_esplus_probe(
     RESOLVE(set_audio_stream_info, "esplusplayer_set_audio_stream_info");
     RESOLVE(add_video_stream_info, "esplusplayer_add_video_stream_info");
     RESOLVE(add_audio_stream_info, "esplusplayer_add_audio_stream_info");
-    RESOLVE(set_display_roi, "esplusplayer_set_display_roi");
 
 #undef RESOLVE
 
@@ -217,11 +215,10 @@ wmp_esplus_probe_result_e wmp_esplus_probe(
     }
 
     report_append(report, report_capacity,
-                  "OPTIONAL_API: get_playing_time=%s seek=%s low_latency=%s display_roi=%s\n",
+                  "OPTIONAL_API: get_playing_time=%s seek=%s low_latency=%s\n",
                   api->get_playing_time ? "available" : "missing",
                   api->seek ? "available" : "missing",
-                  api->set_low_latency_mode ? "available" : "missing",
-                  api->set_display_roi ? "available" : "missing");
+                  api->set_low_latency_mode ? "available" : "missing");
     report_append(report, report_capacity,
                   "STREAM_API: %s family symbols detected; ABI NOT validated\n",
                   wmp_esplus_family_name(api->selected_family));

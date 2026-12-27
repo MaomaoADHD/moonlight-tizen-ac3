@@ -163,8 +163,6 @@ wmp_esplus_call_result_t wmp_esplus_adapter_stop(wmp_esplus_adapter_t *adapter);
 wmp_esplus_call_result_t wmp_esplus_adapter_set_ecore_display(
     wmp_esplus_adapter_t *adapter, int display_type, void *display,
     int x, int y, int width, int height);
-wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
-    wmp_esplus_adapter_t *adapter, int x, int y, int width, int height);
 wmp_esplus_call_result_t wmp_esplus_adapter_set_display_mode(
     wmp_esplus_adapter_t *adapter, int display_mode);
 /* Playback clock and absolute seek are optional capabilities, independent of stream ABI family. */

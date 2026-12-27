@@ -25,15 +25,13 @@ int main(int argc, char **argv)
         if (result != WMP_ESPLUS_PROBE_OK ||
             api.selected_family != WMP_ESPLUS_FAMILY_SET ||
             api.submit_eos_packet != NULL ||
-            api.set_display_ecore_subsurface != NULL ||
-            api.set_display_roi == NULL)
+            api.set_display_ecore_subsurface != NULL)
             goto fail;
     } else if (strcmp(expected, "add") == 0) {
         if (result != WMP_ESPLUS_PROBE_OK ||
             api.selected_family != WMP_ESPLUS_FAMILY_ADD ||
             api.submit_eos_packet != NULL ||
-            api.set_display_ecore_subsurface != NULL ||
-            api.set_display_roi == NULL)
+            api.set_display_ecore_subsurface != NULL)
             goto fail;
     } else if (strcmp(expected, "missing") == 0) {
         if (result != WMP_ESPLUS_PROBE_STREAM_API_MISSING ||

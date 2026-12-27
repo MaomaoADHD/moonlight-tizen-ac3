@@ -389,20 +389,6 @@ wmp_esplus_call_result_t wmp_esplus_adapter_set_ecore_display(
         fn(adapter->player, display_type, display, x, y, width, height));
 }
 
-wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
-    wmp_esplus_adapter_t *adapter, int x, int y, int width, int height)
-{
-    typedef int (*display_roi_fn)(void *, int, int, int, int);
-    display_roi_fn fn;
-    if (!adapter || !adapter->api || !adapter->player)
-        return stream_local_error(WMP_ESPLUS_CALL_INVALID_ARGUMENT);
-    fn = (display_roi_fn)adapter->api->set_display_roi;
-    if (!fn) return stream_local_error(WMP_ESPLUS_CALL_MISSING_FUNCTION);
-    return wmp_esplus_normalize_lifecycle_result(
-        adapter->api->selected_family,
-        fn(adapter->player, x, y, width, height));
-}
-
 wmp_esplus_call_result_t wmp_esplus_adapter_set_display_mode(
     wmp_esplus_adapter_t *adapter, int display_mode)
 {

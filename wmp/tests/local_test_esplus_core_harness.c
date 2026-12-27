@@ -23,16 +23,6 @@ extern int fake_pulseaudio_open_calls;
 extern int fake_pulseaudio_write_calls;
 extern uint16_t fake_preskip_samples;
 
-static int mock_display_call_order[3];
-static int mock_display_call_count;
-static int mock_display_roi_x, mock_display_roi_y;
-static int mock_display_roi_width, mock_display_roi_height;
-static int mock_display_surface_x, mock_display_surface_y;
-static int mock_display_surface_width, mock_display_surface_height;
-static int mock_display_mode;
-static wmp_esplus_call_result_t mock_display_roi_result = {
-    WMP_ESPLUS_CALL_SUCCESS, 0
-};
 static int mock_start_calls;
 static int mock_submit_calls;
 static int mock_submit_sequence[8];
@@ -67,36 +57,6 @@ wmp_esplus_submit_result_t wmp_esplus_adapter_submit(
     return r;
 }
 
-wmp_esplus_call_result_t wmp_esplus_adapter_set_ecore_display(
-    wmp_esplus_adapter_t *a, int display_type, void *display,
-    int x, int y, int width, int height)
-{
-    wmp_esplus_call_result_t r = { WMP_ESPLUS_CALL_SUCCESS, 0 };
-    (void)a;
-    assert(display_type == 1 && display != NULL);
-    mock_display_call_order[mock_display_call_count++] = 1;
-    mock_display_surface_x = x; mock_display_surface_y = y;
-    mock_display_surface_width = width; mock_display_surface_height = height;
-    return r;
-}
-wmp_esplus_call_result_t wmp_esplus_adapter_set_display_roi(
-    wmp_esplus_adapter_t *a, int x, int y, int width, int height)
-{
-    (void)a;
-    mock_display_call_order[mock_display_call_count++] = 2;
-    mock_display_roi_x = x; mock_display_roi_y = y;
-    mock_display_roi_width = width; mock_display_roi_height = height;
-    return mock_display_roi_result;
-}
-wmp_esplus_call_result_t wmp_esplus_adapter_set_display_mode(
-    wmp_esplus_adapter_t *a, int mode)
-{
-    wmp_esplus_call_result_t r = { WMP_ESPLUS_CALL_SUCCESS, 0 };
-    (void)a;
-    mock_display_call_order[mock_display_call_count++] = 3;
-    mock_display_mode = mode;
-    return r;
-}
 wmp_esplus_call_result_t wmp_esplus_adapter_stop(wmp_esplus_adapter_t *a)
 { wmp_esplus_call_result_t r = { WMP_ESPLUS_CALL_SUCCESS, 1 }; (void)a; return r; }
 wmp_esplus_call_result_t wmp_esplus_adapter_close(wmp_esplus_adapter_t *a)
@@ -260,44 +220,6 @@ static void test_pulseaudio_route_uses_decoder_without_esplus_audio_track(void)
     assert(fake_pcm_process_calls == 1);
     assert(fake_pulseaudio_open_calls == 1);
     assert(fake_pulseaudio_write_calls == 1);
-}
-
-static void test_display_roi_uses_full_surface_and_explicit_destination(void)
-{
-    wmp_esplus_adapter_t adapter;
-    int display_token = 1;
-    memset(&adapter, 0, sizeof(adapter));
-    mock_display_call_count = 0;
-    mock_display_roi_result.status = WMP_ESPLUS_CALL_SUCCESS;
-    mock_display_roi_result.raw_status = 0;
-
-    assert(configure_video_display(&adapter, &display_token,
-                                   720, 360, 480, 360) == 0);
-    assert(mock_display_call_count == 3);
-    assert(mock_display_call_order[0] == 1);
-    assert(mock_display_call_order[1] == 2);
-    assert(mock_display_call_order[2] == 3);
-    assert(mock_display_surface_x == 0 && mock_display_surface_y == 0);
-    assert(mock_display_surface_width == 1920 && mock_display_surface_height == 1080);
-    assert(mock_display_roi_x == 720 && mock_display_roi_y == 360);
-    assert(mock_display_roi_width == 480 && mock_display_roi_height == 360);
-    assert(mock_display_mode == LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI);
-}
-
-static void test_display_roi_missing_capability_stops_before_dst_roi(void)
-{
-    wmp_esplus_adapter_t adapter;
-    int display_token = 1;
-    memset(&adapter, 0, sizeof(adapter));
-    mock_display_call_count = 0;
-    mock_display_roi_result.status = WMP_ESPLUS_CALL_MISSING_FUNCTION;
-    mock_display_roi_result.raw_status = INT_MIN;
-
-    assert(configure_video_display(&adapter, &display_token,
-                                   720, 360, 480, 360) == -5);
-    assert(mock_display_call_count == 2);
-    assert(mock_display_call_order[0] == 1);
-    assert(mock_display_call_order[1] == 2);
 }
 
 static void test_video_rect_maps_to_fixed_tv_video_coordinates(void)
@@ -467,8 +389,6 @@ static void test_stop_during_startup_wakes_waiters(void)
 
 int main(void)
 {
-    test_display_roi_uses_full_surface_and_explicit_destination();
-    test_display_roi_missing_capability_stops_before_dst_roi();
     test_video_rect_maps_to_fixed_tv_video_coordinates();
     test_audio_preroll_waits_for_video_start();
     test_opus_pcm_route_uses_pre_skip_and_converted_packets();
