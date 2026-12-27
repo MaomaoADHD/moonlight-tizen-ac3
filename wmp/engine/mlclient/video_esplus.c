@@ -256,10 +256,13 @@ static void *video_transport_consumer(void *unused)
         pthread_mutex_lock(&s_video_transport_mutex);
         for (;;) {
             if (s_video_transport_stopping ||
-                s_video_transport_transitioning ||
                 s_video_transport_paused ||
                 __atomic_load_n(&s_video_transport_fatal, __ATOMIC_ACQUIRE))
                 break;
+            if (s_video_transport_transitioning) {
+                pthread_cond_wait(&s_video_transport_cond, &s_video_transport_mutex);
+                continue;
+            }
 
             audio_pending = AudEsplus_PeekPendingAudioPts(&audio_pts_ns);
             video_available = video_transport_queue_depth() != 0 &&
