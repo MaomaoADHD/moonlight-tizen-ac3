@@ -193,6 +193,7 @@ typedef struct audio_pending_packet {
     wmp_esplus_packet_t packet;
     uint8_t *payload;
     uint32_t codec;
+    unsigned retry_attempts;
     struct audio_pending_packet *next;
 } audio_pending_packet_t;
 
@@ -593,13 +594,14 @@ int AudEsplus_SubmitPendingAudio(void)
 
     candidate = head->packet;
     result = esplus_submit(&candidate);
-    audio_diag_record_submit_locked(result, 1);
+    audio_diag_record_submit_locked(result, head->retry_attempts != 0);
     if (result.status == WMP_ESPLUS_SUBMIT_SUCCESS) {
         audio_pending_mark_submitted(&candidate, head->codec);
         audio_pending_pop_locked();
         outcome = 1;
     } else if (result.status == WMP_ESPLUS_SUBMIT_BACKPRESSURE ||
                result.status == WMP_ESPLUS_SUBMIT_NOT_PREPARED) {
+        ++head->retry_attempts;
         outcome = 2;
     } else {
         ++s_audio_fifo_diag.queue_dropped;
