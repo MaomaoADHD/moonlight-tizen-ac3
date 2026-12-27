@@ -38,7 +38,6 @@ static constexpr size_t kAudioSlotElements = kAudioSlotStride * MAX_CHANNEL_COUN
 static constexpr int kDefaultAudioJitterMs = 100;
 static constexpr TimeStamp kDolbyFrameDuration = 32ms;
 
-static std::vector<opus_int16> s_DecodeBuffer;
 
 static DolbySoftwareDecoder s_DolbyDecoder;
 static OpusDolbyTranscoder s_OpusDolbyTranscoder;
@@ -145,52 +144,6 @@ static bool AppendAudioPacket(
   return track != nullptr && track->AppendPacket(packet);
 }
 
-static void DecodeAndAppendPacket(samsung::wasm::ElementaryMediaTrack* track, samsung::wasm::SessionId session_id,
-  OpusMSDecoder* decoder, const unsigned char* sampleData, int sampleLength) {
-  int decodeLen;
-  
-  // Decode the incoming audio packet using Opus decoder
-  decodeLen = opus_multistream_decode(
-    decoder, sampleData, sampleLength,
-    s_DecodeBuffer.data(), s_samplesPerFrame, 0
-  );
-
-  // Check if audio decoding failed
-  if (decodeLen <= 0) {
-    // Reset the buffer contents to zero when decoding fails
-    s_DecodeBuffer.assign(s_DecodeBuffer.size(), 0);
-    return;
-  }
-
-  // Calculate desired buffer size in bytes for decoded audio data
-  size_t s_desiredBufferSize = sizeof(opus_int16) * decodeLen * s_channelCount;
-
-  // Create an ElementaryMediaPacket and start decoding with the decoded audio data
-  samsung::wasm::ElementaryMediaPacket pkt {
-    s_pktPts, // presentation timestamp
-    s_pktPts, // decoding timestamp
-    s_frameDuration, // packet duration
-    true, // bool value indicating if packet is a keyframe
-    s_desiredBufferSize, // packet size
-    s_DecodeBuffer.data(), // pointer to packet payload
-    0, 0, 0, 1, // packet of width, height, framerate numerator and framerate denominator
-    session_id // session identifier
-  };
-
-  // Attempt to append the packet to the audio track for rendering
-  if (AppendAudioPacket(track, pkt)) {
-    // If successful, update the presentation timestamp for the next packet
-    s_pktPts += s_frameDuration;
-  } else {
-    MoonlightInstance::ClLogMessage("Append audio packet failed\n");
-  }
-
-  // Resize decode buffer if it's smaller than the desired size
-  if (s_desiredBufferSize > s_DecodeBuffer.size()) {
-    s_DecodeBuffer.resize(s_desiredBufferSize);
-  }
-}
-
 static bool s_LoggedFirstOpusPassthroughPacket = false;
 
 static void AppendOpusPassthroughPacket(samsung::wasm::ElementaryMediaTrack* track,
@@ -258,8 +211,6 @@ static void DecodeAndScheduleFrame(const unsigned char* sampleData, int sampleLe
 }
 
 int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int arFlags) {
-  int rc;
-
   ClLogMessage("MoonlightInstance::AudDecInit\n");
 
   g_Instance->m_SurroundUpmixEnabled.store(false, std::memory_order_release);
@@ -360,16 +311,10 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     return 0;
   }
 
-  // Initialize samples per frame (240 or 480), channels count (2, 6, 8) and sample rate (48000)
+  // Initialize the Opus packet timing and negotiated input layout.
   s_samplesPerFrame = opusConfig->samplesPerFrame;
   s_channelCount = opusConfig->channelCount;
   s_sampleRate = opusConfig->sampleRate;
-
-  // Calculate buffer size in bytes for one decoded audio frame
-  size_t s_bufferSize = sizeof(opus_int16) * s_samplesPerFrame * s_channelCount;
-
-  // Resize the decode buffer based on the samples per frame and channels count
-  s_DecodeBuffer.resize(s_bufferSize);
 
   // Calculate the frame duration based on the samples per frame (240) and sample rate (48000)
   s_frameDuration = FrameDuration(opusConfig->samplesPerFrame, opusConfig->sampleRate);
@@ -432,12 +377,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
       "(%d input -> %d output channels, 48 kHz PCM; backend=%s)\n",
       inputChannels, outputChannels,
       s_AudioBackend == AudioBackend::WebAudio ? "WebAudio" : "EMSS");
-  } else {
-    g_Instance->m_OpusDecoder = opus_multistream_decoder_create(
-      opusConfig->sampleRate, opusConfig->channelCount,
-      opusConfig->streams, opusConfig->coupledStreams,
-      opusConfig->mapping, &rc
-    );
   }
 
   // Initialize the estimated audio end time
@@ -517,11 +456,6 @@ void MoonlightInstance::AudDecCleanup(void) {
     });
   }
 
-  // Clear the decode buffer
-  s_DecodeBuffer.clear();
-
-  // Shrink the decode buffer to fit its contents
-  s_DecodeBuffer.shrink_to_fit();
 }
 
 void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLength) {
@@ -751,11 +685,9 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       g_Instance->m_AudioSessionId.load(),
       reinterpret_cast<unsigned char*>(sampleData), sampleLength);
   } else {
-    // Preserve the existing libopus-to-PCM path as the fallback.
-    DecodeAndAppendPacket(&g_Instance->m_AudioTrack,
-      g_Instance->m_AudioSessionId.load(), g_Instance->m_OpusDecoder,
-      reinterpret_cast<unsigned char*>(sampleData), sampleLength
-    );
+    // Every supported EMSS Opus mode is selected during track registration.
+    // Reaching this branch means the session has no valid decoder route.
+    ClLogMessage("Unexpected Opus packet without a selected decoder route\n");
   }
 
   // Update the estimated audio end time to prevent future overflow
