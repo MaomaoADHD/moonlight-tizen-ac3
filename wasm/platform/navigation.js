@@ -3300,6 +3300,17 @@ const Navigation = (function() {
 var selectedPopupMenuContainer = null;
 var popupMenuSelectionObserver = new MutationObserver(function() {
   var visibleContainer = document.querySelector('.mdl-menu__container.is-visible');
+
+  // The selected menu option is highlighted only while its popup is open.
+  // Otherwise its stale .hovered class can coexist with the newly focused
+  // dialog control (for example, Play in the local sound test).
+  if (selectedPopupMenuContainer && selectedPopupMenuContainer !== visibleContainer) {
+    selectedPopupMenuContainer.querySelectorAll('.mdl-menu__item.' + hoveredClassName)
+      .forEach(function(item) {
+        item.classList.remove(hoveredClassName);
+        item.dispatchEvent(new Event('mouseleave'));
+      });
+  }
   if (!visibleContainer) {
     selectedPopupMenuContainer = null;
     return;
