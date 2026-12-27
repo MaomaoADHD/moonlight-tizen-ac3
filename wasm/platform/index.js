@@ -4743,14 +4743,10 @@ function showSettings() {
     updateHighResolutionH264FramerateAvailability();
     updateHdrControlState();
 
-    // Hide the spinner after successfully retrieving the setting list
-    $('#wasmSpinner').hide();
-
-    // Show the main header after the loading screen is complete
+    // Reveal the complete Settings view while the loading indicator remains visible.
     $('#main-header').children().show();
     $('#main-header').css({'backgroundColor': 'var(--theme-surface-deep)', 'boxShadow': '0 0 4px 0 rgba(0, 0, 0, 1)'});
 
-    // Show the settings list section
     $('#settings-list').removeClass('hide-container');
     $('#settings-list').css('display', 'flex');
     $('#settings-list').show();
@@ -4759,9 +4755,36 @@ function showSettings() {
     configSummaryTemporarilyHidden = false;
     updateConfigSummaryBar();
 
-    // Navigate to the Settings view
+    // Make the Settings layout active before waiting for its first complete paints.
     Navigation.push(Views.Settings);
     showSettingsMode();
+
+    // Force the newly visible panes to resolve their layout while the indicator
+    // still covers the transition. This avoids exposing the first deferred reflow.
+    var settingsList = document.getElementById('settings-list');
+    var settingsPane = document.getElementById('settings-right-pane');
+    if (settingsList) settingsList.getBoundingClientRect();
+    if (settingsPane) settingsPane.getBoundingClientRect();
+
+    // Keep the indicator for two rendered frames after the first layout pass.
+    // The first paint presents the complete Settings view; the next frame lets
+    // any immediate layout adjustments settle before the indicator is removed.
+    if (typeof window.requestAnimationFrame === 'function') {
+      var remainingSettingsPaints = 2;
+      function hideSettingsLoadingIndicatorAfterPaint() {
+        remainingSettingsPaints--;
+        if (remainingSettingsPaints > 0) {
+          window.requestAnimationFrame(hideSettingsLoadingIndicatorAfterPaint);
+        } else {
+          $('#wasmSpinner').hide();
+        }
+      }
+      window.requestAnimationFrame(hideSettingsLoadingIndicatorAfterPaint);
+    } else {
+      window.setTimeout(function() {
+        $('#wasmSpinner').hide();
+      }, 50);
+    }
   }, 500);
 }
 
