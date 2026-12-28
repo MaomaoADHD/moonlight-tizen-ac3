@@ -105,6 +105,7 @@ int main() {
     input.generation = i < 15 ? 9 : 10;
     input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
+    std::this_thread::sleep_for(20ms);
     if (i == 8) control->RequestUpmixEnabled(true, 101);
     if (i == 20) control->RequestUpmixEnabled(false, 102);
   }
