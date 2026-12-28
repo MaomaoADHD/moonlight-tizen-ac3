@@ -3,6 +3,8 @@
 var DEBUG_MODE = false;
 var LOG_SHOW_PRIVATE_DATA = false;
 var surroundUpmixFailed = false;
+var surroundUpmixRequestPending = false;
+var surroundUpmixLastStatus = 0;
 var surroundUpmixFailureReason = null;
 var surroundUpmixFailureDiagnostic = null;
 
@@ -8953,7 +8955,7 @@ function getStreamMenuOptions(surroundStatus) {
         id: 'streamMenuToggleSurroundUpmix',
         text: t((surroundStatus & 16) ? 'Surround upmix unavailable' :
           ((surroundStatus & 4) ? 'Disable surround upmix' : 'Enable surround upmix')),
-        disabled: !(surroundStatus & 2) || !!(surroundStatus & 8) || !!(surroundStatus & 16),
+        disabled: surroundUpmixRequestPending || !(surroundStatus & 2) || !!(surroundStatus & 8) || !!(surroundStatus & 16),
         action: function() {
           var enable = !(surroundStatus & 4);
           var isWmpEngine = isNativeApplicationBackendRequired() ||
@@ -8984,6 +8986,21 @@ function getStreamMenuOptions(surroundStatus) {
   ].filter(function(option) { return option !== null; });
 }
 
+function updateSurroundUpmixButton() {
+  var button = $('#streamMenuToggleSurroundUpmix');
+  if (!button.length) return;
+  var disabled = surroundUpmixRequestPending || !(surroundUpmixLastStatus & 2) ||
+    surroundUpmixFailed || !!(surroundUpmixLastStatus & 16);
+  button.prop('disabled', disabled).attr('aria-disabled', disabled ? 'true' : 'false');
+  if (!surroundUpmixRequestPending) {
+    button.find('.stream-menu-option__label').text(t(
+      (surroundUpmixFailed || (surroundUpmixLastStatus & 16))
+        ? 'Surround upmix unavailable'
+        : ((surroundUpmixLastStatus & 4)
+          ? 'Disable surround upmix' : 'Enable surround upmix')));
+  }
+}
+
 function getSurroundUpmixStatus() {
   if (isNativeApplicationBackendRequired() || window._activeStreamingEngine === 'ESPLUSPLAYER') {
     if (!window.ESPlusPlayerTransport ||
@@ -9000,7 +9017,8 @@ function getSurroundUpmixStatus() {
       }
       var status = Number(payload.status);
       if (status & 16) surroundUpmixFailed = true;
-      return status | (surroundUpmixFailed ? 16 : 0);
+      surroundUpmixLastStatus = status | (surroundUpmixFailed ? 16 : 0);
+      return surroundUpmixLastStatus;
     });
   }
   // EMSS exposes the same status through the WASM message bridge. The native
@@ -9014,39 +9032,67 @@ function getSurroundUpmixStatus() {
       throw new Error('Surround upmix status response is invalid.');
     }
     if (status & 16) surroundUpmixFailed = true;
-    return status | (surroundUpmixFailed ? 16 : 0);
+    surroundUpmixLastStatus = status | (surroundUpmixFailed ? 16 : 0);
+    return surroundUpmixLastStatus;
   });
 }
 
 function setSurroundUpmixEnabled(enabled) {
+  if (surroundUpmixRequestPending) {
+    return Promise.reject(new Error('A surround upmix request is already pending.'));
+  }
   if (surroundUpmixFailed) {
     return Promise.reject(new Error('Surround upmix has failed for this session.'));
   }
-  if (isNativeApplicationBackendRequired() || window._activeStreamingEngine === 'ESPLUSPLAYER') {
-    if (!window.ESPlusPlayerTransport ||
-        typeof window.ESPlusPlayerTransport.setSurroundUpmixEnabled !== 'function') {
-      return Promise.reject(new Error('Native surround upmix control is unavailable.'));
+
+  // Set the guard and disable the visible menu item synchronously, before
+  // dispatching to either backend. This prevents duplicate requests even if
+  // the user activates the item repeatedly in the same event turn.
+  surroundUpmixRequestPending = true;
+  updateSurroundUpmixButton();
+
+  var request = Promise.resolve().then(function() {
+    if (isNativeApplicationBackendRequired() || window._activeStreamingEngine === 'ESPLUSPLAYER') {
+      if (!window.ESPlusPlayerTransport ||
+          typeof window.ESPlusPlayerTransport.setSurroundUpmixEnabled !== 'function') {
+        throw new Error('Native surround upmix control is unavailable.');
+      }
+      return window.ESPlusPlayerTransport.setSurroundUpmixEnabled(enabled).then(function(response) {
+        var payload = response && response.payload;
+        if (typeof payload === 'string') {
+          try { payload = JSON.parse(payload); } catch (error) { payload = null; }
+        }
+        if (!response || response.status !== 'ok' || !payload ||
+            !Number.isFinite(Number(payload.status))) {
+          throw new Error('Native surround upmix request failed.');
+        }
+        var status = Number(payload.status);
+        if (!(status & 2) || !!(status & 4) !== !!enabled || (status & 8)) {
+          throw new Error('Native audio processing did not confirm the requested upmix state.');
+        }
+        return status;
+      });
     }
-    return window.ESPlusPlayerTransport.setSurroundUpmixEnabled(enabled).then(function(response) {
-      var payload = response && response.payload;
-      if (typeof payload === 'string') {
-        try { payload = JSON.parse(payload); } catch (error) { payload = null; }
-      }
-      if (!response || response.status !== 'ok' || !payload || !Number.isFinite(Number(payload.status))) {
-        throw new Error('Native surround upmix request failed.');
-      }
-      var status = Number(payload.status);
-      if (!(status & 2) || !!(status & 4) !== !!enabled || (status & 8)) {
-        throw new Error('Native audio processing did not confirm the requested upmix state.');
-      }
-      return status;
+    if (typeof sendMessage !== 'function') {
+      throw new Error('Surround upmix request channel is unavailable.');
+    }
+    return sendMessage('setSurroundUpmixEnabled', [enabled]).then(function() {
+      return true;
     });
-  }
-  if (typeof sendMessage !== 'function') {
-    return Promise.reject(new Error('Surround upmix request channel is unavailable.'));
-  }
-  return sendMessage('setSurroundUpmixEnabled', [enabled]).then(function() {
-    return true;
+  });
+
+  return request.then(function(result) {
+    surroundUpmixLastStatus = enabled
+      ? (surroundUpmixLastStatus | 4)
+      : (surroundUpmixLastStatus & ~4);
+    if (typeof result === 'number') surroundUpmixLastStatus = result;
+    surroundUpmixRequestPending = false;
+    updateSurroundUpmixButton();
+    return result;
+  }, function(error) {
+    surroundUpmixRequestPending = false;
+    updateSurroundUpmixButton();
+    throw error;
   });
 }
 
