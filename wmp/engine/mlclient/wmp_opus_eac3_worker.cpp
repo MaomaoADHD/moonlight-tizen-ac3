@@ -219,30 +219,43 @@ extern "C" int wmp_opus_eac3_worker_start(
   std::lock_guard<std::mutex> lock(s_WorkerMutex);
   if (s_Worker) return -1;
 
-  OPUS_MULTISTREAM_CONFIGURATION config = *opus;
-  auto processor = std::unique_ptr<WmpOpusDolbyTranscodeProcessor>(
-      new WmpOpusDolbyTranscodeProcessor(config, outputChannels,
-          std::make_shared<WmpOpusDolbyTranscodeProcessor::Control>()));
-  s_Control = processor->GetControl();
+  try {
+    OPUS_MULTISTREAM_CONFIGURATION config = *opus;
+    auto processor = std::unique_ptr<WmpOpusDolbyTranscodeProcessor>(
+        new WmpOpusDolbyTranscodeProcessor(config, outputChannels,
+            std::make_shared<WmpOpusDolbyTranscodeProcessor::Control>()));
+    s_Control = processor->GetControl();
 
-  AudioTranscodeWorker::Delivery delivery =
-      [](AudioTranscodeOutput&& packet) {
-        if (packet.data.empty() || packet.durationUs <= 0) return false;
-        return wmp_audio_submit_transcoded_packet(
-            packet.data.data(), static_cast<uint32_t>(packet.data.size()),
-            static_cast<uint64_t>(packet.durationUs) * 1000ULL,
-            packet.generation) == 0;
-      };
-  s_Worker.reset(new AudioTranscodeWorker(
-      std::move(processor), std::move(delivery), limits));
-  if (!s_Worker->Start()) {
+    AudioTranscodeWorker::Delivery delivery =
+        [](AudioTranscodeOutput&& packet) {
+          if (packet.data.empty() || packet.durationUs <= 0) return false;
+          return wmp_audio_submit_transcoded_packet(
+              packet.data.data(), static_cast<uint32_t>(packet.data.size()),
+              static_cast<uint64_t>(packet.durationUs) * 1000ULL,
+              packet.generation) == 0;
+        };
+    s_Worker.reset(new AudioTranscodeWorker(
+        std::move(processor), std::move(delivery), limits));
+  } catch (...) {
+    s_Worker.reset();
+    s_Control.reset();
+    return -1;
+  }
+  bool started = false;
+  try {
+    started = s_Worker->Start();
+  } catch (...) {
+    s_Worker.reset();
+    s_Control.reset();
+    return -1;
+  }
+  if (!started) {
     s_Worker->Stop();
     s_Worker->WaitForRetirement();
     s_Worker.reset();
     s_Control.reset();
     return -1;
-  }
-  return 0;
+  }  return 0;
 }
 
 extern "C" int wmp_opus_eac3_worker_submit(
