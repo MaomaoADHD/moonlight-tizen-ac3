@@ -1342,6 +1342,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
 
     auto installAudioTrack = [](MoonlightInstance* instance,
                                  samsung::wasm::ElementaryMediaTrack track) {
+      if (instance->m_SourceCloseRequested.load(std::memory_order_acquire)) return;
       instance->InvalidateAudioTrackContext();
       auto resources = std::make_shared<MoonlightInstance::AudioTrackResources>(
         instance, instance->m_Source);
@@ -1349,6 +1350,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       const auto initialSessionId = resources->track.GetSessionId();
       {
         std::lock_guard<std::mutex> lock(instance->m_Mutex);
+        if (instance->m_SourceCloseRequested.load(std::memory_order_acquire)) return;
         instance->m_AudioTrackResources = resources;
         if (initialSessionId) {
           instance->m_AudioSessionId.store(*initialSessionId,
