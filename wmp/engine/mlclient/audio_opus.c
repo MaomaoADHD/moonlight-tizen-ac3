@@ -992,7 +992,7 @@ int AudEsplus_BeginCatchupSeek(void)
     s_audio_seek_paused = 1;
     s_audio_seek_was_accepting = s_audio_accepting;
     s_audio_accepting = 0;
-    while (s_audio_active_producers != 0 && !s_audio_closing)
+    while ((s_audio_active_producers != 0 || s_audio_transcode_deliveries != 0) && !s_audio_closing)
         pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
 
     if (s_audio_closing) {
@@ -1119,7 +1119,7 @@ void AudEsplus_SetDolbyPassthroughEnabled(int enabled)
 {
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     s_audio_accepting = 0;
-    while (s_audio_active_producers != 0)
+    while (s_audio_active_producers != 0 || s_audio_transcode_deliveries != 0)
         pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     wmp_opus_eac3_worker_stop();
@@ -1508,7 +1508,7 @@ static void ar_cleanup(void)
     s_audio_seek_was_accepting = 0;
     s_audio_closing = 1;
     pthread_cond_broadcast(&s_audio_lifecycle_cond);
-    while (s_audio_active_producers != 0)
+    while (s_audio_active_producers != 0 || s_audio_transcode_deliveries != 0)
         pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     /* The legacy callback hands off a pending token to the immediately
