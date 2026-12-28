@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio_transcode_worker.hpp"
+#include "opus_dolby_transcode_diagnostics.hpp"
 #if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
 #include "surround_upmix.hpp"
 #endif
@@ -69,6 +70,7 @@ public:
     bool eac3 = true;
     uint16_t preSkipSamples = 0;
     bool initialUpmixEnabled = false;
+    std::shared_ptr<OpusDolbyTranscodeDiagnostics> diagnostics;
   };
 
   explicit OpusDolbyTranscodeProcessor(
