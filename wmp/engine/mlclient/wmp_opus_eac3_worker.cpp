@@ -77,7 +77,7 @@ public:
     PublishDiagnostics();
 
     if (!processed) {
-      if (requestId != 0) CompletePendingUpmix(false);
+      if (requestId != 0) CompleteRequest(requestId, false);
       wmp_audio_transcode_failed();
       return false;
     }
@@ -125,13 +125,20 @@ public:
   std::shared_ptr<Control> GetControl() const { return m_Control; }
 
 private:
+  void CompleteRequest(uint64_t requestId, bool success) {
+    uint64_t expected = requestId;
+    if (m_Control->upmixRequestId.compare_exchange_strong(
+            expected, 0, std::memory_order_acq_rel)) {
+      wmp_audio_transcode_upmix_complete(requestId, success ? 1 : 0);
+    }
+  }
+
   void CompletePendingUpmix(bool success) {
     if (!m_Control->upmixPending.exchange(false, std::memory_order_acq_rel))
       return;
     const uint64_t requestId =
-        m_Control->upmixRequestId.exchange(0, std::memory_order_acq_rel);
-    if (requestId != 0)
-      wmp_audio_transcode_upmix_complete(requestId, success ? 1 : 0);
+        m_Control->upmixRequestId.load(std::memory_order_acquire);
+    if (requestId != 0) CompleteRequest(requestId, success);
   }
 
   void PublishDiagnostics() {
