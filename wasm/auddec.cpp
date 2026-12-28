@@ -92,6 +92,7 @@ static void ClearFfmpegAudioConversion() {
   s_FfmpegAudioOutputChannels.store(0, std::memory_order_relaxed);
 }
 
+#if !defined(NDEBUG)
 static void LogAudioTranscodeDiagnostics(
     const OpusDolbyTranscodeDiagnostics& d) {
   emscripten_log(EM_LOG_CONSOLE,
@@ -104,7 +105,7 @@ static void LogAudioTranscodeDiagnostics(
     static_cast<unsigned long long>(d.formatConversion.calls), static_cast<unsigned long long>(d.formatConversion.totalUs), static_cast<unsigned long long>(d.formatConversion.maxUs),
     static_cast<unsigned long long>(d.shadowResamplerInit.calls), static_cast<unsigned long long>(d.shadowResamplerInit.totalUs), static_cast<unsigned long long>(d.shadowResamplerInit.maxUs),
     static_cast<unsigned long long>(d.upmixProcessing.calls), static_cast<unsigned long long>(d.upmixProcessing.totalUs), static_cast<unsigned long long>(d.upmixProcessing.maxUs),
-    static_cast<unsigned long long>(d.fifoWrite.calls), static_cast<unsigned long long>(d.fifoWrite.totalUs), static_cast<unsigned long long>(d.fifoWrite.maxUs),
+    static_cast<unsigned long long>(d.upmixFifoWrite.calls), static_cast<unsigned long long>(d.upmixFifoWrite.totalUs), static_cast<unsigned long long>(d.upmixFifoWrite.maxUs),
     static_cast<unsigned long long>(d.encoderSend.calls), static_cast<unsigned long long>(d.encoderSend.totalUs), static_cast<unsigned long long>(d.encoderSend.maxUs),
     static_cast<unsigned long long>(d.encoderReceive.calls), static_cast<unsigned long long>(d.encoderReceive.totalUs), static_cast<unsigned long long>(d.encoderReceive.maxUs));
   emscripten_log(EM_LOG_CONSOLE,
@@ -126,6 +127,7 @@ static void LogAudioTranscodeDiagnostics(
     static_cast<unsigned long long>(d.encoderPacketsReceived),
     static_cast<unsigned long long>(d.encoderBytesReceived));
 }
+#endif
 
 static void LogAudioTranscodeWorkerStatistics(
     const char* route, const AudioTranscodeWorker::Statistics& stats) {
@@ -352,8 +354,10 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     processorConfig.eac3 = kOpusDolbyTranscodeEac3;
     processorConfig.initialUpmixEnabled =
       g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire);
+#if !defined(NDEBUG)
     auto transcoderDiagnostics = std::make_shared<OpusDolbyTranscodeDiagnostics>();
     processorConfig.diagnostics = transcoderDiagnostics;
+#endif
 
     auto control = std::make_shared<OpusDolbyTranscodeControl>();
     control->RequestUpmixEnabled(processorConfig.initialUpmixEnabled);
@@ -404,10 +408,16 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
       },
       workerLimits,
       AudioTranscodeWorker::Completion{},
+#if !defined(NDEBUG)
       [transcoderDiagnostics](const AudioTranscodeWorker::Statistics& stats) {
         LogAudioTranscodeWorkerStatistics("Opus->E-AC-3", stats);
         LogAudioTranscodeDiagnostics(*transcoderDiagnostics);
       });
+#else
+      [](const AudioTranscodeWorker::Statistics& stats) {
+        LogAudioTranscodeWorkerStatistics("Opus->E-AC-3", stats);
+      });
+#endif
 
     if (!worker->Start()) {
       std::atomic_store_explicit(
