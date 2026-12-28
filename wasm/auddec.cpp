@@ -23,6 +23,10 @@ using TimeStamp = samsung::wasm::Seconds;
 
 static constexpr TimeStamp kAudioBufferMargin = 100ms;
 
+// Shared age budget for FFmpeg-backed packet-decoupling workers.
+// AudDecInit creates this configuration once per session and passes it unchanged.
+static constexpr std::chrono::milliseconds kAudioTranscodeWorkerMaxAge{500};
+
 // Number of decoded frames kept in the Web Audio slot pool. Frames are handed to the main
 // thread by pointer, so a slot must stay untouched long enough for the scheduler to read it.
 // The pool covers well over a second of audio, because a slot that is overwritten before the
@@ -327,6 +331,11 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     return 0;
   }
 
+  // One age budget for every FFmpeg-backed worker in this audio session.
+  const AudioTranscodeWorker::Limits transcodeWorkerLimits{
+    64, kAudioTranscodeWorkerMaxAge
+  };
+
   // Initialize packet timestamp and per-session audio bitrate counters.
   s_pktPts = 0s;
   g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
@@ -371,9 +380,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
     auto contextSlot = g_Instance->m_AudioTrackContextSlot;
     auto outputBytes = g_Instance->m_AudioBytesOutput;
-    AudioTranscodeWorker::Limits workerLimits;
-    workerLimits.inputMaxPackets = 64;
-    workerLimits.inputMaxAge = std::chrono::milliseconds(100);
+    const auto& workerLimits = transcodeWorkerLimits;
 
     auto worker = std::make_shared<AudioTranscodeWorker>(
       std::make_unique<OpusDolbyTranscodeProcessor>(processorConfig, control),
@@ -544,9 +551,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
         g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire));
       std::atomic_store_explicit(&s_OpusPcmControl, control, std::memory_order_release);
       auto outputBytes = g_Instance->m_AudioBytesOutput;
-      AudioTranscodeWorker::Limits limits;
-      limits.inputMaxPackets = 64;
-      limits.inputMaxAge = std::chrono::milliseconds(100);
+      const auto& limits = transcodeWorkerLimits;
       auto worker = std::make_shared<AudioTranscodeWorker>(
         std::make_unique<OpusPcmTranscodeProcessor>(config, control),
         [resources, contextSlot, outputBytes](AudioTranscodeOutput&& output) {
