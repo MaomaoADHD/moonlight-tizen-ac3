@@ -47,6 +47,7 @@ public:
   using Clock = std::chrono::steady_clock;
   using Delivery = std::function<bool(AudioTranscodeOutput&&)>;
   using Completion = std::function<void(uint64_t, bool)>;
+  using Retirement = std::function<void(const Statistics&)>;
 
   struct Limits {
     // Age is the primary latency bound. Packet count is an emergency
@@ -57,6 +58,7 @@ public:
 
   struct Statistics {
     uint64_t inputAccepted = 0;
+    uint64_t inputProcessed = 0;
     uint64_t inputDroppedCapacity = 0;
     uint64_t inputDroppedAge = 0;
     uint64_t outputProduced = 0;
@@ -83,7 +85,8 @@ public:
                       Delivery delivery);
   AudioTranscodeWorker(std::unique_ptr<AudioTranscodeProcessor> processor,
                       Delivery delivery, Limits limits,
-                      Completion completion = {});
+                      Completion completion = {},
+                      Retirement retirement = {});
   ~AudioTranscodeWorker();
 
   AudioTranscodeWorker(const AudioTranscodeWorker&) = delete;
@@ -111,10 +114,11 @@ private:
   struct State {
     State(std::unique_ptr<AudioTranscodeProcessor> processorValue,
           Delivery deliveryValue, Limits limitsValue,
-          Completion completionValue)
+          Completion completionValue, Retirement retirementValue)
         : processor(std::move(processorValue)),
           delivery(std::move(deliveryValue)), limits(limitsValue),
-          completion(std::move(completionValue)) {}
+          completion(std::move(completionValue)),
+          retirement(std::move(retirementValue)) {}
 
     mutable std::mutex mutex;
     std::condition_variable changed;
@@ -123,6 +127,7 @@ private:
     Delivery delivery;
     Limits limits;
     Completion completion;
+    Retirement retirement;
     Statistics statistics;
     bool started = false;
     bool accepting = false;
