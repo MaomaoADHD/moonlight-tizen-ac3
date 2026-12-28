@@ -359,6 +359,10 @@ static int start_connection(void) {
 }
 
 
+void ml_engine_reveal_video_window(void) {
+  esplus_reveal_window();
+}
+
 void ml_engine_set_performance_stats_enabled(int enabled) {
   esplus_set_performance_stats_enabled(enabled);
   LiSetPerformanceStatsEnabled(enabled != 0);
