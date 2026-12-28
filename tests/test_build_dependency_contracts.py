@@ -68,5 +68,9 @@ assert "ROOT/opus/" not in lifecycle_test
 assert passthrough_test.index("#ifdef MOONLIGHT_REAL_DECODER") < passthrough_test.index('#include "opus_multistream.h"')
 assert "ml_engine_get_surround_upmix_status" not in local_test
 assert "ml_engine_get_surround_upmix_failure_code" not in package_script
+assert "WMP TPK must target Tizen 5.0 / API 5" in package_script
+assert "WMP TPK must target Tizen 6.0 / API 8" not in package_script
+assert "must use the Tizen API 5 .NET host" in package_script
+assert "must use the Tizen API 8 .NET host" not in package_script
 
 print("Build dependency reuse contracts passed.")
