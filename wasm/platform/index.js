@@ -9038,54 +9038,58 @@ function getSurroundUpmixStatus() {
 }
 
 function setSurroundUpmixEnabled(enabled) {
+  var isNativeEngine = isNativeApplicationBackendRequired() ||
+    window._activeStreamingEngine === 'ESPLUSPLAYER';
+  if (isNativeEngine) {
+    // WMP/ESPlusPlayer retains its independent native request lifecycle.
+    if (surroundUpmixFailed) {
+      return Promise.reject(new Error('Surround upmix has failed for this session.'));
+    }
+    if (!window.ESPlusPlayerTransport ||
+        typeof window.ESPlusPlayerTransport.setSurroundUpmixEnabled !== 'function') {
+      return Promise.reject(new Error('Native surround upmix control is unavailable.'));
+    }
+    return window.ESPlusPlayerTransport.setSurroundUpmixEnabled(enabled).then(function(response) {
+      var payload = response && response.payload;
+      if (typeof payload === 'string') {
+        try { payload = JSON.parse(payload); } catch (error) { payload = null; }
+      }
+      if (!response || response.status !== 'ok' || !payload ||
+          !Number.isFinite(Number(payload.status))) {
+        throw new Error('Native surround upmix request failed.');
+      }
+      var status = Number(payload.status);
+      if (!(status & 2) || !!(status & 4) !== !!enabled || (status & 8)) {
+        throw new Error('Native audio processing did not confirm the requested upmix state.');
+      }
+      surroundUpmixLastStatus = status;
+      return status;
+    });
+  }
+
   if (surroundUpmixRequestPending) {
     return Promise.reject(new Error('A surround upmix request is already pending.'));
   }
   if (surroundUpmixFailed) {
     return Promise.reject(new Error('Surround upmix has failed for this session.'));
   }
+  if (typeof sendMessage !== 'function') {
+    return Promise.reject(new Error('Surround upmix request channel is unavailable.'));
+  }
 
-  // Set the guard and disable the visible menu item synchronously, before
-  // dispatching to either backend. This prevents duplicate requests even if
-  // the user activates the item repeatedly in the same event turn.
+  // This guard is deliberately limited to the WASM/EMSS path. It is set
+  // synchronously before dispatch, so repeated menu actions cannot enqueue
+  // multiple backend operations while the session-scoped request is pending.
   surroundUpmixRequestPending = true;
   updateSurroundUpmixButton();
-
-  var request = Promise.resolve().then(function() {
-    if (isNativeApplicationBackendRequired() || window._activeStreamingEngine === 'ESPLUSPLAYER') {
-      if (!window.ESPlusPlayerTransport ||
-          typeof window.ESPlusPlayerTransport.setSurroundUpmixEnabled !== 'function') {
-        throw new Error('Native surround upmix control is unavailable.');
-      }
-      return window.ESPlusPlayerTransport.setSurroundUpmixEnabled(enabled).then(function(response) {
-        var payload = response && response.payload;
-        if (typeof payload === 'string') {
-          try { payload = JSON.parse(payload); } catch (error) { payload = null; }
-        }
-        if (!response || response.status !== 'ok' || !payload ||
-            !Number.isFinite(Number(payload.status))) {
-          throw new Error('Native surround upmix request failed.');
-        }
-        var status = Number(payload.status);
-        if (!(status & 2) || !!(status & 4) !== !!enabled || (status & 8)) {
-          throw new Error('Native audio processing did not confirm the requested upmix state.');
-        }
-        return status;
-      });
-    }
-    if (typeof sendMessage !== 'function') {
-      throw new Error('Surround upmix request channel is unavailable.');
-    }
-    return sendMessage('setSurroundUpmixEnabled', [enabled]).then(function() {
-      return true;
-    });
+  var request = sendMessage('setSurroundUpmixEnabled', [enabled]).then(function() {
+    return true;
   });
 
   return request.then(function(result) {
     surroundUpmixLastStatus = enabled
       ? (surroundUpmixLastStatus | 4)
       : (surroundUpmixLastStatus & ~4);
-    if (typeof result === 'number') surroundUpmixLastStatus = result;
     surroundUpmixRequestPending = false;
     updateSurroundUpmixButton();
     return result;
