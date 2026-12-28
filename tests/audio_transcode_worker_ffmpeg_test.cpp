@@ -16,6 +16,7 @@ extern "C" {
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <time.h>
 #include <utility>
 #include <vector>
 
@@ -38,6 +39,12 @@ constexpr int kSampleRate = 48000;
 constexpr int kSamplesPerPacket = 960;
 constexpr uint64_t kSessionId = 0x12345678;
 
+struct ProcessTiming {
+  int64_t wallUs = 0;
+  int64_t threadCpuUs = 0;
+  bool upmixRequested = false;
+};
+
 struct Audit {
   std::thread::id initialize;
   std::thread::id process;
@@ -45,7 +52,17 @@ struct Audit {
   std::thread::id destroy;
   std::thread::id delivery;
   std::atomic<int> processCalls{0};
+  std::atomic<bool> upmixRequested{false};
+  std::mutex timingMutex;
+  std::vector<ProcessTiming> timings;
 };
+
+int64_t ThreadCpuNowUs() {
+  timespec value{};
+  assert(clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value) == 0);
+  return static_cast<int64_t>(value.tv_sec) * 1000000LL +
+    static_cast<int64_t>(value.tv_nsec) / 1000LL;
+}
 
 class AuditedProcessor final : public AudioTranscodeProcessor {
 public:
@@ -66,7 +83,22 @@ public:
                std::vector<AudioTranscodeOutput>& output) override {
     audit_->process = std::this_thread::get_id();
     ++audit_->processCalls;
-    return inner_->Process(input, output);
+    const auto wallStart = std::chrono::steady_clock::now();
+    const int64_t cpuStart = ThreadCpuNowUs();
+    const bool success = inner_->Process(input, output);
+    const int64_t cpuEnd = ThreadCpuNowUs();
+    const auto wallEnd = std::chrono::steady_clock::now();
+    ProcessTiming timing;
+    timing.wallUs = std::chrono::duration_cast<std::chrono::microseconds>(
+      wallEnd - wallStart).count();
+    timing.threadCpuUs = cpuEnd - cpuStart;
+    timing.upmixRequested =
+      audit_->upmixRequested.load(std::memory_order_acquire);
+    {
+      std::lock_guard<std::mutex> lock(audit_->timingMutex);
+      audit_->timings.push_back(timing);
+    }
+    return success;
   }
 
   void Cleanup() override {
@@ -204,8 +236,14 @@ int main() {
     input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
     std::this_thread::sleep_for(20ms);
-    if (i == 9) control->RequestUpmixEnabled(true, 101, kSessionId, 42);
-    if (i == 19) control->RequestUpmixEnabled(false, 102, kSessionId + 1, 43);
+    if (i == 9) {
+      audit->upmixRequested.store(true, std::memory_order_release);
+      control->RequestUpmixEnabled(true, 101, kSessionId, 42);
+    }
+    if (i == 19) {
+      control->upmixRequested.store(false, std::memory_order_release);
+      control->RequestUpmixEnabled(false, 102, kSessionId + 1, 43);
+    }
   }
   std::this_thread::sleep_for(100ms);
   worker.Stop();
@@ -218,6 +256,41 @@ int main() {
   assert(audit->delivery != std::thread::id{});
   assert(audit->delivery == audit->initialize);
   assert(audit->processCalls > 0);
+
+  {
+    std::lock_guard<std::mutex> lock(audit->timingMutex);
+    int64_t maxBeforeWall = 0;
+    int64_t maxBeforeCpu = 0;
+    int64_t maxUpmixWall = 0;
+    int64_t maxUpmixCpu = 0;
+    int64_t firstUpmixWall = 0;
+    int64_t firstUpmixCpu = 0;
+    bool sawUpmix = false;
+    for (const auto& timing : audit->timings) {
+      if (!timing.upmixRequested) {
+        maxBeforeWall = std::max(maxBeforeWall, timing.wallUs);
+        maxBeforeCpu = std::max(maxBeforeCpu, timing.threadCpuUs);
+        continue;
+      }
+      if (!sawUpmix) {
+        firstUpmixWall = timing.wallUs;
+        firstUpmixCpu = timing.threadCpuUs;
+        sawUpmix = true;
+      }
+      maxUpmixWall = std::max(maxUpmixWall, timing.wallUs);
+      maxUpmixCpu = std::max(maxUpmixCpu, timing.threadCpuUs);
+    }
+    assert(sawUpmix);
+    std::printf(
+      "PROCESS-TIMING us: bypass(max wall=%lld cpu=%lld); "
+      "upmix(first wall=%lld cpu=%lld, max wall=%lld cpu=%lld)\n",
+      static_cast<long long>(maxBeforeWall),
+      static_cast<long long>(maxBeforeCpu),
+      static_cast<long long>(firstUpmixWall),
+      static_cast<long long>(firstUpmixCpu),
+      static_cast<long long>(maxUpmixWall),
+      static_cast<long long>(maxUpmixCpu));
+  }
 
   const auto stats = worker.GetStatistics();
   assert(stats.processingFailures == 0);
