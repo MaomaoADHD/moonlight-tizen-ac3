@@ -9,14 +9,23 @@
 
 class OpusPcmTranscodeControl {
 public:
-  void RequestUpmixEnabled(bool enabled, uint64_t requestToken = 0) {
+  void RequestUpmixEnabled(bool enabled, uint64_t requestToken = 0,
+                           int32_t sessionId = 0, uint64_t generation = 0) {
     m_UpmixEnabled.store(enabled, std::memory_order_release);
+    m_RequestSessionId.store(sessionId, std::memory_order_release);
+    m_RequestGeneration.store(generation, std::memory_order_release);
     m_RequestToken.store(requestToken, std::memory_order_release);
     m_RequestAccepted.store(false, std::memory_order_release);
     m_UpmixChangePending.store(true, std::memory_order_release);
   }
   uint64_t GetRequestToken() const {
     return m_RequestToken.load(std::memory_order_acquire);
+  }
+  int32_t GetRequestSessionId() const {
+    return m_RequestSessionId.load(std::memory_order_acquire);
+  }
+  uint64_t GetRequestGeneration() const {
+    return m_RequestGeneration.load(std::memory_order_acquire);
   }
   bool IsRequestAccepted() const {
     return m_RequestAccepted.load(std::memory_order_acquire);
@@ -29,6 +38,8 @@ public:
         m_RequestToken.compare_exchange_strong(
           expectedToken, 0, std::memory_order_acq_rel)) {
       m_RequestAccepted.store(false, std::memory_order_release);
+      m_RequestSessionId.store(0, std::memory_order_release);
+      m_RequestGeneration.store(0, std::memory_order_release);
     }
   }
 private:
@@ -36,6 +47,8 @@ private:
   std::atomic<bool> m_UpmixEnabled{false};
   std::atomic<bool> m_UpmixChangePending{false};
   std::atomic<uint64_t> m_RequestToken{0};
+  std::atomic<int32_t> m_RequestSessionId{0};
+  std::atomic<uint64_t> m_RequestGeneration{0};
   std::atomic<bool> m_RequestAccepted{false};
 };
 
