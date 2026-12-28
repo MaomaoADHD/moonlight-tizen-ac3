@@ -156,6 +156,20 @@ async function run() {
 
   context.resetSurroundUpmixFailureState();
   assert.strictEqual(context.surroundUpmixFailed, false);
+
+  // The pending-request UI contract is scoped to WASM/EMSS. Native WMP keeps
+  // its existing transport-owned request lifecycle.
+  context.window._activeStreamingEngine = 'ESPLUSPLAYER';
+  const nativeResponse = deferred();
+  context.window.ESPlusPlayerTransport = {
+    setSurroundUpmixEnabled: function() { return nativeResponse.promise; }
+  };
+  const nativeRequest = context.setSurroundUpmixEnabled(true);
+  assert.strictEqual(context.surroundUpmixRequestPending, false,
+    'the EMSS request guard must not alter the native WMP lifecycle');
+  nativeResponse.resolve({status: 'ok', payload: {status: 7}});
+  await nativeRequest;
+
   context.window._activeStreamingEngine = 'EMSS';
   const status = await context.getSurroundUpmixStatus();
   assert.strictEqual(status, 3,
