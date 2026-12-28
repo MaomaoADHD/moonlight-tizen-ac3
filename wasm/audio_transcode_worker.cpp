@@ -368,7 +368,6 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
           state->statistics.totalOutputAgeAtDeliveryStartUs += age;
           state->statistics.maxOutputAgeAtDeliveryStartUs =
               std::max(state->statistics.maxOutputAgeAtDeliveryStartUs, age);
-          state->lastOutputAgeAtDeliveryStartUs = age;
         }
         if (deliveryStart - sourceArrivedAt >= state->limits.inputMaxAge) {
           {
