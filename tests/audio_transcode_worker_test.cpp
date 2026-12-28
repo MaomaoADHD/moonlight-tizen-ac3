@@ -194,6 +194,7 @@ int main() {
   for (int i = 1; i <= 8; ++i) {
     assert(saturationWorker.Submit(MakeInput(i)));
   }
+  assert(saturationWorker.GetBufferUtilizationPercent() == 100);
   assert(saturationWorker.GetStatistics().inputDroppedCapacity == 6);
   releaseDelivery.store(true, std::memory_order_release);
   assert(WaitUntil([&] { return saturationState->delivered.load() == 3; }));
