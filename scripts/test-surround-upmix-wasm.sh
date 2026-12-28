@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+EMSDK_ROOT="${EMSDK:-/opt/emscripten-release-bundle/emsdk}"
+WORK_BASE="${FFMPEG_WASM_TEST_WORK_DIR:-$ROOT/.cache/wasm-surround-upmix}"
+WORK_DIR="$WORK_BASE/build"
+PREFIX="$WORK_BASE/ffmpeg-install"
+BINARY="$WORK_BASE/audio_transcode_worker_ffmpeg_test.js"
+
+test -f "$EMSDK_ROOT/emsdk_env.sh"
+source "$EMSDK_ROOT/emsdk_env.sh" >/dev/null
+command -v em++ >/dev/null
+command -v node >/dev/null
+mkdir -p "$WORK_DIR" "$PREFIX"
+
+echo "::group::Build production-configured WebAssembly FFmpeg"
+FFMPEG_WORK_DIR="$WORK_DIR" FFMPEG_ROOT="$PREFIX" bash "$ROOT/scripts/build-ffmpeg.sh"
+echo "::endgroup::"
+
+OPUS_PREFIX="$WORK_DIR/libopus-install"
+export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$OPUS_PREFIX/lib/pkgconfig"
+pkg-config --exists libavfilter libavcodec libavutil libswresample opus
+
+echo "::group::Compile production Surround Upmix processor for wasm32"
+em++ \
+  -std=c++17 -O3 -flto -pthread -Wall -Wextra -D__STDC_CONSTANT_MACROS \
+  -DMOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS \
+  -I"$ROOT/wasm" \
+  -I"$ROOT/moonlight-common-c/src" \
+  -I"$OPUS_PREFIX/include/opus" \
+  -I"$PREFIX/include" \
+  "$ROOT/tests/audio_transcode_worker_ffmpeg_test.cpp" \
+  "$ROOT/wasm/audio_transcode_worker.cpp" \
+  "$ROOT/wasm/opus_dolby_transcode_processor.cpp" \
+  "$ROOT/wasm/opus_dolby_transcoder.cpp" \
+  -o "$BINARY" \
+  $(pkg-config --static --cflags --libs libavfilter libavcodec libavutil libswresample) \
+  $(pkg-config --static --cflags --libs opus) \
+  -lm -pthread \
+  -sPTHREAD_POOL_SIZE=2 \
+  -sEXIT_RUNTIME=1 \
+  -sALLOW_MEMORY_GROWTH=1 \
+  -sENVIRONMENT=node
+echo "::endgroup::"
+
+echo "::group::Run wasm32 Surround Upmix timing harness under Node.js"
+node "$BINARY"
+echo "::endgroup::"
+echo "PASS: production Opus -> E-AC-3 processor and Surround Upmix filter executed as wasm32."
