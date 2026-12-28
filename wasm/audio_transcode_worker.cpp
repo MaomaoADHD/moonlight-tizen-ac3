@@ -165,7 +165,8 @@ int AudioTranscodeWorker::GetBufferUtilizationPercent() const {
 
   uint64_t ageUs = state->lastOutputAgeAtDeliveryStartUs;
   auto oldestArrivedAt = Clock::time_point::max();
-  if (state->activeInput) {
+  if (state->activeInput &&
+      state->activeInputArrivedAt.time_since_epoch().count() != 0) {
     oldestArrivedAt = state->activeInputArrivedAt;
   }
   for (const auto& input : state->inputQueue) {
@@ -303,6 +304,13 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
       std::vector<AudioTranscodeOutput> output;
       const bool processed = processor->Process(input, output);
       const auto processEnd = Clock::now();
+      {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        // FFmpeg processing latency ends here. Keep the input counted for
+        // capacity until delivery finishes, but do not count EMSS append time
+        // as FFmpeg latency in the overlay.
+        state->activeInputArrivedAt = Clock::time_point{};
+      }
       const auto processDuration =
           std::chrono::duration_cast<std::chrono::microseconds>(
               processEnd - processStart).count();
@@ -339,13 +347,6 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         const auto sourceArrivedAt =
             packet.sourceArrivedAt.time_since_epoch().count() != 0
                 ? packet.sourceArrivedAt : input.arrivedAt;
-        if (sourceArrivedAt < input.arrivedAt) {
-          std::lock_guard<std::mutex> lock(state->mutex);
-          if (state->activeInput &&
-              sourceArrivedAt < state->activeInputArrivedAt) {
-            state->activeInputArrivedAt = sourceArrivedAt;
-          }
-        }
         const auto outputAge =
             std::chrono::duration_cast<std::chrono::microseconds>(
                 deliveryStart - sourceArrivedAt).count();
