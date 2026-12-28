@@ -147,8 +147,15 @@ def main():
         })()"""
         deadline = time.monotonic() + DEADLINE_SECONDS
         last = None
+        last_error = None
         while time.monotonic() < deadline:
-            last = devtools.evaluate(expression)
+            try:
+                last = devtools.evaluate(expression)
+                last_error = None
+            except RuntimeError as error:
+                last_error = str(error)
+                time.sleep(0.25)
+                continue
             if last and (last.get("complete") == "true" or last.get("abort") or last.get("scriptError")):
                 break
             time.sleep(0.25)
