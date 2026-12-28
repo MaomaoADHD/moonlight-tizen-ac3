@@ -1188,8 +1188,18 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         return -1;
     }
     wmp_opus_eac3_worker_stop();
+    s_audio_accepting = 0;
+    s_audio_rebuilding = 0;
+    s_audio_closing = 1;
+    s_audio_rebuild_target_generation = 0;
+    s_audio_seek_paused = 0;
+    s_audio_seek_was_accepting = 0;
+    pthread_cond_broadcast(&s_audio_lifecycle_cond);
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    wmp_opus_eac3_worker_stop();
     audio_pending_clear("renderer_init", 0);
     audio_diag_reset_session();
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
     s_audio_accepting = 1;
     s_audio_rebuilding = 0;
     s_audio_closing = 0;
