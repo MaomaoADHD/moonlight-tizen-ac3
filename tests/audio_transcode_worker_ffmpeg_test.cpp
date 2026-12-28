@@ -23,8 +23,12 @@ using namespace std::chrono_literals;
 
 static std::mutex g_UpmixCompletionMutex;
 static std::vector<std::pair<uint64_t, bool>> g_UpmixCompletions;
+static OpusDolbyTranscodeControl* g_StaleControlForRollback = nullptr;
 
 void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
+  if (requestToken == 103 && !success && g_StaleControlForRollback) {
+    g_StaleControlForRollback->RequestUpmixEnabled(false, 0, 0, 0);
+  }
   std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
   g_UpmixCompletions.emplace_back(requestToken, success);
 }
@@ -233,6 +237,7 @@ int main() {
   // A request bound to the previous EMSS track generation must be
   // rejected rather than carried into the reopened track.
   auto staleControl = std::make_shared<OpusDolbyTranscodeControl>();
+  g_StaleControlForRollback = staleControl.get();
   staleControl->RequestUpmixEnabled(true, 103, kSessionId, 42);
   AudioTranscodeWorker staleWorker(
     std::make_unique<OpusDolbyTranscodeProcessor>(fixture.configuration, staleControl),
@@ -248,6 +253,7 @@ int main() {
   std::this_thread::sleep_for(100ms);
   staleWorker.Stop();
   staleWorker.WaitForRetirement();
+  g_StaleControlForRollback = nullptr;
   {
     std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
