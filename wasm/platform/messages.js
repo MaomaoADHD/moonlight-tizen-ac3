@@ -1284,6 +1284,8 @@ function ensurePerformanceStatsOverlayElements() {
   engineValue.className = 'performance-stats-value';
   var engineValueText = document.createTextNode('');
   engineValue.appendChild(engineValueText);
+  var engineCpuText = document.createTextNode('');
+  engineValue.appendChild(engineCpuText);
   var engineWarningSeparator = document.createElement('span');
   engineWarningSeparator.className = 'performance-stats-tv-audio-warning-separator';
   engineWarningSeparator.style.display = 'none';
@@ -1494,7 +1496,7 @@ function ensurePerformanceStatsOverlayElements() {
     hardwareMetrics:hardwareMetricsGauges,hardwareMetricsTitle:hardwareMetricsTitle,
     encryptionStatus:encryptionStatus,
     encryptionStatusSlot:encryptionStatusSlot,
-    engineLabelText:engineLabelText,engineValueText:engineValueText,
+    engineLabelText:engineLabelText,engineValueText:engineValueText,engineCpuText:engineCpuText,
     tvAudioWarning:engineWarning,tvAudioWarningSeparator:engineWarningSeparator,
     slowOpusIndicator:slowOpusIndicator,pillsRow:pillsRow
   };
@@ -1783,6 +1785,44 @@ function handlePerformanceStatsGraphMessage(message) {
   }
 }
 
+function updatePerformanceStatsTvCpu() {
+  var elements = performanceStatsOverlayElements;
+  if (!elements || !elements.engineCpuText) return;
+
+  // The overlay already receives a statistics snapshot roughly once per second.
+  // Query only on that demand; never keep a separate CPU polling timer running.
+  var requestId = (window._performanceStatsTvCpuRequestId || 0) + 1;
+  window._performanceStatsTvCpuRequestId = requestId;
+  var clearValue = function() {
+    if (window._performanceStatsTvCpuRequestId === requestId &&
+        performanceStatsOverlayElements === elements) {
+      elements.engineCpuText.nodeValue = '';
+    }
+  };
+
+  if (typeof tizen === 'undefined' || !tizen.systeminfo ||
+      typeof tizen.systeminfo.getPropertyValue !== 'function') {
+    clearValue();
+    return;
+  }
+
+  try {
+    tizen.systeminfo.getPropertyValue('CPU', function(cpu) {
+      if (window._performanceStatsTvCpuRequestId !== requestId ||
+          performanceStatsOverlayElements !== elements) return;
+      if (!cpu || typeof cpu.load !== 'number' || !isFinite(cpu.load) ||
+          cpu.load < 0 || cpu.load > 1) {
+        elements.engineCpuText.nodeValue = '';
+        return;
+      }
+      elements.engineCpuText.nodeValue = ' [CPU: ' +
+        Math.round(cpu.load * 100) + '%]';
+    }, clearValue);
+  } catch (error) {
+    clearValue();
+  }
+}
+
 function handlePerformanceStatsSnapshotComplete() {
   if (performanceStatsStreamTerminated || !performanceStatsSnapshotComplete) return;
 
@@ -1803,6 +1843,7 @@ function handlePerformanceStatsSnapshotComplete() {
   try {
     var elements = ensurePerformanceStatsOverlayElements();
     if (!elements) return;
+    updatePerformanceStatsTvCpu();
 
     var initialStatsText = [performanceStatsSessionInfoText || '', snapshot.statsText || '']
       .filter(function(part) { return part !== ''; }).join('\n');
@@ -4043,6 +4084,7 @@ function handleMessage(msg) {
     } else if (performanceStatsOverlayVisible) {
       var statsElements = ensurePerformanceStatsOverlayElements();
       if (statsElements) {
+        updatePerformanceStatsTvCpu();
         var combinedStatsText = [performanceStatsSessionInfoText || '', sourceStatsText]
           .filter(function(part) { return part !== ''; }).join('\n');
         renderPerformanceStatsText(statsElements.text,
