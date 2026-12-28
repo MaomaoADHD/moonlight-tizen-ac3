@@ -16,6 +16,7 @@ struct AudioTranscodeInput {
   int64_t ptsUs = 0;
   uint64_t sessionId = 0;
   uint64_t generation = 0;
+  uint64_t completionToken = 0;
   std::chrono::steady_clock::time_point arrivedAt{};
 };
 
@@ -41,6 +42,7 @@ class AudioTranscodeWorker {
 public:
   using Clock = std::chrono::steady_clock;
   using Delivery = std::function<bool(AudioTranscodeOutput&&)>;
+  using Completion = std::function<void(uint64_t, bool)>;
 
   struct Limits {
     // Age is the primary latency bound. Packet count is an emergency
@@ -62,7 +64,8 @@ public:
   AudioTranscodeWorker(std::unique_ptr<AudioTranscodeProcessor> processor,
                       Delivery delivery);
   AudioTranscodeWorker(std::unique_ptr<AudioTranscodeProcessor> processor,
-                      Delivery delivery, Limits limits);
+                      Delivery delivery, Limits limits,
+                      Completion completion = {});
   ~AudioTranscodeWorker();
 
   AudioTranscodeWorker(const AudioTranscodeWorker&) = delete;
@@ -85,9 +88,11 @@ public:
 private:
   struct State {
     State(std::unique_ptr<AudioTranscodeProcessor> processorValue,
-          Delivery deliveryValue, Limits limitsValue)
+          Delivery deliveryValue, Limits limitsValue,
+          Completion completionValue)
         : processor(std::move(processorValue)),
-          delivery(std::move(deliveryValue)), limits(limitsValue) {}
+          delivery(std::move(deliveryValue)), limits(limitsValue),
+          completion(std::move(completionValue)) {}
 
     mutable std::mutex mutex;
     std::condition_variable changed;
@@ -95,6 +100,7 @@ private:
     std::unique_ptr<AudioTranscodeProcessor> processor;
     Delivery delivery;
     Limits limits;
+    Completion completion;
     Statistics statistics;
     bool started = false;
     bool accepting = false;
