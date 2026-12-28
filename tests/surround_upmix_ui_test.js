@@ -149,7 +149,10 @@ async function run() {
   assert.strictEqual(buttonState.disabled, true,
     'a terminal session failure keeps the control disabled');
   assert.strictEqual(buttonState.ariaDisabled, 'true');
-  assert.deepStrictEqual(snackbars, ['Surround upmix failed (4)']);
+  assert.deepStrictEqual(snackbars, [
+    'Surround upmix failed', 'Audio upmix enabled', 'Audio upmix disabled',
+    'Surround upmix failed (4)'
+  ]);
 
   context.resetSurroundUpmixFailureState();
   assert.strictEqual(context.surroundUpmixFailed, false);
