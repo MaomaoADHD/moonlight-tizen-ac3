@@ -708,7 +708,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
 
   // Submit compressed Opus directly when EMSS accepted the experimental Opus track.
   if (g_Instance->m_OpusPassthrough.load()) {
-    AppendOpusPassthroughPacket(&g_Instance->m_AudioTrack,
+    AppendOpusPassthroughPacket(&g_Instance->m_AudioTrackResources->track,
       g_Instance->m_AudioSessionId.load(),
       reinterpret_cast<unsigned char*>(sampleData), sampleLength);
   } else {
