@@ -27,6 +27,11 @@ bool OpusPcmTranscodeProcessor::Initialize() {
         m_Configuration.outputLayout)) {
     return false;
   }
+  // Cleanup resets decoder controls. Reapply the latest requested value after
+  // every generation reinitialization; a concurrent later request remains pending.
+  m_Control->m_UpmixChangePending.exchange(false, std::memory_order_acq_rel);
+  m_Decoder->SetUpmixEnabled(
+      m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   m_NextOutputPtsUs = 0;
   m_HaveOutputPts = false;
   m_Initialized = true;
@@ -75,8 +80,8 @@ bool OpusPcmTranscodeProcessor::Process(
 
 void OpusPcmTranscodeProcessor::Cleanup() {
   if (m_Decoder) {
+    // Keep the decoder object reusable across track-generation resets.
     m_Decoder->Cleanup();
-    m_Decoder.reset();
   }
   m_Pcm.clear();
   m_SampleCount = 0;
