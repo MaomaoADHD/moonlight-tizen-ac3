@@ -32,7 +32,7 @@ def open_page():
 class DevTools:
     def __init__(self, url):
         parsed = urllib.parse.urlparse(url)
-        self.socket = socket.create_connection((parsed.hostname, parsed.port), timeout=10)
+        self.socket = socket.create_connection((parsed.hostname, parsed.port), timeout=120)
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         request = (
             "GET " + parsed.path + " HTTP/1.1\r\n"
