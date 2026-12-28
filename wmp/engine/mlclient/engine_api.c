@@ -779,35 +779,6 @@ int ml_engine_local_esplus_test_start(
     const uint8_t *audio_data, size_t audio_size,
     const ml_local_esplus_packet_index *audio_index, size_t audio_count,
     int audio_codec, int audio_channels, int requested_output_channels,
-    int audio_sample_rate, int surround_upmix_enabled,
-    const uint8_t *audio_codec_data, size_t audio_codec_data_size,
-    ml_audio_playback_mode audio_playback_mode,
-    int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,
-    int legacy_mode_enabled, int game_mode_enabled,
-    int audio_sync_enabled, int video_sync_enabled,
-    int video_x, int video_y, int video_width, int video_height,
-    int viewport_width, int viewport_height)
-{
-  (void)video_data; (void)video_size; (void)video_index; (void)video_count;
-  (void)audio_data; (void)audio_size; (void)audio_index; (void)audio_count;
-  (void)audio_codec; (void)audio_channels; (void)requested_output_channels;
-  (void)audio_sample_rate; (void)surround_upmix_enabled;
-  (void)audio_codec_data; (void)audio_codec_data_size; (void)audio_playback_mode;
-  (void)dolby_passthrough_enabled; (void)dolby_channel_layout;
-  (void)legacy_mode_enabled; (void)game_mode_enabled;
-  (void)audio_sync_enabled; (void)video_sync_enabled;
-  (void)video_x; (void)video_y; (void)video_width; (void)video_height;
-  (void)viewport_width; (void)viewport_height;
-  /* The legacy ABI cannot supply source dimensions now required by JSON metadata. */
-  return -101;
-}
-
-int ml_engine_local_esplus_test_start_v2(
-    const uint8_t *video_data, size_t video_size,
-    const ml_local_esplus_packet_index *video_index, size_t video_count,
-    const uint8_t *audio_data, size_t audio_size,
-    const ml_local_esplus_packet_index *audio_index, size_t audio_count,
-    int audio_codec, int audio_channels, int requested_output_channels,
     int audio_sample_rate, int video_source_width, int video_source_height,
     int surround_upmix_enabled,
     const uint8_t *audio_codec_data, size_t audio_codec_data_size,
