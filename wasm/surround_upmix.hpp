@@ -14,6 +14,7 @@ extern "C" {
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <functional>
 #if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
@@ -118,7 +119,6 @@ private:
   bool Initialize(const AVFrame* input) {
 #if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
     ++m_Diagnostics.initializeCalls;
-    const auto initializeStart = std::chrono::steady_clock::now();
 #endif
     if (input == nullptr || (input->ch_layout.nb_channels != 2 &&
          input->ch_layout.nb_channels != 6 &&
@@ -268,7 +268,6 @@ private:
     m_Diagnostics.frameSetupUs += static_cast<uint64_t>(
       std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now() - frameSetupStart).count());
-    (void)initializeStart;
 #endif
     return true;
   }
