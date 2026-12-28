@@ -1350,10 +1350,21 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       {
         std::lock_guard<std::mutex> lock(instance->m_Mutex);
         instance->m_AudioTrackResources = resources;
-        instance->m_AudioSessionId.store(initialSessionId,
-          std::memory_order_release);
+        if (initialSessionId) {
+          instance->m_AudioSessionId.store(*initialSessionId,
+            std::memory_order_release);
+          instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
+        } else {
+          instance->m_AudioSessionIdKnown.store(false, std::memory_order_release);
+          ClLogMessage("Unable to read initial EMSS audio SessionId (OperationResult=%d); awaiting OnSessionIdChanged\n",
+            static_cast<int>(initialSessionId.operation_result));
+        }
       }
-      resources->track.SetListener(&resources->listener);
+      const auto listenerResult = resources->track.SetListener(&resources->listener);
+      if (!listenerResult) {
+        ClLogMessage("Unable to register EMSS audio track listener (OperationResult=%d)\n",
+          static_cast<int>(listenerResult.operation_result));
+      }
     };
 
     auto addAudioTrack = [&](const auto& trackConfig, const char* description, const char* emssModeName,
