@@ -20,8 +20,12 @@ using namespace std::chrono_literals;
 
 static std::mutex g_UpmixCompletionMutex;
 static std::vector<std::pair<uint64_t, bool>> g_UpmixCompletions;
+static OpusPcmTranscodeControl* g_StaleControlForRollback = nullptr;
 
 void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
+  if (requestToken == 103 && !success && g_StaleControlForRollback) {
+    g_StaleControlForRollback->RequestUpmixEnabled(false, 0, 0, 0);
+  }
   std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
   g_UpmixCompletions.emplace_back(requestToken, success);
 }
@@ -179,6 +183,7 @@ int main() {
   }
   // A PCM upmix request must not survive an EMSS track reopen.
   auto staleControl = std::make_shared<OpusPcmTranscodeControl>();
+  g_StaleControlForRollback = staleControl.get();
   staleControl->RequestUpmixEnabled(true, 103, 0x1234, 9);
   AudioTranscodeWorker staleWorker(
     std::make_unique<OpusPcmTranscodeProcessor>(fixture.config, staleControl),
@@ -194,6 +199,7 @@ int main() {
   std::this_thread::sleep_for(100ms);
   staleWorker.Stop();
   staleWorker.WaitForRetirement();
+  g_StaleControlForRollback = nullptr;
   {
     std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
