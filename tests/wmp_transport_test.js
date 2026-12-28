@@ -1020,6 +1020,8 @@ const remotePort = {
             ? {count: 2, hostCount: 0}
             : request.command === 'toggle_stats'
               ? {enabled: true}
+              : request.command === 'set_surround_upmix_enabled'
+                ? {enabled: request.arg_enabled === '1'}
                 : {service: 'ready', engine: 'libmlengine', sessionState: 'idle', running: false,
              workerActive: false, playbackClockAvailable: true, libraryLoaded: true,
              esplus: 'symbols_detected', streamApi: 'set'};
@@ -1299,16 +1301,12 @@ vm.runInNewContext(source, transportContext);
     'starting a new WMP session must reset the previous terminal upmix state');
 
   const upmixResponsePromise = window.ESPlusPlayerTransport.setSurroundUpmixEnabled(true);
-  const upmixRequestMessage = pendingMessages[pendingMessages.length - 1];
-  assert.strictEqual(upmixRequestMessage.command, 'set_surround_upmix_enabled',
-    'the only WMP upmix operation is the explicit toggle request');
-  messageListener([
-    {key: 'protocol', value: 'moonlight-wmp/1'},
-    {key: 'id', value: upmixRequestMessage.id},
-    {key: 'type', value: 'response'},
-    {key: 'status', value: 'ok'},
-    {key: 'payload', value: JSON.stringify({enabled: true})}
-  ]);
+  await new Promise(resolve => setImmediate(resolve));
+  const upmixRequestMessage = pendingMessages.slice().reverse()
+    .find(message => message.command === 'set_surround_upmix_enabled');
+  assert.ok(upmixRequestMessage,
+    'the WMP transport must dispatch the explicit toggle request');
+  assert.strictEqual(upmixRequestMessage.arg_enabled, '1');
   const upmixResponse = await upmixResponsePromise;
   assert.deepStrictEqual(upmixResponse.payload, {enabled: true},
     'the WMP transport resolves the single asynchronous result with the applied state');
