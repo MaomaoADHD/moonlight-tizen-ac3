@@ -189,12 +189,6 @@ void AudioTranscodeWorker::PublishOutput(AudioTranscodeOutput&& output) {
     return;
   }
 
-  if (output.durationUs > m_Limits.outputMaxDuration.count()) {
-    std::lock_guard<std::mutex> statsLock(m_StatisticsMutex);
-    ++m_Statistics.outputDroppedCapacity;
-    return;
-  }
-
   while (!m_OutputQueue.empty() &&
          (m_OutputQueue.size() >= m_Limits.outputMaxPackets ||
           m_OutputQueuedDurationUs + output.durationUs >

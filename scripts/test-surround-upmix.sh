@@ -195,6 +195,31 @@ pkg-config --exists libavfilter libavcodec libavutil libswresample opus || {
     exit 1
 }
 
+# Exercise the real production OpusDolbyTranscoder behind the isolated worker.
+# This test deliberately does not instantiate EMSS or connect the production
+# audio callback; it validates codec ownership, real Opus/E-AC-3 processing,
+# asynchronous upmix control, and independent delivery-thread ownership.
+WORKER_FFMPEG_TEST_BINARY="$WORK_DIR/audio_transcode_worker_ffmpeg_test"
+c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
+    -I"$ROOT/wasm" \
+    -I"$ROOT/moonlight-common-c/src" \
+    -I"$OPUS_PREFIX/include" \
+    -I"$PREFIX/include" \
+    "$ROOT/tests/audio_transcode_worker_ffmpeg_test.cpp" \
+    "$ROOT/wasm/audio_transcode_worker.cpp" \
+    "$ROOT/wasm/opus_dolby_transcode_processor.cpp" \
+    "$ROOT/wasm/opus_dolby_transcoder.cpp" \
+    -o "$WORKER_FFMPEG_TEST_BINARY" \
+    $(pkg-config --static --cflags --libs libavfilter libavcodec libavutil libswresample) \
+    $(pkg-config --static --cflags --libs opus) \
+    -lm -pthread
+
+"$WORKER_FFMPEG_TEST_BINARY"
+echo "PASS: real FFmpeg Opus -> E-AC-3 processor runs exclusively on the worker thread"
+if [[ "${FFMPEG_TEST_ONLY_WORKER_FFMPEG:-0}" == "1" ]]; then
+    exit 0
+fi
+
 
 # Phase 1: a fully autonomous reference machine. It generates Sunshine-shaped
 # 5.1 Opus multistream packets with libopus, decodes them with libopus, encodes

@@ -1,0 +1,105 @@
+#include "opus_dolby_transcode_processor.hpp"
+
+#include "opus_dolby_transcoder.hpp"
+
+#include <limits>
+#include <utility>
+
+class OpusDolbyTranscodeProcessor::OpusDolbyTranscoderHolder {
+public:
+  OpusDolbyTranscoder transcoder;
+};
+
+OpusDolbyTranscodeProcessor::OpusDolbyTranscodeProcessor(
+    Configuration configuration,
+    std::shared_ptr<OpusDolbyTranscodeControl> control)
+    : m_Configuration(std::move(configuration)),
+      m_Control(std::move(control)),
+      m_Transcoder(std::make_unique<OpusDolbyTranscoderHolder>()) {}
+
+OpusDolbyTranscodeProcessor::~OpusDolbyTranscodeProcessor() {
+  // AudioTranscodeWorker destroys the processor on its processing thread.
+  Cleanup();
+}
+
+bool OpusDolbyTranscodeProcessor::Initialize() {
+  if (m_Transcoder == nullptr || m_Control == nullptr) return false;
+
+  if (!m_Transcoder->transcoder.Initialize(
+        &m_Configuration.opus,
+        m_Configuration.outputChannels,
+        m_Configuration.useBackSurround,
+        m_Configuration.eac3,
+        m_Configuration.preSkipSamples)) {
+    return false;
+  }
+
+  m_OutputFrameSamples = m_Transcoder->transcoder.GetOutputFrameSamples();
+  if (m_OutputFrameSamples <= 0) {
+    m_Transcoder->transcoder.Cleanup();
+    return false;
+  }
+
+  m_Transcoder->transcoder.SetUpmixEnabled(m_Configuration.initialUpmixEnabled);
+  m_NextOutputPtsUs = 0;
+  m_HaveOutputPts = false;
+  m_Initialized = true;
+  return true;
+}
+
+bool OpusDolbyTranscodeProcessor::Process(
+    const AudioTranscodeInput& input,
+    std::vector<AudioTranscodeOutput>& output) {
+  output.clear();
+  if (!m_Initialized || m_Transcoder == nullptr ||
+      input.data.empty() ||
+      input.data.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
+    return false;
+  }
+
+  // SetUpmixEnabled touches transcoder-owned staging state. Apply requests only
+  // here, on the same thread that owns and processes the FFmpeg contexts.
+  if (m_Control->m_UpmixChangePending.exchange(
+          false, std::memory_order_acq_rel)) {
+    m_Transcoder->transcoder.SetUpmixEnabled(
+        m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
+  }
+
+  std::vector<std::vector<uint8_t>> encodedPackets;
+  if (!m_Transcoder->transcoder.Transcode(
+        input.data.data(), static_cast<int>(input.data.size()), encodedPackets)) {
+    return false;
+  }
+
+  const int64_t durationUs =
+      (static_cast<int64_t>(m_OutputFrameSamples) * 1000000LL) / 48000LL;
+  if (durationUs <= 0) return false;
+
+  if (!m_HaveOutputPts) {
+    m_NextOutputPtsUs = input.ptsUs;
+    m_HaveOutputPts = true;
+  }
+
+  output.reserve(encodedPackets.size());
+  for (auto& encoded : encodedPackets) {
+    if (encoded.empty()) continue;
+    AudioTranscodeOutput packet;
+    packet.data = std::move(encoded);
+    packet.ptsUs = m_NextOutputPtsUs;
+    packet.durationUs = durationUs;
+    packet.sessionId = input.sessionId;
+    packet.producedAt = AudioTranscodeWorker::Clock::now();
+    m_NextOutputPtsUs += durationUs;
+    output.push_back(std::move(packet));
+  }
+  return true;
+}
+
+void OpusDolbyTranscodeProcessor::Cleanup() {
+  if (m_Transcoder != nullptr) {
+    m_Transcoder->transcoder.Cleanup();
+    m_Transcoder.reset();
+  }
+  m_OutputFrameSamples = 0;
+  m_Initialized = false;
+}

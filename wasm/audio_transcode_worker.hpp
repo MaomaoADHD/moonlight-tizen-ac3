@@ -17,6 +17,7 @@
 struct AudioTranscodeInput {
   std::vector<uint8_t> data;
   int64_t ptsUs = 0;
+  uint64_t sessionId = 0;
   std::chrono::steady_clock::time_point arrivedAt{};
 };
 

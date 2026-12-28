@@ -1,0 +1,216 @@
+#include "opus_dolby_transcode_processor.hpp"
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavutil/error.h>
+#include <opus_multistream.h>
+}
+
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <utility>
+#include <vector>
+
+using namespace std::chrono_literals;
+
+namespace {
+constexpr int kSampleRate = 48000;
+constexpr int kSamplesPerPacket = 960;
+constexpr uint64_t kSessionId = 0x12345678;
+
+struct Audit {
+  std::thread::id initialize;
+  std::thread::id process;
+  std::thread::id cleanup;
+  std::thread::id destroy;
+  std::thread::id delivery;
+  std::atomic<int> processCalls{0};
+};
+
+class AuditedProcessor final : public AudioTranscodeProcessor {
+public:
+  AuditedProcessor(std::unique_ptr<AudioTranscodeProcessor> inner,
+                   std::shared_ptr<Audit> audit)
+      : inner_(std::move(inner)), audit_(std::move(audit)) {}
+
+  ~AuditedProcessor() override {
+    audit_->destroy = std::this_thread::get_id();
+  }
+
+  bool Initialize() override {
+    audit_->initialize = std::this_thread::get_id();
+    return inner_->Initialize();
+  }
+
+  bool Process(const AudioTranscodeInput& input,
+               std::vector<AudioTranscodeOutput>& output) override {
+    audit_->process = std::this_thread::get_id();
+    ++audit_->processCalls;
+    return inner_->Process(input, output);
+  }
+
+  void Cleanup() override {
+    audit_->cleanup = std::this_thread::get_id();
+    inner_->Cleanup();
+  }
+
+private:
+  std::unique_ptr<AudioTranscodeProcessor> inner_;
+  std::shared_ptr<Audit> audit_;
+};
+
+struct Fixture {
+  OpusDolbyTranscodeProcessor::Configuration configuration;
+  std::vector<std::vector<uint8_t>> packets;
+};
+
+Fixture MakeFixture(int packetCount) {
+  Fixture fixture;
+  auto& config = fixture.configuration.opus;
+  config.sampleRate = kSampleRate;
+  config.channelCount = 6;
+  config.streams = 4;
+  config.coupledStreams = 2;
+  config.samplesPerFrame = kSamplesPerPacket;
+  for (int channel = 0; channel < 6; ++channel) {
+    config.mapping[channel] = static_cast<unsigned char>(channel);
+  }
+  fixture.configuration.outputChannels = 6;
+  fixture.configuration.useBackSurround = false;
+  fixture.configuration.eac3 = true;
+
+  int error = OPUS_OK;
+  OpusMSEncoder* encoder = opus_multistream_encoder_create(
+      kSampleRate, 6, config.streams, config.coupledStreams,
+      config.mapping, OPUS_APPLICATION_AUDIO, &error);
+  assert(encoder != nullptr && error == OPUS_OK);
+
+  std::vector<float> pcm(static_cast<size_t>(kSamplesPerPacket) * 6);
+  std::vector<unsigned char> encoded(8192);
+  fixture.packets.reserve(static_cast<size_t>(packetCount));
+  for (int frame = 0; frame < packetCount; ++frame) {
+    for (int sample = 0; sample < kSamplesPerPacket; ++sample) {
+      for (int channel = 0; channel < 6; ++channel) {
+        const double frequency = 180.0 + channel * 73.0;
+        const double phase = (static_cast<int64_t>(frame) * kSamplesPerPacket + sample) *
+            frequency * 6.283185307179586 / kSampleRate;
+        pcm[static_cast<size_t>(sample) * 6 + channel] =
+            static_cast<float>(0.12 * std::sin(phase));
+      }
+    }
+    const int size = opus_multistream_encode_float(
+        encoder, pcm.data(), kSamplesPerPacket, encoded.data(),
+        static_cast<opus_int32>(encoded.size()));
+    assert(size > 0);
+    fixture.packets.emplace_back(encoded.begin(), encoded.begin() + size);
+  }
+  opus_multistream_encoder_destroy(encoder);
+  return fixture;
+}
+
+int DecodeEac3(const std::vector<std::vector<uint8_t>>& packets) {
+  const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_EAC3);
+  assert(codec != nullptr);
+  AVCodecContext* context = avcodec_alloc_context3(codec);
+  AVFrame* frame = av_frame_alloc();
+  AVPacket* packet = av_packet_alloc();
+  assert(context != nullptr && frame != nullptr && packet != nullptr);
+  assert(avcodec_open2(context, codec, nullptr) >= 0);
+
+  int decodedFrames = 0;
+  auto drain = [&]() {
+    for (;;) {
+      const int result = avcodec_receive_frame(context, frame);
+      if (result == AVERROR(EAGAIN) || result == AVERROR_EOF) break;
+      assert(result >= 0);
+      assert(frame->nb_samples > 0);
+      ++decodedFrames;
+      av_frame_unref(frame);
+    }
+  };
+
+  for (const auto& encoded : packets) {
+    assert(av_new_packet(packet, static_cast<int>(encoded.size())) >= 0);
+    std::memcpy(packet->data, encoded.data(), encoded.size());
+    const int result = avcodec_send_packet(context, packet);
+    av_packet_unref(packet);
+    assert(result >= 0);
+    drain();
+  }
+  assert(avcodec_send_packet(context, nullptr) >= 0);
+  drain();
+
+  av_packet_free(&packet);
+  av_frame_free(&frame);
+  avcodec_free_context(&context);
+  return decodedFrames;
+}
+} // namespace
+
+int main() {
+  Fixture fixture = MakeFixture(30);
+  auto audit = std::make_shared<Audit>();
+  auto control = std::make_shared<OpusDolbyTranscodeControl>();
+  auto processor = std::make_unique<OpusDolbyTranscodeProcessor>(
+      fixture.configuration, control);
+  std::unique_ptr<AudioTranscodeProcessor> audited =
+      std::make_unique<AuditedProcessor>(std::move(processor), audit);
+
+  std::mutex outputMutex;
+  std::vector<std::vector<uint8_t>> delivered;
+  AudioTranscodeWorker::Limits limits;
+  limits.inputMaxPackets = 5;
+  limits.inputMaxAge = 100ms;
+  limits.outputMaxPackets = 16;
+  limits.outputMaxDuration = 100ms;
+  limits.outputMaxAge = 100ms;
+
+  AudioTranscodeWorker worker(
+      std::move(audited),
+      [&](AudioTranscodeOutput&& packet) {
+        audit->delivery = std::this_thread::get_id();
+        assert(packet.sessionId == kSessionId);
+        assert(packet.durationUs == 32000);
+        std::lock_guard<std::mutex> lock(outputMutex);
+        delivered.push_back(std::move(packet.data));
+        return true;
+      }, limits);
+
+  assert(worker.Start());
+  for (size_t i = 0; i < fixture.packets.size(); ++i) {
+    AudioTranscodeInput input;
+    input.data = fixture.packets[i];
+    input.ptsUs = static_cast<int64_t>(i) * 20000;
+    input.sessionId = kSessionId;
+    input.arrivedAt = AudioTranscodeWorker::Clock::now();
+    assert(worker.Submit(std::move(input)));
+    std::this_thread::sleep_for(20ms);
+    if (i == 9) control->RequestUpmixEnabled(true);
+    if (i == 19) control->RequestUpmixEnabled(false);
+  }
+  std::this_thread::sleep_for(100ms);
+  worker.Stop();
+
+  assert(audit->initialize != std::thread::id{});
+  assert(audit->initialize == audit->process);
+  assert(audit->initialize == audit->cleanup);
+  assert(audit->initialize == audit->destroy);
+  assert(audit->delivery != std::thread::id{});
+  assert(audit->delivery != audit->initialize);
+  assert(audit->processCalls > 0);
+
+  const auto stats = worker.GetStatistics();
+  assert(stats.processingFailures == 0);
+  assert(stats.outputProduced > 0);
+  assert(stats.outputDelivered == delivered.size());
+  assert(!delivered.empty());
+  assert(DecodeEac3(delivered) > 0);
+  return 0;
+}

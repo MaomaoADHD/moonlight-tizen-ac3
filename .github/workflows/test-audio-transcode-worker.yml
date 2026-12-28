@@ -7,6 +7,12 @@ on:
       - experiment/shared-av-scheduler
     paths:
       - "wasm/audio_transcode_worker.*"
+      - "wasm/opus_dolby_transcode_processor.*"
+      - "wasm/opus_dolby_transcoder.*"
+      - "tests/audio_transcode_worker_ffmpeg_test.cpp"
+      - "scripts/test-surround-upmix.sh"
+      - "ffmpeg/**"
+      - "opus/**"
       - "tests/audio_transcode_worker_test.cpp"
       - "scripts/test-audio-transcode-worker.sh"
       - ".github/workflows/test-audio-transcode-worker.yml"
@@ -21,7 +27,7 @@ concurrency:
 jobs:
   test-audio-transcode-worker:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -29,3 +35,8 @@ jobs:
           persist-credentials: false
       - name: Compile and run isolated worker tests
         run: bash scripts/test-audio-transcode-worker.sh
+      - name: Build pinned FFmpeg/libopus and test production transcoder on worker
+        env:
+          JOBS: 2
+          FFMPEG_TEST_ONLY_WORKER_FFMPEG: "1"
+        run: bash scripts/test-surround-upmix.sh

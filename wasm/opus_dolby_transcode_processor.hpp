@@ -1,0 +1,62 @@
+#pragma once
+
+#include "audio_transcode_worker.hpp"
+#include "Limelight.h"
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+
+class OpusDolbyTranscodeProcessor;
+
+class OpusDolbyTranscodeControl {
+public:
+  void RequestUpmixEnabled(bool enabled) {
+    m_UpmixEnabled.store(enabled, std::memory_order_release);
+    m_UpmixChangePending.store(true, std::memory_order_release);
+  }
+
+private:
+  friend class OpusDolbyTranscodeProcessor;
+  std::atomic<bool> m_UpmixEnabled{false};
+  std::atomic<bool> m_UpmixChangePending{false};
+};
+
+// Owns the production transcoder and may only be called by AudioTranscodeWorker.
+// The control object is safe to retain outside the worker for asynchronous requests.
+class OpusDolbyTranscodeProcessor final : public AudioTranscodeProcessor {
+public:
+  struct Configuration {
+    OPUS_MULTISTREAM_CONFIGURATION opus{};
+    int outputChannels = 6;
+    bool useBackSurround = false;
+    bool eac3 = true;
+    uint16_t preSkipSamples = 0;
+    bool initialUpmixEnabled = false;
+  };
+
+  explicit OpusDolbyTranscodeProcessor(
+      Configuration configuration,
+      std::shared_ptr<OpusDolbyTranscodeControl> control =
+          std::make_shared<OpusDolbyTranscodeControl>());
+  ~OpusDolbyTranscodeProcessor() override;
+
+  bool Initialize() override;
+  bool Process(const AudioTranscodeInput& input,
+               std::vector<AudioTranscodeOutput>& output) override;
+  void Cleanup() override;
+
+  std::shared_ptr<OpusDolbyTranscodeControl> GetControl() const {
+    return m_Control;
+  }
+
+private:
+  Configuration m_Configuration;
+  std::shared_ptr<OpusDolbyTranscodeControl> m_Control;
+  class OpusDolbyTranscoderHolder;
+  std::unique_ptr<OpusDolbyTranscoderHolder> m_Transcoder;
+  int m_OutputFrameSamples = 0;
+  int64_t m_NextOutputPtsUs = 0;
+  bool m_HaveOutputPts = false;
+  bool m_Initialized = false;
+};

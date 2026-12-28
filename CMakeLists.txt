@@ -279,6 +279,7 @@ add_executable(moonlight-wasm
     wasm/dolby_decoder.cpp
     wasm/opus_dolby_transcoder.cpp
     wasm/audio_transcode_worker.cpp
+    wasm/opus_dolby_transcode_processor.cpp
     wasm/connectionlistener.cpp
     wasm/gamepad.cpp
     wasm/http.cpp
