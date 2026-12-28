@@ -58,8 +58,12 @@ public:
     uint64_t inputDroppedAge = 0;
     uint64_t outputProduced = 0;
     uint64_t outputDelivered = 0;
+    uint64_t outputDroppedAge = 0;
+    uint64_t outputDroppedGeneration = 0;
     uint64_t deliveryFailures = 0;
     uint64_t processingFailures = 0;
+    uint64_t generationResets = 0;
+    uint64_t generationResetFailures = 0;
   };
 
   AudioTranscodeWorker(std::unique_ptr<AudioTranscodeProcessor> processor,
@@ -75,14 +79,18 @@ public:
   bool Start();
 
   // Immediately stops accepting input and invalidates future delivery.
-  // Does not wait for an in-flight Process() or delivery callback. The
-  // detached worker retains its state and destroys the processor on its
-  // owner thread after the active operation returns.
+  // Pending completion tokens are failed exactly once. Does not wait for an
+  // in-flight Process() or delivery callback. The detached worker retains its
+  // state and destroys the processor on its owner thread after it returns.
   void Stop();
 
   // Test/coordination barrier. Unlike Stop(), this waits for worker exit.
   void WaitForRetirement();
 
+  // Every non-zero completionToken passed to Submit() is completed exactly
+  // once: true when its input is processed and all output is delivered (or
+  // processing succeeds without output), false when rejected, dropped,
+  // processing fails, output expires, delivery fails, or the worker stops.
   bool Submit(AudioTranscodeInput input);
   Statistics GetStatistics() const;
 
@@ -109,11 +117,12 @@ private:
     bool deliveryValid = false;
     bool initializationComplete = false;
     bool initializationSucceeded = false;
-    bool deliveryActive = false;
     bool workerExited = false;
   };
 
   static void ProcessingThread(std::shared_ptr<State> state);
+  static void Complete(const std::shared_ptr<State>& state,
+                       uint64_t token, bool success);
 
   std::shared_ptr<State> m_State;
 };
