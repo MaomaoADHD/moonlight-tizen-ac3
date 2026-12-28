@@ -76,6 +76,8 @@ public:
   // Invalidates delivery immediately and joins only the FFmpeg owner thread.
   // An already-running delivery callback retains its shared state until return.
   void Stop();
+  // Optional blocking barrier for callers/tests that must observe callback retirement.
+  void WaitForDeliveryRetirement();
   bool Submit(AudioTranscodeInput input);
   Statistics GetStatistics() const;
 
@@ -96,6 +98,7 @@ private:
     int64_t queuedDurationUs = 0;
     bool invalidated = false;
     bool processingFinished = false;
+    bool deliveryExited = true;
     Delivery delivery;
     Limits limits;
     std::shared_ptr<StatisticsState> statistics;
