@@ -12,8 +12,6 @@
 #include <thread>
 #include <vector>
 
-// Isolated transport types for the future Opus -> Dolby worker. These types
-// deliberately contain no EMSS or FFmpeg objects.
 struct AudioTranscodeInput {
   std::vector<uint8_t> data;
   int64_t ptsUs = 0;
@@ -31,8 +29,6 @@ struct AudioTranscodeOutput {
   std::chrono::steady_clock::time_point producedAt{};
 };
 
-// Implementations are called exclusively from the processing worker thread.
-// A production adapter will own OpusDolbyTranscoder behind this interface.
 class AudioTranscodeProcessor {
 public:
   virtual ~AudioTranscodeProcessor() = default;
@@ -76,22 +72,43 @@ public:
   AudioTranscodeWorker(const AudioTranscodeWorker&) = delete;
   AudioTranscodeWorker& operator=(const AudioTranscodeWorker&) = delete;
 
-  // Starts both threads and waits until processor initialization completes.
   bool Start();
-  // Stops admission, discards queued work, and joins both threads.
+  // Invalidates delivery immediately and joins only the FFmpeg owner thread.
+  // An already-running delivery callback retains its shared state until return.
   void Stop();
-  // Takes ownership of the packet data. Never blocks waiting for queue space.
   bool Submit(AudioTranscodeInput input);
   Statistics GetStatistics() const;
 
 private:
+  struct StatisticsState {
+    mutable std::mutex mutex;
+    Statistics value;
+  };
+
+  struct DeliveryState {
+    explicit DeliveryState(Delivery callback, Limits queueLimits,
+                           std::shared_ptr<StatisticsState> counters)
+        : delivery(std::move(callback)), limits(queueLimits),
+          statistics(std::move(counters)) {}
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::deque<AudioTranscodeOutput> queue;
+    int64_t queuedDurationUs = 0;
+    bool invalidated = false;
+    bool processingFinished = false;
+    Delivery delivery;
+    Limits limits;
+    std::shared_ptr<StatisticsState> statistics;
+  };
+
   void ProcessingThread();
-  void DeliveryThread();
+  static void DeliveryThread(std::shared_ptr<DeliveryState> state);
   void PublishOutput(AudioTranscodeOutput&& output);
 
   std::unique_ptr<AudioTranscodeProcessor> m_Processor;
-  Delivery m_Delivery;
   Limits m_Limits;
+  std::shared_ptr<DeliveryState> m_DeliveryState;
+  std::shared_ptr<StatisticsState> m_Statistics;
 
   mutable std::mutex m_InputMutex;
   std::condition_variable m_InputChanged;
@@ -99,22 +116,11 @@ private:
   bool m_Accepting = false;
   std::atomic<bool> m_StopRequested{false};
 
-  mutable std::mutex m_OutputMutex;
-  std::condition_variable m_OutputChanged;
-  std::deque<AudioTranscodeOutput> m_OutputQueue;
-  int64_t m_OutputQueuedDurationUs = 0;
-  bool m_ProcessingFinished = false;
-
   mutable std::mutex m_StateMutex;
   std::condition_variable m_StateChanged;
-  bool m_Started = false;
   bool m_EverStarted = false;
   bool m_InitializationComplete = false;
   bool m_InitializationSucceeded = false;
 
-  mutable std::mutex m_StatisticsMutex;
-  Statistics m_Statistics;
-
   std::thread m_ProcessingThread;
-  std::thread m_DeliveryThread;
 };
