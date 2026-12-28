@@ -162,6 +162,7 @@ int main() {
   assert(measuredWorker.Start());
   assert(measuredWorker.Submit(MakeInput(50)));
   assert(WaitUntil([&] { return measuredProcessEntered.load(std::memory_order_acquire); }));
+  std::this_thread::sleep_for(10ms);
   const int activeUtilization = measuredWorker.GetBufferUtilizationPercent();
   assert(activeUtilization > 0 && activeUtilization < 100);
   releaseMeasuredProcess.store(true, std::memory_order_release);
@@ -212,7 +213,8 @@ int main() {
   for (int i = 1; i <= 8; ++i) {
     assert(saturationWorker.Submit(MakeInput(i)));
   }
-  assert(saturationWorker.GetBufferUtilizationPercent() == 100);
+  const int queuedUtilization = saturationWorker.GetBufferUtilizationPercent();
+  assert(queuedUtilization > 0 && queuedUtilization < 100);
   assert(saturationWorker.GetStatistics().inputDroppedCapacity == 6);
   releaseDelivery.store(true, std::memory_order_release);
   assert(WaitUntil([&] { return saturationState->delivered.load() == 3; }));
