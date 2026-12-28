@@ -8,10 +8,24 @@ WORK_DIR="$WORK_BASE/build"
 PREFIX="$WORK_BASE/ffmpeg-install"
 BINARY="$WORK_BASE/audio_transcode_worker_ffmpeg_test.js"
 
-test -f "$EMSDK_ROOT/emsdk_env.sh"
-source "$EMSDK_ROOT/emsdk_env.sh" >/dev/null
-command -v em++ >/dev/null
-command -v node >/dev/null
+if [[ -f "$EMSDK_ROOT/emsdk_env.sh" ]]; then
+  source "$EMSDK_ROOT/emsdk_env.sh" >/dev/null
+elif [[ -x "$EMSDK_ROOT/emsdk" ]]; then
+  # The shared Tizen build image may expose the SDK environment through
+  # emsdk construct_env instead of shipping emsdk_env.sh.
+  eval "$("$EMSDK_ROOT/emsdk" construct_env)"
+else
+  echo "Emscripten SDK environment not found under: $EMSDK_ROOT" >&2
+  exit 1
+fi
+
+for tool in em++ node pkg-config; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "Required tool is not available after initializing Emscripten: $tool" >&2
+    exit 1
+  fi
+done
+
 mkdir -p "$WORK_DIR" "$PREFIX"
 
 echo "::group::Build production-configured WebAssembly FFmpeg"
