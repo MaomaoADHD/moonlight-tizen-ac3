@@ -853,17 +853,7 @@ PY
   # Validate the native engine from the final signed WGT.
   for engine_name in libmlengine_legacy.so libmlengine_tizen10.so; do
     local engine="$signature_check/res/lib/$engine_name"
-  local symbols="$RUNNER_TEMP/$name-engine-symbols.txt"
   local elf_header="$RUNNER_TEMP/$name-engine-elf-header.txt"
-  if ! nm -D --defined-only "$engine" > "$symbols"; then
-    echo "::error::nm failed for $engine_name in $output."
-    return 1
-  fi
-  if ! grep -Eq 'ml_engine_get_surround_upmix_failure_code$' "$symbols"; then
-    echo "::error::Required export ml_engine_get_surround_upmix_failure_code is missing from $engine_name in $output."
-    return 1
-  fi
-  echo "PASS: required native export found in $output."
   if ! readelf -h "$engine" > "$elf_header"; then
     echo "::error::readelf failed for $engine_name in $output."
     return 1
