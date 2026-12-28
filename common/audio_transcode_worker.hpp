@@ -24,8 +24,8 @@ struct AudioTranscodeInput {
   int32_t sessionId = 0;
   uint64_t generation = 0;
   uint64_t completionToken = 0;
-  bool collectStats = false;
   std::chrono::steady_clock::time_point arrivedAt{};
+  bool collectStats = false;
 };
 
 struct AudioTranscodeOutput {
