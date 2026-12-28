@@ -44,6 +44,8 @@ struct ProcessTiming {
   int64_t wallUs = 0;
   int64_t threadCpuUs = 0;
   bool upmixRequested = false;
+  bool processSucceeded = false;
+  size_t outputPackets = 0;
 };
 
 struct Audit {
@@ -87,6 +89,7 @@ public:
     const auto wallStart = std::chrono::steady_clock::now();
     const int64_t cpuStart = ThreadCpuNowUs();
     const bool success = inner_->Process(input, output);
+    const size_t outputPackets = output.size();
     const int64_t cpuEnd = ThreadCpuNowUs();
     const auto wallEnd = std::chrono::steady_clock::now();
     ProcessTiming timing;
@@ -95,6 +98,8 @@ public:
     timing.threadCpuUs = cpuEnd - cpuStart;
     timing.upmixRequested =
       audit_->upmixRequested.load(std::memory_order_acquire);
+    timing.processSucceeded = success;
+    timing.outputPackets = outputPackets;
     {
       std::lock_guard<std::mutex> lock(audit_->timingMutex);
       audit_->timings.push_back(timing);
@@ -161,7 +166,7 @@ Fixture MakeFixture(int packetCount) {
   return fixture;
 }
 
-void MeasureStandaloneSurroundFilter() {
+void MeasureStandaloneSurroundFilter(bool eagerInitialization) {
   SurroundUpmixFilter filter;
   filter.SetOutputLayout(AV_CH_LAYOUT_5POINT1);
 
@@ -174,10 +179,25 @@ void MeasureStandaloneSurroundFilter() {
     &input->ch_layout, AV_CH_LAYOUT_5POINT1_BACK) >= 0);
   assert(av_frame_get_buffer(input, 0) >= 0);
 
-  int64_t firstWallUs = 0;
-  int64_t firstCpuUs = 0;
+  int64_t prepareWallUs = 0;
+  int64_t prepareCpuUs = 0;
+  if (eagerInitialization) {
+    const auto wallStart = std::chrono::steady_clock::now();
+    const int64_t cpuStart = ThreadCpuNowUs();
+    assert(filter.PrepareForTest(input));
+    prepareCpuUs = ThreadCpuNowUs() - cpuStart;
+    prepareWallUs = std::chrono::duration_cast<std::chrono::microseconds>(
+      std::chrono::steady_clock::now() - wallStart).count();
+  }
+
+  int64_t firstProcessWallUs = 0;
+  int64_t firstProcessCpuUs = 0;
   int64_t maxSteadyWallUs = 0;
   int64_t maxSteadyCpuUs = 0;
+  uint64_t firstOutputFrames = 0;
+  uint64_t firstOutputSamples = 0;
+  uint64_t totalOutputFrames = 0;
+  uint64_t totalOutputSamples = 0;
   for (int packet = 0; packet < 40; ++packet) {
     assert(av_frame_make_writable(input) >= 0);
     for (int channel = 0; channel < 6; ++channel) {
@@ -200,13 +220,18 @@ void MeasureStandaloneSurroundFilter() {
       std::chrono::duration_cast<std::chrono::microseconds>(
         wallEnd - wallStart).count();
     const int64_t cpuUs = cpuEnd - cpuStart;
+    const auto& current = filter.GetDiagnostics();
     if (packet == 0) {
-      firstWallUs = wallUs;
-      firstCpuUs = cpuUs;
+      firstProcessWallUs = wallUs;
+      firstProcessCpuUs = cpuUs;
+      firstOutputFrames = current.outputFrames;
+      firstOutputSamples = current.outputSamples;
     } else {
       maxSteadyWallUs = std::max(maxSteadyWallUs, wallUs);
       maxSteadyCpuUs = std::max(maxSteadyCpuUs, cpuUs);
     }
+    totalOutputFrames = current.outputFrames;
+    totalOutputSamples = current.outputSamples;
   }
 
   const auto flushWallStart = std::chrono::steady_clock::now();
@@ -217,19 +242,37 @@ void MeasureStandaloneSurroundFilter() {
   const int64_t flushWallUs =
     std::chrono::duration_cast<std::chrono::microseconds>(
       flushWallEnd - flushWallStart).count();
+  const auto diagnostics = filter.GetDiagnostics();
   av_frame_free(&input);
 
   std::printf(
-    "SURROUND-FILTER-TIMING us: graph-create+first-process(wall=%lld cpu=%lld); "
-    "steady(max wall=%lld cpu=%lld); flush(wall=%lld cpu=%lld)\\n",
-    static_cast<long long>(firstWallUs),
-    static_cast<long long>(firstCpuUs),
+    "SURROUND-FILTER-DIAGNOSTIC mode=%s us: prepare(wall=%lld cpu=%lld); "
+    "graph(build=%llu config=%llu frame-setup=%llu); "
+    "first-process(wall=%lld cpu=%lld output-frames=%llu output-samples=%llu); "
+    "steady(max-wall=%lld max-cpu=%lld); drain-total=%llu "
+    "output-total(frames=%llu samples=%llu); flush(wall=%lld cpu=%lld) "
+    "init(calls=%llu failures=%llu error=%d)\\n",
+    eagerInitialization ? "eager" : "lazy",
+    static_cast<long long>(prepareWallUs),
+    static_cast<long long>(prepareCpuUs),
+    static_cast<unsigned long long>(diagnostics.graphBuildUs),
+    static_cast<unsigned long long>(diagnostics.graphConfigUs),
+    static_cast<unsigned long long>(diagnostics.frameSetupUs),
+    static_cast<long long>(firstProcessWallUs),
+    static_cast<long long>(firstProcessCpuUs),
+    static_cast<unsigned long long>(firstOutputFrames),
+    static_cast<unsigned long long>(firstOutputSamples),
     static_cast<long long>(maxSteadyWallUs),
     static_cast<long long>(maxSteadyCpuUs),
+    static_cast<unsigned long long>(diagnostics.drainUs),
+    static_cast<unsigned long long>(totalOutputFrames),
+    static_cast<unsigned long long>(totalOutputSamples),
     static_cast<long long>(flushWallUs),
-    static_cast<long long>(flushCpuEnd - flushCpuStart));
+    static_cast<long long>(flushCpuEnd - flushCpuStart),
+    static_cast<unsigned long long>(diagnostics.initializeCalls),
+    static_cast<unsigned long long>(diagnostics.initializeFailures),
+    diagnostics.lastInitializeError);
 }
-
 int DecodeEac3(const std::vector<std::vector<uint8_t>>& packets) {
   const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_EAC3);
   assert(codec != nullptr);
@@ -270,7 +313,8 @@ int DecodeEac3(const std::vector<std::vector<uint8_t>>& packets) {
 } // namespace
 
 int main() {
-  MeasureStandaloneSurroundFilter();
+  MeasureStandaloneSurroundFilter(false);
+  MeasureStandaloneSurroundFilter(true);
   Fixture fixture = MakeFixture(30);
   auto audit = std::make_shared<Audit>();
   auto control = std::make_shared<OpusDolbyTranscodeControl>();
@@ -336,6 +380,8 @@ int main() {
     int64_t maxUpmixCpu = 0;
     int64_t firstUpmixWall = 0;
     int64_t firstUpmixCpu = 0;
+    bool firstUpmixSucceeded = false;
+    size_t firstUpmixOutputPackets = 0;
     bool sawUpmix = false;
     for (const auto& timing : audit->timings) {
       if (!timing.upmixRequested) {
@@ -346,6 +392,8 @@ int main() {
       if (!sawUpmix) {
         firstUpmixWall = timing.wallUs;
         firstUpmixCpu = timing.threadCpuUs;
+        firstUpmixSucceeded = timing.processSucceeded;
+        firstUpmixOutputPackets = timing.outputPackets;
         sawUpmix = true;
       }
       maxUpmixWall = std::max(maxUpmixWall, timing.wallUs);
@@ -359,6 +407,8 @@ int main() {
       static_cast<long long>(maxBeforeCpu),
       static_cast<long long>(firstUpmixWall),
       static_cast<long long>(firstUpmixCpu),
+      firstUpmixSucceeded ? 1 : 0,
+      firstUpmixOutputPackets,
       static_cast<long long>(maxUpmixWall),
       static_cast<long long>(maxUpmixCpu));
   }
