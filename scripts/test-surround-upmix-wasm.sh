@@ -145,6 +145,5 @@ document.body.appendChild(script);
 </body>
 </html>
 HTML
-HTML
 
 echo "WASM browser harness generated: $WORK_BASE/index.html"
