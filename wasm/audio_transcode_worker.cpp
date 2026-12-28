@@ -7,9 +7,11 @@
 AudioTranscodeWorker::AudioTranscodeWorker(
     std::unique_ptr<AudioTranscodeProcessor> processor, Delivery delivery,
     Limits limits, Completion completion, Retirement retirement) {
-  if (limits.inputMaxPackets == 0) limits.inputMaxPackets = 1;
   if (limits.inputMaxAge.count() < 0) {
     limits.inputMaxAge = std::chrono::microseconds::zero();
+  }
+  if (limits.inputPacketDuration.count() < 0) {
+    limits.inputPacketDuration = std::chrono::microseconds::zero();
   }
   m_State = std::make_shared<State>(
       std::move(processor), std::move(delivery), limits,
