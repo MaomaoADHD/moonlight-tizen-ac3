@@ -1,6 +1,7 @@
 #include "opus_dolby_transcode_processor.hpp"
 
 #include "opus_dolby_transcoder.hpp"
+#include "moonlight_wasm.hpp"
 
 #include <limits>
 #include <utility>
@@ -72,6 +73,7 @@ bool OpusDolbyTranscodeProcessor::Process(
     m_Transcoder->transcoder.SetUpmixEnabled(
         m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   }
+  const uint64_t upmixRequestToken = m_Control->GetRequestToken();
 
   if (!m_HaveSourceArrival) {
     m_SourceArrivedAt = input.arrivedAt;
@@ -79,9 +81,18 @@ bool OpusDolbyTranscodeProcessor::Process(
   }
 
   std::vector<std::vector<uint8_t>> encodedPackets;
+  bool upmixStateApplied = false;
   if (!m_Transcoder->transcoder.Transcode(
-        input.data.data(), static_cast<int>(input.data.size()), encodedPackets)) {
+        input.data.data(), static_cast<int>(input.data.size()), encodedPackets,
+        0, 0, &upmixStateApplied)) {
     return false;
+  }
+  // The request is session-scoped, not packet-scoped. Confirm only after the
+  // transcoder reports that decoded samples actually traversed the requested
+  // processing path. A timeout or newer request invalidates this token.
+  if (upmixStateApplied && upmixRequestToken != 0 &&
+      m_Control->GetRequestToken() == upmixRequestToken) {
+    AudDecCompleteSurroundUpmixRequest(upmixRequestToken, true);
   }
   // The encoder may buffer PCM across several Opus inputs before emitting its
   // first access unit. Timestamp that output from the first input accepted by
