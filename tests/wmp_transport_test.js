@@ -1312,7 +1312,9 @@ vm.runInNewContext(source, transportContext);
     'the WMP transport resolves the single asynchronous result with the applied state');
   assert.strictEqual(killedServiceContexts.length, killedBeforeFirstStream,
     'start_session must reuse the WMP service prepared before host negotiation, without restarting its process');
-  const startMessage = pendingMessages[pendingMessages.length - 1];
+  const startMessage = pendingMessages.slice().reverse()
+    .find(message => message.command === 'start_session');
+  assert.ok(startMessage, 'the accepted stream request must remain identifiable after the upmix command');
   assert.strictEqual(startMessage.command, 'start_session');
   assert.strictEqual(startMessage.arg_host, '192.168.0.10');
   assert.strictEqual(startMessage.arg_rikey, '00112233445566778899aabbccddeeff');
