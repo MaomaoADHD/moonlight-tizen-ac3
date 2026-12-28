@@ -166,11 +166,8 @@ int main() {
   std::mutex outputMutex;
   std::vector<std::vector<uint8_t>> delivered;
   AudioTranscodeWorker::Limits limits;
-  limits.inputMaxPackets = 5;
+  limits.inputMaxPackets = 64;
   limits.inputMaxAge = 100ms;
-  limits.outputMaxPackets = 16;
-  limits.outputMaxDuration = 100ms;
-  limits.outputMaxAge = 100ms;
 
   AudioTranscodeWorker worker(
       std::move(audited),
@@ -199,14 +196,14 @@ int main() {
   }
   std::this_thread::sleep_for(100ms);
   worker.Stop();
-  worker.WaitForDeliveryRetirement();
+  worker.WaitForRetirement();
 
   assert(audit->initialize != std::thread::id{});
   assert(audit->initialize == audit->process);
   assert(audit->initialize == audit->cleanup);
   assert(audit->initialize == audit->destroy);
   assert(audit->delivery != std::thread::id{});
-  assert(audit->delivery != audit->initialize);
+  assert(audit->delivery == audit->initialize);
   assert(audit->processCalls > 0);
 
   const auto stats = worker.GetStatistics();
