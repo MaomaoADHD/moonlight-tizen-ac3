@@ -1,0 +1,87 @@
+#include "opus_pcm_transcode_processor.hpp"
+
+#include <cstring>
+#include <limits>
+#include <utility>
+
+OpusPcmTranscodeProcessor::OpusPcmTranscodeProcessor(
+    Configuration configuration,
+    std::shared_ptr<OpusPcmTranscodeControl> control)
+    : m_Configuration(std::move(configuration)),
+      m_Control(std::move(control)),
+      m_Decoder(std::make_unique<DolbySoftwareDecoder>()) {}
+
+OpusPcmTranscodeProcessor::~OpusPcmTranscodeProcessor() {
+  Cleanup();
+}
+
+bool OpusPcmTranscodeProcessor::Initialize() {
+  if (!m_Decoder || !m_Control) return false;
+  if (!m_Decoder->InitializeOpus(
+        m_Configuration.sampleRate,
+        m_Configuration.inputChannels,
+        m_Configuration.outputChannels,
+        m_Configuration.streams,
+        m_Configuration.coupledStreams,
+        m_Configuration.mapping,
+        m_Configuration.outputLayout)) {
+    return false;
+  }
+  m_NextOutputPtsUs = 0;
+  m_HaveOutputPts = false;
+  m_Initialized = true;
+  return true;
+}
+
+bool OpusPcmTranscodeProcessor::Process(
+    const AudioTranscodeInput& input,
+    std::vector<AudioTranscodeOutput>& output) {
+  output.clear();
+  if (!m_Initialized || !m_Decoder || input.data.empty() ||
+      input.data.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
+    return false;
+  }
+
+  if (m_Control->m_UpmixChangePending.exchange(
+        false, std::memory_order_acq_rel)) {
+    m_Decoder->SetUpmixEnabled(
+        m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
+  }
+
+  if (!m_Decoder->Decode(input.data.data(),
+        static_cast<int>(input.data.size()), m_Pcm, m_SampleCount)) {
+    return false;
+  }
+  if (m_SampleCount <= 0 || m_Pcm.empty()) return true;
+
+  if (!m_HaveOutputPts) {
+    m_NextOutputPtsUs = input.ptsUs;
+    m_HaveOutputPts = true;
+  }
+
+  AudioTranscodeOutput packet;
+  packet.data.resize(m_Pcm.size() * sizeof(int16_t));
+  std::memcpy(packet.data.data(), m_Pcm.data(), packet.data.size());
+  packet.ptsUs = m_NextOutputPtsUs;
+  packet.durationUs =
+      (static_cast<int64_t>(m_SampleCount) * 1000000LL) / 48000LL;
+  if (packet.durationUs <= 0) return false;
+  packet.sessionId = input.sessionId;
+  packet.generation = input.generation;
+  packet.producedAt = AudioTranscodeWorker::Clock::now();
+  m_NextOutputPtsUs += packet.durationUs;
+  output.push_back(std::move(packet));
+  return true;
+}
+
+void OpusPcmTranscodeProcessor::Cleanup() {
+  if (m_Decoder) {
+    m_Decoder->Cleanup();
+    m_Decoder.reset();
+  }
+  m_Pcm.clear();
+  m_SampleCount = 0;
+  m_NextOutputPtsUs = 0;
+  m_HaveOutputPts = false;
+  m_Initialized = false;
+}
