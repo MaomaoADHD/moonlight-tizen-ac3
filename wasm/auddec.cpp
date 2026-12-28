@@ -92,6 +92,41 @@ static void ClearFfmpegAudioConversion() {
   s_FfmpegAudioOutputChannels.store(0, std::memory_order_relaxed);
 }
 
+static void LogAudioTranscodeDiagnostics(
+    const OpusDolbyTranscodeDiagnostics& d) {
+  emscripten_log(EM_LOG_CONSOLE,
+    "Opus Dolby stages (wall us): decoder-send=%llu/%llu/%llu decoder-receive=%llu/%llu/%llu "
+    "format-convert=%llu/%llu/%llu shadow-resampler-init=%llu/%llu/%llu "
+    "upmix-filter=%llu/%llu/%llu fifo-write=%llu/%llu/%llu "
+    "encoder-send=%llu/%llu/%llu encoder-receive=%llu/%llu/%llu",
+    static_cast<unsigned long long>(d.decoderSend.calls), static_cast<unsigned long long>(d.decoderSend.totalUs), static_cast<unsigned long long>(d.decoderSend.maxUs),
+    static_cast<unsigned long long>(d.decoderReceive.calls), static_cast<unsigned long long>(d.decoderReceive.totalUs), static_cast<unsigned long long>(d.decoderReceive.maxUs),
+    static_cast<unsigned long long>(d.formatConversion.calls), static_cast<unsigned long long>(d.formatConversion.totalUs), static_cast<unsigned long long>(d.formatConversion.maxUs),
+    static_cast<unsigned long long>(d.shadowResamplerInit.calls), static_cast<unsigned long long>(d.shadowResamplerInit.totalUs), static_cast<unsigned long long>(d.shadowResamplerInit.maxUs),
+    static_cast<unsigned long long>(d.upmixFilter.calls), static_cast<unsigned long long>(d.upmixFilter.totalUs), static_cast<unsigned long long>(d.upmixFilter.maxUs),
+    static_cast<unsigned long long>(d.fifoWrite.calls), static_cast<unsigned long long>(d.fifoWrite.totalUs), static_cast<unsigned long long>(d.fifoWrite.maxUs),
+    static_cast<unsigned long long>(d.encoderSend.calls), static_cast<unsigned long long>(d.encoderSend.totalUs), static_cast<unsigned long long>(d.encoderSend.maxUs),
+    static_cast<unsigned long long>(d.encoderReceive.calls), static_cast<unsigned long long>(d.encoderReceive.totalUs), static_cast<unsigned long long>(d.encoderReceive.maxUs));
+  emscripten_log(EM_LOG_CONSOLE,
+    "Opus Dolby flow: input=%llu decoded(frames=%llu samples=%llu) upmix(calls=%llu input-samples=%llu output-samples=%llu failures=%llu) "
+    "fifo(requested=%llu written=%llu write-failures=%llu max-depth=%llu) "
+    "encoder(frames=%llu packets=%llu bytes=%llu)",
+    static_cast<unsigned long long>(d.inputPackets),
+    static_cast<unsigned long long>(d.decodedFrames),
+    static_cast<unsigned long long>(d.decodedSamples),
+    static_cast<unsigned long long>(d.upmixProcessCalls),
+    static_cast<unsigned long long>(d.upmixInputSamples),
+    static_cast<unsigned long long>(d.upmixOutputSamples),
+    static_cast<unsigned long long>(d.upmixFailures),
+    static_cast<unsigned long long>(d.fifoSamplesRequested),
+    static_cast<unsigned long long>(d.fifoSamplesWritten),
+    static_cast<unsigned long long>(d.fifoWriteFailures),
+    static_cast<unsigned long long>(d.fifoMaxSamples),
+    static_cast<unsigned long long>(d.encoderFramesSent),
+    static_cast<unsigned long long>(d.encoderPacketsReceived),
+    static_cast<unsigned long long>(d.encoderBytesReceived));
+}
+
 static void LogAudioTranscodeWorkerStatistics(
     const char* route, const AudioTranscodeWorker::Statistics& stats) {
   // One summary per retired session makes real-device measurements available
@@ -317,6 +352,8 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     processorConfig.eac3 = kOpusDolbyTranscodeEac3;
     processorConfig.initialUpmixEnabled =
       g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire);
+    auto transcoderDiagnostics = std::make_shared<OpusDolbyTranscodeDiagnostics>();
+    processorConfig.diagnostics = transcoderDiagnostics;
 
     auto control = std::make_shared<OpusDolbyTranscodeControl>();
     control->RequestUpmixEnabled(processorConfig.initialUpmixEnabled);
@@ -367,8 +404,9 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
       },
       workerLimits,
       AudioTranscodeWorker::Completion{},
-      [](const AudioTranscodeWorker::Statistics& stats) {
+      [transcoderDiagnostics](const AudioTranscodeWorker::Statistics& stats) {
         LogAudioTranscodeWorkerStatistics("Opus->E-AC-3", stats);
+        LogAudioTranscodeDiagnostics(*transcoderDiagnostics);
       });
 
     if (!worker->Start()) {
