@@ -164,6 +164,9 @@ void AudioTranscodeWorker::ProcessingThread() {
 
   // Codec teardown always occurs on the same thread that initialized and used it.
   m_Processor->Cleanup();
+  // Destroy the processor here as well: production codec wrappers may release
+  // FFmpeg resources from their destructors.
+  m_Processor.reset();
   {
     std::lock_guard<std::mutex> lock(m_OutputMutex);
     m_ProcessingFinished = true;
