@@ -124,6 +124,7 @@ static int s_audio_accepting;
 static int s_audio_rebuilding;
 static int s_audio_closing;
 static unsigned s_audio_active_producers;
+static unsigned s_audio_transcode_deliveries;
 static uint32_t s_audio_transcode_generation;
 
 static void audio_transcode_advance_generation(void)
@@ -943,7 +944,7 @@ int AudEsplus_BeginAudioRebuild(void)
      * from the generation observed later by a readiness callback.
      */
     s_audio_rebuild_target_generation = esplus_player_generation() + 2u;
-    while (s_audio_active_producers != 0 && !s_audio_closing)
+    while ((s_audio_active_producers != 0 || s_audio_transcode_deliveries != 0) && !s_audio_closing)
         pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
     if (s_audio_closing) {
         s_audio_rebuilding = 0;
@@ -1073,7 +1074,7 @@ void AudEsplus_SetAudioPlaybackMode(int mode)
         mode = ML_ENGINE_AUDIO_PLAYBACK_DIRECT;
     pthread_mutex_lock(&s_audio_lifecycle_lock);
     s_audio_accepting = 0;
-    while (s_audio_active_producers != 0)
+    while (s_audio_active_producers != 0 || s_audio_transcode_deliveries != 0)
         pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     wmp_opus_eac3_worker_stop();
@@ -1204,7 +1205,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     (void)context;
     (void)flags;
     pthread_mutex_lock(&s_audio_lifecycle_lock);
-    if (s_audio_active_producers != 0) {
+    if (s_audio_active_producers != 0 || s_audio_transcode_deliveries != 0) {
         s_audio_accepting = 0;
         s_audio_closing = 1;
         pthread_mutex_unlock(&s_audio_lifecycle_lock);
@@ -1561,6 +1562,8 @@ int wmp_audio_submit_transcoded_packet(const uint8_t *data,
         pthread_mutex_unlock(&s_audio_lifecycle_lock);
         return 0;
     }
+    ++s_audio_transcode_deliveries;
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
     memset(&packet, 0, sizeof(packet));
     packet.type = WMP_ESPLUS_STREAM_AUDIO;
     packet.data = data;
@@ -1568,6 +1571,10 @@ int wmp_audio_submit_transcoded_packet(const uint8_t *data,
     packet.duration_ns = duration_ns;
     packet.pts_ns = 0;
     audio_submit_or_queue(&packet, 5);
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    --s_audio_transcode_deliveries;
+    if (s_audio_transcode_deliveries == 0)
+        pthread_cond_broadcast(&s_audio_lifecycle_cond);
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     return 0;
 }
