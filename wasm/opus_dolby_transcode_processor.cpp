@@ -1,7 +1,9 @@
 #include "opus_dolby_transcode_processor.hpp"
 
 #include "opus_dolby_transcoder.hpp"
-#include "moonlight_wasm.hpp"
+
+void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success);
+
 
 #include <limits>
 #include <utility>
