@@ -72,6 +72,9 @@ int main() {
   limits.inputMaxPackets = 64;
   limits.inputMaxAge = 100ms;
   std::atomic<int> completed{0}, completionFailures{0};
+  std::mutex retirementMutex;
+  AudioTranscodeWorker::Statistics retiredStatistics;
+  std::atomic<int> retirementCalls{0};
   AudioTranscodeWorker worker(
       std::make_unique<FakeProcessor>(state),
       [state](AudioTranscodeOutput&&) {
@@ -83,6 +86,11 @@ int main() {
         assert(token > 0);
         if (!success) ++completionFailures;
         ++completed;
+      },
+      [&](const AudioTranscodeWorker::Statistics& statistics) {
+        std::lock_guard<std::mutex> lock(retirementMutex);
+        retiredStatistics = statistics;
+        ++retirementCalls;
       });
 
   assert(worker.Start());
@@ -97,6 +105,12 @@ int main() {
   assert(normalStats.outputProduced == 40);
   assert(normalStats.outputDelivered == 40);
   assert(completionFailures.load() == 0);
+  assert(retirementCalls.load() == 1);
+  {
+    std::lock_guard<std::mutex> lock(retirementMutex);
+    assert(retiredStatistics.inputProcessed == 40);
+    assert(retiredStatistics.outputDelivered == 40);
+  }
   assert(state->initialize == state->process);
   assert(state->initialize == state->delivery);
   assert(state->initialize == state->cleanup);
