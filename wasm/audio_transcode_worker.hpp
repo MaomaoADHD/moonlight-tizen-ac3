@@ -64,6 +64,16 @@ public:
     uint64_t processingFailures = 0;
     uint64_t generationResets = 0;
     uint64_t generationResetFailures = 0;
+    uint64_t totalInputAgeAtProcessStartUs = 0;
+    uint64_t maxInputAgeAtProcessStartUs = 0;
+    uint64_t totalProcessDurationUs = 0;
+    uint64_t maxProcessDurationUs = 0;
+    uint64_t totalOutputAgeAtDeliveryStartUs = 0;
+    uint64_t maxOutputAgeAtDeliveryStartUs = 0;
+    uint64_t totalDeliveryDurationUs = 0;
+    uint64_t maxDeliveryDurationUs = 0;
+    uint64_t totalInputToDeliveryCompleteUs = 0;
+    uint64_t maxInputToDeliveryCompleteUs = 0;
   };
 
   AudioTranscodeWorker(std::unique_ptr<AudioTranscodeProcessor> processor,
