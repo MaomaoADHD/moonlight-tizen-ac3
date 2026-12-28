@@ -530,6 +530,18 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   if (m_Instance->m_SourceCloseRequested.load(std::memory_order_acquire)) return;
   const auto resources = std::atomic_load_explicit(
     &m_Instance->m_AudioTrackResources, std::memory_order_acquire);
+  if (resources &&
+      !m_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire)) {
+    const auto sessionId = resources->track.GetSessionId();
+    if (sessionId) {
+      std::lock_guard<std::mutex> lock(m_Instance->m_Mutex);
+      m_Instance->m_AudioSessionId.store(*sessionId, std::memory_order_release);
+      m_Instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
+    } else {
+      ClLogMessage("Unable to read EMSS audio SessionId on track open (OperationResult=%d)\n",
+        static_cast<int>(sessionId.operation_result));
+    }
+  }
   int activeDecodingMode = 0;
   if (resources) {
     const auto activeMode = resources->track.GetActiveDecodingMode();
