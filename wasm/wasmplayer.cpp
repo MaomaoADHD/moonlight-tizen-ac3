@@ -639,7 +639,7 @@ void MoonlightInstance::RefreshAudioTrackContext() {
     s_NextAudioTrackGeneration.fetch_add(1, std::memory_order_relaxed);
   auto context = std::make_shared<AudioEmssTrackContext>(
     generation,
-    static_cast<uint64_t>(static_cast<uint32_t>(sessionId)),
+    sessionId,
     resources);
   std::atomic_store_explicit(slot.get(), std::move(context),
     std::memory_order_release);
