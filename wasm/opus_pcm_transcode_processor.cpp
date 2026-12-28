@@ -80,7 +80,10 @@ bool OpusPcmTranscodeProcessor::Process(
   packet.generation = input.generation;
   packet.producedAt = AudioTranscodeWorker::Clock::now();
   packet.sourceArrivedAt = m_SourceArrivedAt;
-  m_SourceArrivedAt = input.arrivedAt;
+  // Opus->PCM emits the decoded samples for this packet directly. Once
+  // emitted, the next packet starts a new source-age span.
+  m_HaveSourceArrival = false;
+  m_SourceArrivedAt = {};
   m_NextOutputPtsUs += packet.durationUs;
   output.push_back(std::move(packet));
   return true;
