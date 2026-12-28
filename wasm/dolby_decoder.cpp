@@ -438,7 +438,7 @@ bool DolbySoftwareDecoder::Decode(
 
   // A valid packet may produce no decoded samples yet. Confirm manual upmix
   // only when the filter/matrix has actually emitted PCM samples.
-  if (upmixApplied != nullptr) *upmixApplied = manualUpmixProcessed;
+  if (upmixApplied != nullptr) *upmixApplied = upmixEnabled ? manualUpmixProcessed : (samplesPerChannel > 0);
   return true;
 }
 
