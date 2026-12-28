@@ -42,6 +42,7 @@ bool AudioTranscodeWorker::Start() {
     std::lock_guard<std::mutex> lock(m_DeliveryState->mutex);
     m_DeliveryState->invalidated = false;
     m_DeliveryState->processingFinished = false;
+    m_DeliveryState->deliveryExited = false;
   }
 
   // The detached thread owns all data it touches through DeliveryState. It
@@ -59,6 +60,13 @@ bool AudioTranscodeWorker::Start() {
   lock.unlock();
   if (!initialized) Stop();
   return initialized;
+}
+
+void AudioTranscodeWorker::WaitForDeliveryRetirement() {
+  auto state = m_DeliveryState;
+  if (!state) return;
+  std::unique_lock<std::mutex> lock(state->mutex);
+  state->changed.wait(lock, [&] { return state->deliveryExited; });
 }
 
 void AudioTranscodeWorker::Stop() {
@@ -206,8 +214,12 @@ void AudioTranscodeWorker::DeliveryThread(std::shared_ptr<DeliveryState> state) 
       state->changed.wait(lock, [&] {
         return state->invalidated || !state->queue.empty() || state->processingFinished;
       });
-      if (state->invalidated) return;
-      if (state->queue.empty() && state->processingFinished) return;
+      if (state->invalidated || (state->queue.empty() && state->processingFinished)) {
+        state->deliveryExited = true;
+        lock.unlock();
+        state->changed.notify_all();
+        return;
+      }
       output = std::move(state->queue.front());
       state->queuedDurationUs -= output.durationUs;
       state->queue.pop_front();
