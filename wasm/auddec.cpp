@@ -62,10 +62,6 @@ static std::atomic<FfmpegUpmixSetter> s_FfmpegUpmixSetter{nullptr};
 // the decoding callbacks cannot observe a backend change made while a stream is running
 static AudioBackend s_AudioBackend = AudioBackend::Emss;
 
-static void SetOpusPcmDecoderUpmixEnabled(bool enabled) {
-  s_DolbyDecoder.SetUpmixEnabled(enabled);
-}
-
 static bool SetOpusPcmTranscodeUpmixEnabled(bool enabled, uint64_t requestToken) {
   auto control = std::atomic_load_explicit(&s_OpusPcmControl, std::memory_order_acquire);
   if (!control) return false;
@@ -358,8 +354,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
           SaturatingAtomicAdd(*outputBytes,
             static_cast<uint32_t>(output.data.size()));
         }
-        // If close won while AppendPacket was in flight, report failure to the
-        // request even if Samsung accepted the packet during teardown.
         return appended && context->IsValid();
       },
       workerLimits,
