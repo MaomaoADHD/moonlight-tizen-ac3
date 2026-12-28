@@ -68,6 +68,7 @@ OpusDolbyTranscoder::~OpusDolbyTranscoder() {
 }
 
 bool OpusDolbyTranscoder::SetUpmixEnabled(bool enabled) {
+  m_UpmixRequestedEnabled = enabled;
   const bool wasEnabled = m_UpmixEnabled.load(std::memory_order_acquire);
   if (enabled && !wasEnabled) {
     // Publish the reset before enabling so AudioRecv observes both atomics in order.
@@ -359,6 +360,7 @@ bool OpusDolbyTranscoder::Transcode(
   av_packet_free(&inputPacket);
   if (sendResult < 0) return false;
 
+  const bool upmixDesiredEnabled = m_UpmixRequestedEnabled;
   bool upmixRequested = m_UpmixEnabled.load(std::memory_order_acquire) &&
     m_Channels > 2 && m_MatrixFrame != nullptr && staging.bypassFrame != nullptr;
 
@@ -658,8 +660,8 @@ bool OpusDolbyTranscoder::Transcode(
     // processed samples. Disabling is confirmed after a decoded frame has
     // traversed the bypass path. Merely changing the requested atomic state
     // is never treated as application.
-    *upmixStateApplied = upmixRequested
-      ? (!upmixFailed && staging.upmixSamples > 0)
+    *upmixStateApplied = upmixDesiredEnabled
+      ? (upmixRequested && !upmixFailed && staging.upmixSamples > 0)
       : decodedFrameProcessed;
   }
 
@@ -708,6 +710,7 @@ bool OpusDolbyTranscoder::DrainEncoder(
 
 void OpusDolbyTranscoder::Cleanup() {
   m_UpmixEnabled.store(false, std::memory_order_release);
+  m_UpmixRequestedEnabled = false;
   m_UpmixFilter.Cleanup();
   av_frame_free(&m_MatrixFrame);
   ReleaseAudioStaging(this);
