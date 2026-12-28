@@ -188,6 +188,46 @@ int main() {
   assert(blockedState->initialize == blockedState->cleanup);
   assert(blockedState->initialize == blockedState->destroy);
 
+  // The 100 ms age budget, rather than a fixed queue fill target, governs
+  // backlog eviction when a synchronous EMSS call holds the worker.
+  auto ageState = std::make_shared<ThreadOwnership>();
+  std::atomic<bool> ageDeliveryEntered{false}, releaseAgeDelivery{false};
+  std::mutex ageMutex;
+  std::vector<int> ageDeliveredValues;
+  AudioTranscodeWorker::Limits ageLimits;
+  ageLimits.inputMaxPackets = 64;
+  ageLimits.inputMaxAge = 100ms;
+  AudioTranscodeWorker ageWorker(
+      std::make_unique<FakeProcessor>(ageState),
+      [&](AudioTranscodeOutput&& output) {
+        {
+          std::lock_guard<std::mutex> lock(ageMutex);
+          ageDeliveredValues.push_back(output.data.front());
+        }
+        if (!ageDeliveryEntered.exchange(true, std::memory_order_acq_rel)) {
+          while (!releaseAgeDelivery.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+          }
+        }
+        ++ageState->delivered;
+        return true;
+      }, ageLimits);
+  assert(ageWorker.Start());
+  assert(ageWorker.Submit(MakeInput(0)));
+  assert(WaitUntil([&] { return ageDeliveryEntered.load(std::memory_order_acquire); }));
+  for (int i = 1; i <= 3; ++i) assert(ageWorker.Submit(MakeInput(i)));
+  std::this_thread::sleep_for(120ms);
+  assert(ageWorker.Submit(MakeInput(4)));
+  assert(ageWorker.GetStatistics().inputDroppedAge == 3);
+  releaseAgeDelivery.store(true, std::memory_order_release);
+  assert(WaitUntil([&] { return ageState->delivered.load() == 2; }));
+  ageWorker.Stop();
+  ageWorker.WaitForRetirement();
+  {
+    std::lock_guard<std::mutex> lock(ageMutex);
+    assert((ageDeliveredValues == std::vector<int>{0, 4}));
+  }
+
   // Stale input is rejected immediately rather than being enqueued.
   auto staleState = std::make_shared<ThreadOwnership>();
   AudioTranscodeWorker staleWorker(
