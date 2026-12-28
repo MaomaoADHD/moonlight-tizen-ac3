@@ -118,6 +118,87 @@ int opus_eac3_transcoder_get_upmix_failure_diagnostic(
     return 0;
 }
 
+
+/* This isolated routing harness does not link the production worker thread.
+ * Provide a synchronous worker double backed by the fake transcoder above so
+ * the routing assertions still exercise real packet conversion and delivery. */
+static int g_test_worker_started;
+static uint64_t g_test_worker_upmix_request_id;
+
+int wmp_opus_eac3_worker_start(const void *opus_configuration,
+                               int output_channels,
+                               uint32_t input_max_age_us)
+{
+    (void)input_max_age_us;
+    if (g_test_worker_started) return -1;
+    if (opus_eac3_transcoder_init(opus_configuration, output_channels) != 0)
+        return -1;
+    g_test_worker_started = 1;
+    return 0;
+}
+
+int wmp_opus_eac3_worker_submit(const uint8_t *data, int size,
+                                int collect_stats, uint64_t generation)
+{
+    const uint8_t *packets[4] = { 0 };
+    int packet_sizes[4] = { 0 };
+    int packet_count = 0;
+    int i;
+    const int frame_samples = opus_eac3_transcoder_frame_samples();
+    const uint64_t duration_ns = frame_samples > 0
+        ? (uint64_t)frame_samples * 1000000000ull / 48000ull : 0;
+    if (!g_test_worker_started || !data || size <= 0 || duration_ns == 0)
+        return -1;
+    if (opus_eac3_transcoder_process(data, size, collect_stats,
+            packets, packet_sizes, 4, &packet_count) != 0)
+        return -1;
+    for (i = 0; i < packet_count; ++i) {
+        if (!packets[i] || packet_sizes[i] <= 0 ||
+            wmp_audio_submit_transcoded_packet(packets[i],
+                (uint32_t)packet_sizes[i], duration_ns, generation) != 0)
+            return -1;
+    }
+    if (g_test_worker_upmix_request_id != 0) {
+        wmp_audio_transcode_upmix_complete(g_test_worker_upmix_request_id, 1);
+        g_test_worker_upmix_request_id = 0;
+    }
+    return 0;
+}
+
+void wmp_opus_eac3_worker_stop(void)
+{
+    if (g_test_worker_started) {
+        g_test_worker_started = 0;
+        g_test_worker_upmix_request_id = 0;
+        opus_eac3_transcoder_cleanup();
+    }
+}
+
+int wmp_opus_eac3_worker_set_upmix_enabled(int enabled)
+{
+    return g_test_worker_started
+        ? opus_eac3_transcoder_set_upmix_enabled(enabled != 0) : -1;
+}
+
+int wmp_opus_eac3_worker_set_upmix_request_id(uint64_t request_id)
+{
+    if (!g_test_worker_started || request_id == 0) return -1;
+    g_test_worker_upmix_request_id = request_id;
+    return 0;
+}
+
+int wmp_opus_eac3_worker_get_upmix_failure_diagnostic(
+    int *failure_code, int *failure_stage, int *failure_av_error)
+{
+    return opus_eac3_transcoder_get_upmix_failure_diagnostic(
+        failure_code, failure_stage, failure_av_error);
+}
+
+uint32_t wmp_opus_eac3_worker_average_latency_us(void)
+{
+    return opus_eac3_transcoder_average_latency_us();
+}
+
 #endif
 
 #ifndef MOONLIGHT_REAL_DECODER
