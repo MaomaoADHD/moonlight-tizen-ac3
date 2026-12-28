@@ -97,7 +97,7 @@ static void LogAudioTranscodeDiagnostics(
   emscripten_log(EM_LOG_CONSOLE,
     "Opus Dolby stages (wall us): decoder-send=%llu/%llu/%llu decoder-receive=%llu/%llu/%llu "
     "format-convert=%llu/%llu/%llu shadow-resampler-init=%llu/%llu/%llu "
-    "upmix-filter=%llu/%llu/%llu fifo-write=%llu/%llu/%llu "
+    "upmix-filter=%llu/%llu/%llu upmix-fifo-write=%llu/%llu/%llu "
     "encoder-send=%llu/%llu/%llu encoder-receive=%llu/%llu/%llu",
     static_cast<unsigned long long>(d.decoderSend.calls), static_cast<unsigned long long>(d.decoderSend.totalUs), static_cast<unsigned long long>(d.decoderSend.maxUs),
     static_cast<unsigned long long>(d.decoderReceive.calls), static_cast<unsigned long long>(d.decoderReceive.totalUs), static_cast<unsigned long long>(d.decoderReceive.maxUs),
@@ -109,7 +109,7 @@ static void LogAudioTranscodeDiagnostics(
     static_cast<unsigned long long>(d.encoderReceive.calls), static_cast<unsigned long long>(d.encoderReceive.totalUs), static_cast<unsigned long long>(d.encoderReceive.maxUs));
   emscripten_log(EM_LOG_CONSOLE,
     "Opus Dolby flow: input=%llu decoded(frames=%llu samples=%llu) upmix(calls=%llu input-samples=%llu output-samples=%llu failures=%llu) "
-    "fifo(requested=%llu written=%llu write-failures=%llu max-depth=%llu) "
+    "upmix-fifo(requested=%llu written=%llu write-failures=%llu max-depth=%llu) "
     "encoder(frames=%llu packets=%llu bytes=%llu)",
     static_cast<unsigned long long>(d.inputPackets),
     static_cast<unsigned long long>(d.decodedFrames),
@@ -118,9 +118,9 @@ static void LogAudioTranscodeDiagnostics(
     static_cast<unsigned long long>(d.upmixInputSamples),
     static_cast<unsigned long long>(d.upmixOutputSamples),
     static_cast<unsigned long long>(d.upmixFailures),
-    static_cast<unsigned long long>(d.fifoSamplesRequested),
-    static_cast<unsigned long long>(d.fifoSamplesWritten),
-    static_cast<unsigned long long>(d.fifoWriteFailures),
+    static_cast<unsigned long long>(d.upmixFifoSamplesRequested),
+    static_cast<unsigned long long>(d.upmixFifoSamplesWritten),
+    static_cast<unsigned long long>(d.upmixFifoWriteFailures),
     static_cast<unsigned long long>(d.fifoMaxSamples),
     static_cast<unsigned long long>(d.encoderFramesSent),
     static_cast<unsigned long long>(d.encoderPacketsReceived),
