@@ -32,7 +32,7 @@ def main():
         driver.get(PAGE_URL)
 
         def finished(browser):
-            return browser.execute_script("""() => {
+            return browser.execute_script("""return (() => {
               const body = document.body;
               return !!body && (
                 body.getAttribute('data-harness-complete') === 'true' ||
@@ -40,14 +40,14 @@ def main():
                 body.getAttribute('data-script-error') !== null ||
                 body.getAttribute('data-exit-code') !== null
               );
-            }""")
+            })()""")
 
         try:
             WebDriverWait(driver, DEADLINE_SECONDS, poll_frequency=0.25).until(finished)
         except TimeoutException:
             pass
 
-        state = driver.execute_script("""() => {
+        state = driver.execute_script("""return (() => {
           const body = document.body;
           const output = document.getElementById('output');
           return {
@@ -62,7 +62,7 @@ def main():
             crossOriginIsolated: window.crossOriginIsolated,
             sharedArrayBuffer: typeof SharedArrayBuffer !== 'undefined'
           };
-        }""")
+        })()""")
         print("WASM_BROWSER_RESULT=" + json.dumps(state, sort_keys=True))
 
         if state.get("abort") or state.get("scriptError"):
