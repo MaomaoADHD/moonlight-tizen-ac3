@@ -51,9 +51,10 @@ public:
       m_Transcoder.SetUpmixEnabled(
           m_Control->upmixEnabled.load(std::memory_order_acquire));
       m_HasInitializedBefore = true;
-    } else if (m_HasInitializedBefore) {
-      CompletePendingUpmix(false);
-      wmp_audio_transcode_failed();
+    } else {
+      m_Transcoder.Cleanup();
+      if (m_HasInitializedBefore) CompletePendingUpmix(false);
+      if (m_HasInitializedBefore) wmp_audio_transcode_failed();
     }
     PublishDiagnostics();
     return m_Initialized;
