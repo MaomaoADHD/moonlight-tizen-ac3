@@ -307,10 +307,12 @@ bool DolbySoftwareDecoder::Decode(
   std::vector<int16_t>& pcm,
   int& samplesPerChannel,
   uint32_t skipSamples,
-  uint32_t discardPaddingSamples
+  uint32_t discardPaddingSamples,
+  bool* upmixApplied
 ) {
   pcm.clear();
   samplesPerChannel = 0;
+  if (upmixApplied != nullptr) *upmixApplied = false;
   if (m_CodecContext == nullptr || m_Frame == nullptr || data == nullptr || size <= 0) {
     return false;
   }
@@ -342,6 +344,7 @@ bool DolbySoftwareDecoder::Decode(
     return false;
   }
 
+  bool manualUpmixProcessed = false;
   while (true) {
     const int receiveResult = avcodec_receive_frame(m_CodecContext, m_Frame);
     if (receiveResult == AVERROR(EAGAIN) || receiveResult == AVERROR_EOF) {
@@ -388,6 +391,7 @@ bool DolbySoftwareDecoder::Decode(
         return false;
       }
 #endif
+      if (manualUpmix && samplesPerChannel > 0) manualUpmixProcessed = true;
       av_frame_unref(m_Frame);
       continue;
     }
@@ -432,7 +436,9 @@ bool DolbySoftwareDecoder::Decode(
     samplesPerChannel += convertedSamples;
   }
 
-  // A valid packet may produce no decoded samples yet. The caller handles empty PCM.
+  // A valid packet may produce no decoded samples yet. Confirm manual upmix
+  // only when the filter/matrix has actually emitted PCM samples.
+  if (upmixApplied != nullptr) *upmixApplied = manualUpmixProcessed;
   return true;
 }
 
