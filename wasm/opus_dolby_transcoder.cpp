@@ -358,7 +358,7 @@ bool OpusDolbyTranscoder::Transcode(
     trim[8] = 0;
     trim[9] = 0;
   }
-  const auto decoderSendStart = std::chrono::steady_clock::now();
+  const auto decoderSendStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   const int sendResult = avcodec_send_packet(m_DecoderContext, inputPacket);
   av_packet_free(&inputPacket);
   if (m_Diagnostics) {
@@ -393,7 +393,7 @@ bool OpusDolbyTranscoder::Transcode(
     }
 #endif
     if (staging.upmixSamples > 0) {
-      const auto upmixFifoWriteStart = std::chrono::steady_clock::now();
+      const auto upmixFifoWriteStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const int written = WriteAudioFifoFrame(m_AudioFifo, m_MatrixFrame, staging.upmixSamples);
     if (m_Diagnostics) {
       m_Diagnostics->upmixFifoWrite.Record(static_cast<uint64_t>(
@@ -429,7 +429,7 @@ bool OpusDolbyTranscoder::Transcode(
   // A shadow converter preserves the original-channel stream without advancing
   // the normal bypass converter while an upmix transaction is in progress.
   if (upmixRequested && !staging.shadowPrepared) {
-    const auto shadowInitStart = std::chrono::steady_clock::now();
+    const auto shadowInitStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     bool shadowReady = true;
     if (m_Resampler != nullptr) {
       shadowReady = swr_get_delay(m_Resampler, 48000) == 0;
@@ -548,7 +548,7 @@ bool OpusDolbyTranscoder::Transcode(
   bool upmixFailed = false;
   bool decodedFrameProcessed = false;
   while (true) {
-    const auto decoderReceiveStart = std::chrono::steady_clock::now();
+    const auto decoderReceiveStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const int receiveResult = avcodec_receive_frame(m_DecoderContext, m_DecodedFrame);
     if (m_Diagnostics) {
       m_Diagnostics->decoderReceive.Record(static_cast<uint64_t>(
@@ -579,7 +579,7 @@ bool OpusDolbyTranscoder::Transcode(
     av_frame_unref(m_NormalizedFrame);
     AVFrame* decodedAudioFrame = m_DecodedFrame;
     if (m_DecodedFrame->format != AV_SAMPLE_FMT_FLTP) {
-      const auto formatConversionStart = std::chrono::steady_clock::now();
+      const auto formatConversionStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
       if (!EnsureInputFormatConverter(m_DecodedFrame)) {
         av_frame_unref(m_DecodedFrame);
         return false;
@@ -622,7 +622,7 @@ bool OpusDolbyTranscoder::Transcode(
           return false;
         }
       } else {
-        const auto upmixProcessingStart = std::chrono::steady_clock::now();
+        const auto upmixProcessingStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         if (m_Diagnostics) {
           ++m_Diagnostics->upmixProcessCalls;
           m_Diagnostics->upmixInputSamples += static_cast<uint64_t>(decodedAudioFrame->nb_samples);
@@ -734,7 +734,7 @@ bool OpusDolbyTranscoder::Transcode(
         av_audio_fifo_read(m_AudioFifo,
           reinterpret_cast<void**>(m_EncodeFrame->extended_data),
           m_EncodeFrame->nb_samples) != m_EncodeFrame->nb_samples) return false;
-    const auto encoderSendStart = std::chrono::steady_clock::now();
+    const auto encoderSendStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const int encodeResult = avcodec_send_frame(m_EncoderContext, m_EncodeFrame);
     if (m_Diagnostics) {
       m_Diagnostics->encoderSend.Record(static_cast<uint64_t>(
@@ -758,7 +758,7 @@ bool OpusDolbyTranscoder::DrainEncoder(
   std::vector<std::vector<uint8_t>>& encodedPackets
 ) {
   while (true) {
-    const auto encoderReceiveStart = std::chrono::steady_clock::now();
+    const auto encoderReceiveStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const int result = avcodec_receive_packet(m_EncoderContext, m_EncodedPacket);
     if (m_Diagnostics) {
       m_Diagnostics->encoderReceive.Record(static_cast<uint64_t>(
