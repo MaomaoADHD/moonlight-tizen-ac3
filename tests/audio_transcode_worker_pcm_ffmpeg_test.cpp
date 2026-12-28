@@ -106,8 +106,8 @@ int main() {
     input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
     std::this_thread::sleep_for(20ms);
-    if (i == 8) control->RequestUpmixEnabled(true, 101);
-    if (i == 20) control->RequestUpmixEnabled(false, 102);
+    if (i == 8) control->RequestUpmixEnabled(true, 101, 0x1234, 9);
+    if (i == 20) control->RequestUpmixEnabled(false, 102, 0x1235, 10);
   }
   std::this_thread::sleep_for(100ms);
   worker.Stop();
