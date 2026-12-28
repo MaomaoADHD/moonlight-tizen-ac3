@@ -760,7 +760,7 @@ const ffmpegPcmWorker = sliceRequired(
   auddecSource, ffmpegPcmWorkerStart, ffmpegPcmWorkerEnd,
   'FFmpeg Opus-to-PCM EMSS worker callback');
 const ffmpegPcmAppendIndex = ffmpegPcmWorker.indexOf(
-  'resources->track.AppendPacket(packet)');
+  'const bool appended = static_cast<bool>(resources->track.AppendPacket(packet));');
 const ffmpegPcmOutputCountIndex = ffmpegPcmWorker.indexOf(
   'if (appended) SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(output.data.size()));',
   ffmpegPcmAppendIndex);
