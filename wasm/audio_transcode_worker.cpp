@@ -57,10 +57,10 @@ void AudioTranscodeWorker::PublishPendingWorkSnapshotLocked(
   if (state->activeInputArrivedAt.time_since_epoch().count() != 0) {
     oldestArrivedAt = state->activeInputArrivedAt;
   }
-  for (const auto& input : state->inputQueue) {
-    if (input.arrivedAt < oldestArrivedAt) {
-      oldestArrivedAt = input.arrivedAt;
-    }
+  // inputQueue is FIFO, so only its head can precede later queued inputs.
+  if (!state->inputQueue.empty() &&
+      state->inputQueue.front().arrivedAt < oldestArrivedAt) {
+    oldestArrivedAt = state->inputQueue.front().arrivedAt;
   }
 
   if (oldestArrivedAt == Clock::time_point::max()) {
