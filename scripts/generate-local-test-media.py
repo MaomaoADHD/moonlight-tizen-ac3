@@ -278,9 +278,26 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
     # decoded source frame once, preserving its original colors and geometry.
     run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
          "-map", f"0:{stream_index}", "-an", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "medium",
-         "-crf", "18", "-pix_fmt", "yuv420p", "-bf", "0", "-g", str(frame_rate_int),
+         "-crf", "18", "-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v", "3.1",
+         "-bf", "0", "-g", str(frame_rate_int),
          "-keyint_min", str(frame_rate_int), "-sc_threshold", "0",
          "-x264-params", "repeat-headers=1:annexb=1", "-f", "h264", str(raw_video)])
+
+    output_streams = probe_json(
+        ffprobe, "-f", "h264", "-framerate", str(frame_rate), "-show_streams",
+        "-show_entries", "stream=profile,level", str(raw_video)).get("streams", [])
+    if len(output_streams) != 1:
+        raise RuntimeError("FFprobe no ha identificado una única pista H.264 generada")
+    output_stream = output_streams[0]
+    # The encoder is deliberately constrained to High / Level 3.1. For this
+    # profile the RFC 6381 profile-compatibility byte is 0x00; FFprobe confirms
+    # the actual encoded stream before the complete identifier is published.
+    if output_stream.get("profile") != "High" or int(output_stream.get("level", -1)) != 31:
+        raise RuntimeError(
+            "El H.264 generado no coincide con el perfil High / Level 3.1 "
+            f"esperado: profile={output_stream.get('profile')!r}, "
+            f"level={output_stream.get('level')!r}")
+    codec_string = "avc1.64001f"
 
     output_packets = probe_json(ffprobe, "-f", "h264", "-framerate", str(frame_rate),
                                 "-show_packets", "-show_entries", "packet=size,flags",
@@ -308,6 +325,8 @@ def build_video_asset(ffmpeg: str, ffprobe: str, source: Path, stream: dict[str,
         "packet_count": len(entries), "source_stream_index": stream_index,
         "source_time_base": str(time_base), "width": int(stream["width"]),
         "height": int(stream["height"]), "frame_rate": str(frame_rate),
+        "codec_profile": output_stream["profile"], "codec_level": int(output_stream["level"]),
+        "codec_string": codec_string,
         "frame_rate_conversion": "none", "packets": entries,
     }
     return raw_video, index
