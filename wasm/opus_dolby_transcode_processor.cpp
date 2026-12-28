@@ -47,6 +47,8 @@ bool OpusDolbyTranscodeProcessor::Initialize() {
       m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   m_FirstInputPtsUs = 0;
   m_NextOutputPtsUs = 0;
+  m_SourceArrivedAt = {};
+  m_HaveSourceArrival = false;
   m_HaveInputPts = false;
   m_HaveOutputPts = false;
   m_Initialized = true;
@@ -69,6 +71,11 @@ bool OpusDolbyTranscodeProcessor::Process(
           false, std::memory_order_acq_rel)) {
     m_Transcoder->transcoder.SetUpmixEnabled(
         m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
+  }
+
+  if (!m_HaveSourceArrival) {
+    m_SourceArrivedAt = input.arrivedAt;
+    m_HaveSourceArrival = true;
   }
 
   std::vector<std::vector<uint8_t>> encodedPackets;
@@ -103,8 +110,14 @@ bool OpusDolbyTranscodeProcessor::Process(
     packet.sessionId = input.sessionId;
     packet.generation = input.generation;
     packet.producedAt = AudioTranscodeWorker::Clock::now();
+    packet.sourceArrivedAt = m_SourceArrivedAt;
     m_NextOutputPtsUs += durationUs;
     output.push_back(std::move(packet));
+  }
+  if (!output.empty()) {
+    // The encoder has emitted the oldest buffered access unit(s). Any
+    // residual samples now begin no earlier than the current input packet.
+    m_SourceArrivedAt = input.arrivedAt;
   }
   return true;
 }
@@ -118,6 +131,8 @@ void OpusDolbyTranscodeProcessor::Cleanup() {
   m_OutputFrameSamples = 0;
   m_FirstInputPtsUs = 0;
   m_NextOutputPtsUs = 0;
+  m_SourceArrivedAt = {};
+  m_HaveSourceArrival = false;
   m_HaveInputPts = false;
   m_HaveOutputPts = false;
   m_Initialized = false;
