@@ -159,7 +159,7 @@ for s in ml_engine_running ml_engine_wait ml_engine_stop \
          ml_engine_set_surround_upmix_enabled \
          ml_engine_set_surround_upmix_callback \
          ml_engine_gamepad_arrival ml_engine_gamepad_state \
-         ml_engine_local_esplus_test_start ml_engine_local_esplus_test_stop \
+         ml_engine_local_esplus_test_start ml_engine_local_esplus_test_start_v2 ml_engine_local_esplus_test_stop \
          ml_engine_local_esplus_test_state ml_engine_local_esplus_test_get_error \
          wmp_esplus_probe wmp_esplus_probe_result_name wmp_esplus_family_name wmp_esplus_close; do
   "$NM" -D --defined-only "$OUT/$ENGINE_BASENAME" | awk -v symbol="$s" '$NF == symbol { found=1 } END { exit !found }' || miss="$miss $s"
