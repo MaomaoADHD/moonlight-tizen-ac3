@@ -51,13 +51,14 @@ bool OpusPcmTranscodeProcessor::Process(
   }
 
   uint64_t upmixRequestToken = 0;
+  bool upmixRequestAccepted = false;
   if (m_Control->m_UpmixChangePending.exchange(
         false, std::memory_order_acq_rel)) {
     const uint64_t requestedToken = m_Control->GetRequestToken();
     const bool requestedEnabled =
       m_Control->m_UpmixEnabled.load(std::memory_order_acquire);
     if (requestedToken == m_Control->GetRequestToken()) {
-      m_Decoder->SetUpmixEnabled(requestedEnabled);
+      upmixRequestAccepted = m_Decoder->SetUpmixEnabled(requestedEnabled);
       if (requestedToken == m_Control->GetRequestToken()) {
         upmixRequestToken = requestedToken;
       } else {
@@ -82,7 +83,7 @@ bool OpusPcmTranscodeProcessor::Process(
         0, 0, &upmixApplied)) {
     return false;
   }
-  if (upmixApplied && upmixRequestToken != 0 &&
+  if (upmixRequestAccepted && upmixApplied && upmixRequestToken != 0 &&
       m_Control->GetRequestToken() == upmixRequestToken) {
     AudDecCompleteSurroundUpmixRequest(upmixRequestToken, true);
   }
