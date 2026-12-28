@@ -276,7 +276,24 @@ int  ml_engine_probe_host_ipv4(const char *address, int port, int timeout_ms);
  * the call returns. -100 means a Moonlight session is active; other negative
  * results are documented in local_test_esplus.h.
  */
+/* Legacy ABI retained for compatibility. Returns -101 because this signature
+ * cannot provide the source dimensions required by JSON video metadata. */
 int ml_engine_local_esplus_test_start(
+    const uint8_t *video_data, size_t video_size,
+    const ml_local_esplus_packet_index *video_index, size_t video_count,
+    const uint8_t *audio_data, size_t audio_size,
+    const ml_local_esplus_packet_index *audio_index, size_t audio_count,
+    int audio_codec, int audio_channels, int requested_output_channels,
+    int audio_sample_rate, int surround_upmix_enabled,
+    const uint8_t *audio_codec_data, size_t audio_codec_data_size,
+    ml_audio_playback_mode audio_playback_mode,
+    int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,
+    int legacy_mode_enabled, int game_mode_enabled,
+    int audio_sync_enabled, int video_sync_enabled,
+    int video_x, int video_y, int video_width, int video_height,
+    int viewport_width, int viewport_height);
+/* v2 adds source dimensions from the fixture JSON without changing the legacy ABI. */
+int ml_engine_local_esplus_test_start_v2(
     const uint8_t *video_data, size_t video_size,
     const ml_local_esplus_packet_index *video_index, size_t video_count,
     const uint8_t *audio_data, size_t audio_size,
