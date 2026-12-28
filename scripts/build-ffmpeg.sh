@@ -18,6 +18,21 @@ else
   exit 1
 fi
 
+mkdir -p "$WORK_DIR/bin"
+if ! command -v em++ >/dev/null 2>&1; then
+  command -v emcc >/dev/null 2>&1 || {
+    echo "Emscripten C compiler emcc is not available after SDK initialization." >&2
+    exit 1
+  }
+  # The Samsung SDK omits the em++ launcher; argv[0] selects C++ mode in emcc.
+  ln -sfn "$(command -v emcc)" "$WORK_DIR/bin/em++"
+fi
+export PATH="$WORK_DIR/bin:$PATH"
+command -v em++ >/dev/null 2>&1 || {
+  echo "Unable to provide the em++ C++ driver using the installed emcc." >&2
+  exit 1
+}
+
 if [[ -s "$PREFIX/.ffmpeg-version" &&
       "$(cat "$PREFIX/.ffmpeg-version")" == "$FFMPEG_VERSION" &&
       -s "$PREFIX/lib/libavcodec.a" &&
