@@ -201,6 +201,7 @@ pkg-config --exists libavfilter libavcodec libavutil libswresample opus || {
 # asynchronous upmix control, and independent delivery-thread ownership.
 WORKER_FFMPEG_TEST_BINARY="$WORK_DIR/audio_transcode_worker_ffmpeg_test"
 c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
+    -DMOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS \
     -I"$ROOT/wasm" \
     -I"$ROOT/moonlight-common-c/src" \
     -I"$OPUS_PREFIX/include" \
