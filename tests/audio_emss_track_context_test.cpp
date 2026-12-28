@@ -19,13 +19,14 @@ int main() {
   auto track = std::make_shared<FakeEmssTrackBundle>(731);
   const uint64_t initialSessionId = track->initialSessionId;
   std::weak_ptr<FakeEmssTrackBundle> weakTrack = track;
+  const void* trackAddress = track.get();
   auto context = std::make_unique<AudioEmssTrackContext>(
       19, initialSessionId, track);
   track.reset();
 
   auto lease = context->AcquireDelivery();
   assert(lease);
-  assert(lease.OwnsResource(track.get()));
+  assert(lease.OwnsResource(trackAddress));
   assert(lease.Generation() == 19);
   assert(lease.SessionId() == 731);
 
