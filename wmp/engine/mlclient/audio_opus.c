@@ -19,6 +19,8 @@
 #include "../../../moonlight-common-c/src/SurroundUpmixAvailability.h"
 
 #include "Limelight.h"
+
+int AudEsplus_GetSurroundUpmixStatus(void);
 #include "esplus_player.h"
 #include "esplus_stats.h"
 #include "mltrace.h"
@@ -78,6 +80,7 @@ static void audio_publish_ffmpeg_conversion(
     __atomic_store_n(&s_ffmpeg_input_channels, input_channels, __ATOMIC_RELAXED);
     __atomic_store_n(&s_ffmpeg_output_channels, output_channels, __ATOMIC_RELAXED);
     __atomic_store_n(&s_ffmpeg_upmix_setter, upmix_setter, __ATOMIC_RELEASE);
+    ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
 }
 
 static void audio_clear_ffmpeg_conversion(void)
@@ -85,6 +88,7 @@ static void audio_clear_ffmpeg_conversion(void)
     __atomic_store_n(&s_ffmpeg_upmix_setter, (int (*)(int))0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_ffmpeg_input_channels, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&s_ffmpeg_output_channels, 0, __ATOMIC_RELAXED);
+    ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
 }
 
 static int audio_ffmpeg_conversion_active(void)
@@ -1245,8 +1249,8 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     }
     __atomic_store_n(&s_pulseaudio_failed, 0, __ATOMIC_RELEASE);
     s_opus_head_size = 0;
-    audio_clear_ffmpeg_conversion();
     __atomic_store_n(&s_host_input_channels, 0, __ATOMIC_RELEASE);
+    audio_clear_ffmpeg_conversion();
     opus_fallback_decoder_destroy();
     s_dolby_software_active = 0;
     s_opus_eac3_transcoding = 0;

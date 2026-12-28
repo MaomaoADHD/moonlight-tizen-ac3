@@ -327,6 +327,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
   g_Instance->m_SurroundUpmixEnabled.store(false, std::memory_order_release);
   g_Instance->m_OpusSoftwareDecode.store(false, std::memory_order_release);
+  s_HostAudioInputChannels.store(0, std::memory_order_release);
   ClearFfmpegAudioConversion();
   const int hostInputChannels =
     (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated())
@@ -341,6 +342,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
   // Skip initializing audio decoders when the audio output is disabled, as every audio packet is discarded
   if (s_AudioBackend == AudioBackend::Disabled) {
+    PublishSurroundUpmixStatus();
     ClLogMessage("Audio output is disabled, so the audio stream will be discarded\n");
     g_Instance->m_StatsLayoutAudioReady.store(true, std::memory_order_release);
     g_Instance->TryPublishPerformanceStatsLayout();
@@ -661,8 +663,10 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
 void MoonlightInstance::AudDecCleanup(void) {
   AudDecCompleteSurroundUpmixRequest(false);
-  ClearFfmpegAudioConversion();
+  if (g_Instance != nullptr)
+    g_Instance->m_SurroundUpmixEnabled.store(false, std::memory_order_release);
   s_HostAudioInputChannels.store(0, std::memory_order_release);
+  ClearFfmpegAudioConversion();
   auto transcodeWorker = std::atomic_exchange_explicit(
     &s_OpusDolbyWorker, std::shared_ptr<AudioTranscodeWorker>{},
     std::memory_order_acq_rel);

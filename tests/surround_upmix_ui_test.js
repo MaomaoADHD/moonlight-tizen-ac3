@@ -6,6 +6,11 @@ const path = require('path');
 const vm = require('vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
+const menuStart = source.indexOf('function streamMenuDialog() {');
+const menuEnd = source.indexOf('\nfunction createStreamMenuDialog(', menuStart);
+assert.ok(menuStart >= 0 && menuEnd > menuStart, 'the stream menu entry point must remain present');
+assert.ok(!/getSurroundUpmixStatus|sendMessage|ESPlusPlayerTransport/.test(source.slice(menuStart, menuEnd)),
+  'opening the stream menu must consume the cached status without querying either backend');
 const handlerStart = source.indexOf('function resetSurroundUpmixFailureState() {');
 const stopStart = source.indexOf('\nfunction requestManualStreamStop()', handlerStart);
 assert.ok(handlerStart >= 0 && stopStart > handlerStart,
@@ -29,6 +34,7 @@ const context = {
   surroundUpmixRequestPending: false,
   surroundUpmixRequestGeneration: 0,
   surroundUpmixLastStatus: 3,
+  surroundUpmixStatusInitialized: true,
   surroundUpmixFailureReason: null,
   surroundUpmixFailureDiagnostic: null,
   performanceStatsCollectionRequested: false,
@@ -155,8 +161,26 @@ async function run() {
     'Surround upmix failed (4)'
   ]);
 
+  context.handleSurroundUpmixStatus(3);
+  assert.strictEqual(context.surroundUpmixLastStatus, 3,
+    'backend status events replace the complete cached snapshot');
+  assert.strictEqual(context.surroundUpmixStatusInitialized, true);
+  context.handleSurroundUpmixStatus(1);
+  assert.strictEqual(context.surroundUpmixLastStatus, 1,
+    'availability loss is published without a menu-open query');
+  assert.strictEqual(buttonState.disabled, true,
+    'the cached UI disables the control when the backend withdraws availability');
+  context.handleSurroundUpmixStatus(11);
+  assert.strictEqual(context.surroundUpmixRequestPending, true,
+    'pending state is consumed from backend snapshots');
+  context.handleSurroundUpmixStatus(3);
+  assert.strictEqual(context.surroundUpmixRequestPending, false,
+    'completion snapshots clear the pending state');
+
   context.resetSurroundUpmixFailureState();
   assert.strictEqual(context.surroundUpmixFailed, false);
+  assert.strictEqual(context.surroundUpmixStatusInitialized, false,
+    'a new session invalidates the previous session snapshot');
 
   // A completion from an old stream must not clear a newer stream's pending
   // request or display a stale success notification.
