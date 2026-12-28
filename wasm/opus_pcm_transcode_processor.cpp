@@ -48,16 +48,15 @@ bool OpusPcmTranscodeProcessor::Process(
         m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   }
 
+  if (!m_HaveOutputPts) {
+    m_NextOutputPtsUs = input.ptsUs;
+    m_HaveOutputPts = true;
+  }
   if (!m_Decoder->Decode(input.data.data(),
         static_cast<int>(input.data.size()), m_Pcm, m_SampleCount)) {
     return false;
   }
   if (m_SampleCount <= 0 || m_Pcm.empty()) return true;
-
-  if (!m_HaveOutputPts) {
-    m_NextOutputPtsUs = input.ptsUs;
-    m_HaveOutputPts = true;
-  }
 
   AudioTranscodeOutput packet;
   packet.data.resize(m_Pcm.size() * sizeof(int16_t));
