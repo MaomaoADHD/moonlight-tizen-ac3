@@ -55,7 +55,7 @@ static int s_DolbyDecodeErrors = 0;
 static std::atomic<int> s_HostAudioInputChannels{0};
 static std::atomic<int> s_FfmpegAudioInputChannels{0};
 static std::atomic<int> s_FfmpegAudioOutputChannels{0};
-using FfmpegUpmixSetter = void (*)(bool);
+using FfmpegUpmixSetter = bool (*)(bool, uint64_t);
 static std::atomic<FfmpegUpmixSetter> s_FfmpegUpmixSetter{nullptr};
 
 // Audio backend rendering the stream, latched when the audio stream is initialized so that
@@ -66,19 +66,23 @@ static void SetOpusPcmDecoderUpmixEnabled(bool enabled) {
   s_DolbyDecoder.SetUpmixEnabled(enabled);
 }
 
-static void SetOpusPcmTranscodeUpmixEnabled(bool enabled) {
+static bool SetOpusPcmTranscodeUpmixEnabled(bool enabled, uint64_t requestToken) {
   auto control = std::atomic_load_explicit(&s_OpusPcmControl, std::memory_order_acquire);
-  if (control) control->RequestUpmixEnabled(enabled);
+  if (!control) return false;
+  control->RequestUpmixEnabled(enabled, requestToken);
+  return true;
 }
 
-static void SetOpusDolbyTranscoderUpmixEnabled(bool enabled) {
+static bool SetOpusDolbyTranscoderUpmixEnabled(bool enabled, uint64_t requestToken) {
   auto control = std::atomic_load_explicit(
     &s_OpusDolbyControl, std::memory_order_acquire);
-  if (control) control->RequestUpmixEnabled(enabled);
+  if (!control) return false;
+  control->RequestUpmixEnabled(enabled, requestToken);
+  return true;
 }
 
 static void PublishFfmpegAudioConversion(
-    int inputChannels, int outputChannels, void (*upmixSetter)(bool)) {
+    int inputChannels, int outputChannels, FfmpegUpmixSetter upmixSetter) {
   s_FfmpegAudioInputChannels.store(inputChannels, std::memory_order_relaxed);
   s_FfmpegAudioOutputChannels.store(outputChannels, std::memory_order_relaxed);
   s_FfmpegUpmixSetter.store(upmixSetter, std::memory_order_release);
@@ -134,11 +138,11 @@ bool AudDecIsSurroundUpmixAvailable() {
       s_FfmpegAudioOutputChannels.load(std::memory_order_relaxed));
 }
 
-void AudDecSetSurroundUpmixEnabled(bool enabled) {
+bool AudDecSetSurroundUpmixEnabled(bool enabled, uint64_t requestToken) {
   const FfmpegUpmixSetter setter =
     s_FfmpegUpmixSetter.load(std::memory_order_acquire);
-  if (!AudDecIsSurroundUpmixAvailable() || setter == nullptr) return;
-  setter(enabled);
+  return AudDecIsSurroundUpmixAvailable() && setter != nullptr &&
+    setter(enabled, requestToken);
 }
 
 static TimeStamp s_frameDuration;
@@ -359,10 +363,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
         return appended && context->IsValid();
       },
       workerLimits,
-      [](uint64_t token, bool success) {
-        AudDecCompleteSurroundUpmixRequestForPacket(
-          static_cast<int>(token), success);
-      },
+        {},
       [](const AudioTranscodeWorker::Statistics& stats) {
         LogAudioTranscodeWorkerStatistics("Opus->E-AC-3", stats);
       });
@@ -509,9 +510,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
           return appended && context->IsValid();
         },
         limits,
-        [](uint64_t token, bool success) {
-          AudDecCompleteSurroundUpmixRequestForPacket(static_cast<int>(token), success);
-        },
+        {},
         [](const AudioTranscodeWorker::Statistics& stats) {
           LogAudioTranscodeWorkerStatistics("Opus->PCM", stats);
         });
@@ -623,7 +622,6 @@ void MoonlightInstance::AudDecCleanup(void) {
 }
 
 void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLength) {
-  const int upmixCallbackId = AudDecCaptureSurroundUpmixRequest();
   // Count compressed payload bytes for a measured incoming audio bitrate in the stats overlay.
   if (g_Instance != nullptr && sampleLength > 0 &&
       g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
@@ -693,7 +691,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     const auto sampleArrivedAt = AudioTranscodeWorker::Clock::now();
     if (s_AudioBackend != AudioBackend::Emss || !g_Instance->m_AudioStarted ||
         sampleData == nullptr || sampleLength <= 0) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
       return;
     }
 
@@ -702,12 +699,10 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       ? std::atomic_load_explicit(contextSlot.get(), std::memory_order_acquire)
       : std::shared_ptr<AudioEmssTrackContext>{};
     if (!context) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
       return;
     }
     auto lease = context->AcquireDelivery();
     if (!lease) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
       return;
     }
 
@@ -718,15 +713,12 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       s_pktPts).count();
     input.sessionId = lease.SessionId();
     input.generation = lease.Generation();
-    input.completionToken = upmixCallbackId > 0
-      ? static_cast<uint64_t>(upmixCallbackId) : 0;
     input.arrivedAt = sampleArrivedAt;
     s_pktPts += s_frameDuration;
 
     auto worker = std::atomic_load_explicit(
       &s_OpusDolbyWorker, std::memory_order_acquire);
     if (!worker || !worker->Submit(std::move(input))) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
     }
     return;
   }
@@ -742,19 +734,16 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     const auto sampleArrivedAt = AudioTranscodeWorker::Clock::now();
     if (!g_Instance->m_AudioStarted || !g_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire) ||
         sampleData == nullptr || sampleLength <= 0) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
       return;
     }
     auto slot = g_Instance->m_AudioTrackContextSlot;
     auto context = slot ? std::atomic_load_explicit(slot.get(), std::memory_order_acquire)
                         : std::shared_ptr<AudioEmssTrackContext>{};
     if (!context) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
       return;
     }
     auto lease = context->AcquireDelivery();
     if (!lease) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
       return;
     }
     AudioTranscodeInput input;
@@ -763,12 +752,10 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     input.ptsUs = std::chrono::duration_cast<std::chrono::microseconds>(s_pktPts).count();
     input.sessionId = lease.SessionId();
     input.generation = lease.Generation();
-    input.completionToken = upmixCallbackId > 0 ? static_cast<uint64_t>(upmixCallbackId) : 0;
     input.arrivedAt = sampleArrivedAt;
     s_pktPts += s_frameDuration;
     auto worker = std::atomic_load_explicit(&s_OpusPcmWorker, std::memory_order_acquire);
     if (!worker || !worker->Submit(std::move(input)))
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
     return;
   }
 
