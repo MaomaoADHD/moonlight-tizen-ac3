@@ -1,0 +1,43 @@
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..');
+
+function read(relativePath) {
+  return fs.readFileSync(path.join(root, relativePath), 'utf8');
+}
+
+const main = read('wasm/main.cpp');
+const audio = read('wasm/auddec.cpp');
+const dolbyProcessor = read('wasm/opus_dolby_transcode_processor.cpp');
+const pcmProcessor = read('wasm/opus_pcm_transcode_processor.cpp');
+const dolbyTranscoder = read('wasm/opus_dolby_transcoder.cpp');
+const pcmDecoder = read('wasm/dolby_decoder.cpp');
+
+assert.match(main, /emscripten_async_call\(SurroundUpmixRequestTimeout, timeout, 2000\)/,
+  'the two-second timeout must run independently of the audio worker');
+assert.match(main, /g_SurroundUpmixRequestToken\.compare_exchange_strong/,
+  'completion must be guarded by a unique operation token');
+assert.match(main, /g_SurroundUpmixRequestMutex/,
+  'request completion and rollback must be serialized against retries');
+assert.match(main, /g_SurroundUpmixCallbackId\.store\(-1/,
+  'the request slot must be released after its response is published');
+
+assert.doesNotMatch(audio, /completionToken\s*=|AudDecCompleteSurroundUpmixRequestForPacket/,
+  'the EMSS upmix request must not be attached to an Opus input packet');
+assert.match(dolbyProcessor, /Transcode\([\s\S]*?&upmixStateApplied\)/,
+  'the E-AC-3 processor must obtain the transcoder effective-application result');
+assert.match(pcmProcessor, /Decode\([\s\S]*?&upmixApplied\)/,
+  'the PCM processor must obtain the decoder effective-application result');
+assert.match(dolbyProcessor, /upmixRequestAccepted && upmixStateApplied/,
+  'E-AC-3 success must require an accepted request and effective filter output');
+assert.match(pcmProcessor, /upmixRequestAccepted && upmixApplied/,
+  'PCM success must require an accepted request and effective filter output');
+assert.match(dolbyTranscoder, /!upmixFailed && staging\.upmixSamples > 0/,
+  'E-AC-3 activation must be confirmed only after filtered samples reach staging');
+assert.match(pcmDecoder, /manualUpmixProcessed/,
+  'PCM activation must be confirmed only after the filter emits samples');
+
+console.log('PASS: session-scoped Surround Upmix request and timeout wiring');
