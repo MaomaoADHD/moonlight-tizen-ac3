@@ -250,11 +250,15 @@ extern "C" int wmp_opus_eac3_worker_submit(
   if (data == nullptr || size <= 0) return -1;
   std::lock_guard<std::mutex> lock(s_WorkerMutex);
   if (!s_Worker) return -1;
-  AudioTranscodeInput input;
-  input.data.assign(data, data + size);
-  input.collectStats = collectStats != 0;
-  input.generation = generation;
-  (void)s_Worker->Submit(std::move(input));
+  try {
+    AudioTranscodeInput input;
+    input.data.assign(data, data + size);
+    input.collectStats = collectStats != 0;
+    input.generation = generation;
+    (void)s_Worker->Submit(std::move(input));
+  } catch (...) {
+    return 0; // Drop this input under memory pressure; keep the stream alive.
+  }
   return 0;
 }
 
