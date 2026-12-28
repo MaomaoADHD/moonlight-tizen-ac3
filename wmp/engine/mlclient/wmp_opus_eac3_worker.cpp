@@ -43,9 +43,6 @@ public:
     m_HaveSourceArrival = false;
     m_Initialized = m_Transcoder.Initialize(
         &m_Opus, m_OutputChannels, true, true, 0);
-    if (m_Initialized)
-      m_Transcoder.SetUpmixEnabled(
-          m_Control->upmixEnabled.load(std::memory_order_acquire));
     if (m_Initialized) {
       m_Transcoder.SetUpmixEnabled(
           m_Control->upmixEnabled.load(std::memory_order_acquire));
