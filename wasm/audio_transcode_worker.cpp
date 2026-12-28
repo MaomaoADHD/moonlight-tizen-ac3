@@ -97,10 +97,9 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
   bool accepted = false;
   std::vector<uint64_t> evictedTokens;
   Completion completion;
-  const auto now = Clock::now();
-
   {
     std::lock_guard<std::mutex> lock(state->mutex);
+    const auto now = Clock::now();
     completion = state->completion;
     if (state->accepting && !state->stopRequested &&
         !input.data.empty()) {
