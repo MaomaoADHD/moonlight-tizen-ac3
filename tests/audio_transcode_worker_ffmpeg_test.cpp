@@ -251,7 +251,7 @@ void MeasureStandaloneSurroundFilter(bool eagerInitialization) {
     "first-process(wall=%lld cpu=%lld output-frames=%llu output-samples=%llu); "
     "steady(max-wall=%lld max-cpu=%lld); drain-total=%llu "
     "output-total(frames=%llu samples=%llu); flush(wall=%lld cpu=%lld) "
-    "init(calls=%llu failures=%llu error=%d)\\n",
+    "init(calls=%llu failures=%llu error=%d)\n",
     eagerInitialization ? "eager" : "lazy",
     static_cast<long long>(prepareWallUs),
     static_cast<long long>(prepareCpuUs),
