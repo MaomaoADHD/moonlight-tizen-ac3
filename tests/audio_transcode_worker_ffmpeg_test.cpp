@@ -46,6 +46,20 @@ struct ProcessTiming {
   bool upmixRequested = false;
   bool processSucceeded = false;
   size_t outputPackets = 0;
+  uint64_t graphBuildUs = 0;
+  uint64_t graphConfigUs = 0;
+  uint64_t frameSetupUs = 0;
+  uint64_t sourceSubmitUs = 0;
+  uint64_t drainUs = 0;
+  uint64_t filterOutputFrames = 0;
+  uint64_t filterOutputSamples = 0;
+  uint64_t filterInitializeCalls = 0;
+  uint64_t filterInitializeFailures = 0;
+  int filterInitializeError = 0;
+  int filterSourceResult = 0;
+  int filterSinkResult = 0;
+  bool upmixStateApplied = false;
+  bool effectiveUpmixEnabled = false;
 };
 
 struct Audit {
@@ -100,6 +114,25 @@ public:
       audit_->upmixRequested.load(std::memory_order_acquire);
     timing.processSucceeded = success;
     timing.outputPackets = outputPackets;
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    if (auto* dolby = dynamic_cast<OpusDolbyTranscodeProcessor*>(inner_.get())) {
+      const auto& filter = dolby->GetUpmixFilterDiagnosticsForTest();
+      timing.graphBuildUs = filter.graphBuildUs;
+      timing.graphConfigUs = filter.graphConfigUs;
+      timing.frameSetupUs = filter.frameSetupUs;
+      timing.sourceSubmitUs = filter.sourceSubmitUs;
+      timing.drainUs = filter.drainUs;
+      timing.filterOutputFrames = filter.outputFrames;
+      timing.filterOutputSamples = filter.outputSamples;
+      timing.filterInitializeCalls = filter.initializeCalls;
+      timing.filterInitializeFailures = filter.initializeFailures;
+      timing.filterInitializeError = filter.lastInitializeError;
+      timing.filterSourceResult = filter.lastSourceResult;
+      timing.filterSinkResult = filter.lastSinkResult;
+      timing.upmixStateApplied = dolby->WasUpmixStateAppliedForTest();
+      timing.effectiveUpmixEnabled = dolby->IsUpmixEffectivelyEnabledForTest();
+    }
+#endif
     {
       std::lock_guard<std::mutex> lock(audit_->timingMutex);
       audit_->timings.push_back(timing);
@@ -382,6 +415,7 @@ int main() {
     int64_t firstUpmixCpu = 0;
     bool firstUpmixSucceeded = false;
     size_t firstUpmixOutputPackets = 0;
+    ProcessTiming firstUpmixTiming{};
     bool sawUpmix = false;
     for (const auto& timing : audit->timings) {
       if (!timing.upmixRequested) {
@@ -394,6 +428,7 @@ int main() {
         firstUpmixCpu = timing.threadCpuUs;
         firstUpmixSucceeded = timing.processSucceeded;
         firstUpmixOutputPackets = timing.outputPackets;
+        firstUpmixTiming = timing;
         sawUpmix = true;
       }
       maxUpmixWall = std::max(maxUpmixWall, timing.wallUs);
@@ -409,6 +444,20 @@ int main() {
       static_cast<long long>(firstUpmixCpu),
       firstUpmixSucceeded ? 1 : 0,
       firstUpmixOutputPackets,
+      firstUpmixTiming.upmixStateApplied ? 1 : 0,
+      firstUpmixTiming.effectiveUpmixEnabled ? 1 : 0,
+      static_cast<unsigned long long>(firstUpmixTiming.filterInitializeCalls),
+      static_cast<unsigned long long>(firstUpmixTiming.filterInitializeFailures),
+      firstUpmixTiming.filterInitializeError,
+      static_cast<unsigned long long>(firstUpmixTiming.graphBuildUs),
+      static_cast<unsigned long long>(firstUpmixTiming.graphConfigUs),
+      static_cast<unsigned long long>(firstUpmixTiming.frameSetupUs),
+      static_cast<unsigned long long>(firstUpmixTiming.sourceSubmitUs),
+      static_cast<unsigned long long>(firstUpmixTiming.drainUs),
+      static_cast<unsigned long long>(firstUpmixTiming.filterOutputFrames),
+      static_cast<unsigned long long>(firstUpmixTiming.filterOutputSamples),
+      firstUpmixTiming.filterSourceResult,
+      firstUpmixTiming.filterSinkResult,
       static_cast<long long>(maxUpmixWall),
       static_cast<long long>(maxUpmixCpu));
   }
