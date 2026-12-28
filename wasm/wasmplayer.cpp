@@ -511,6 +511,9 @@ void MoonlightInstance::SourceListener::OnSourceOpenPending() {
 
 void MoonlightInstance::SourceListener::OnSourceClosed() {
   ClLogMessage("EMSS::OnClosed\n");
+  m_Instance->InvalidateAudioTrackContext();
+  m_Instance->m_AudioStarted.store(false, std::memory_order_release);
+  m_Instance->m_AudioSessionIdKnown.store(false, std::memory_order_release);
   std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
   m_Instance->m_EmssReadyState = EmssReadyState::kClosed;
   m_Instance->m_SourceClosed.store(true, std::memory_order_release);
