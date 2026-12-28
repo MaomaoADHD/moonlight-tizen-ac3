@@ -28,6 +28,7 @@ OpusDolbyTranscodeProcessor::~OpusDolbyTranscodeProcessor() {
 bool OpusDolbyTranscodeProcessor::Initialize() {
   if (m_Transcoder == nullptr || m_Control == nullptr) return false;
 
+  m_Transcoder->transcoder.SetDiagnostics(m_Configuration.diagnostics);
   if (!m_Transcoder->transcoder.Initialize(
         &m_Configuration.opus,
         m_Configuration.outputChannels,
