@@ -28,7 +28,7 @@ public:
   DolbySoftwareDecoder(const DolbySoftwareDecoder&) = delete;
   DolbySoftwareDecoder& operator=(const DolbySoftwareDecoder&) = delete;
 
-  void SetUpmixEnabled(bool enabled);
+  bool SetUpmixEnabled(bool enabled);
   bool Initialize(bool eac3, int outputChannels, bool useBackSurround);
   bool InitializeOpus(int sampleRate, int inputChannels, int outputChannels,
     int streams, int coupledStreams, const uint8_t* mapping,
