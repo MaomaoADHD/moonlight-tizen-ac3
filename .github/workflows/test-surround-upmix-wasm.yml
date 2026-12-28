@@ -27,6 +27,11 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Set up Node.js with WebAssembly threads support
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+
       - name: Log in to GitHub Container Registry
         shell: bash
         env:
@@ -40,14 +45,17 @@ jobs:
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v6"
+          node_bin_dir="$(dirname "$(readlink -f "$(command -v node)")")"
           docker pull "$image"
           mkdir -p "$RUNNER_TEMP/moonlight-wasm-home"
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -v "$RUNNER_TEMP:/runner-temp" \
+            -v "$node_bin_dir:/host-node:ro" \
             -w /workspace \
             -e HOME=/runner-temp/moonlight-wasm-home \
             -e EM_CACHE=/runner-temp/moonlight-wasm-home/.emscripten_cache \
+            -e NODE_BINARY=/host-node/node \
             "$image" bash -lc '
               set -euo pipefail
               bash scripts/test-surround-upmix-wasm.sh
