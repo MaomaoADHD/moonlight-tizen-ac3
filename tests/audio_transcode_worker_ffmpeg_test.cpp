@@ -60,6 +60,7 @@ struct ProcessTiming {
   int filterSinkResult = 0;
   bool upmixStateApplied = false;
   bool effectiveUpmixEnabled = false;
+  uint64_t generation = 0;
 };
 
 struct Audit {
@@ -70,9 +71,17 @@ struct Audit {
   std::thread::id delivery;
   std::atomic<int> processCalls{0};
   std::atomic<bool> upmixRequested{false};
+  std::atomic<int64_t> request101IssuedAtNs{0};
+  std::atomic<int64_t> request101ProcessStartDelayUs{-1};
+  std::atomic<int64_t> request101AppliedDelayUs{-1};
   std::mutex timingMutex;
   std::vector<ProcessTiming> timings;
 };
+
+int64_t SteadyNowNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 int64_t ThreadCpuNowUs() {
   timespec value{};
@@ -100,6 +109,18 @@ public:
                std::vector<AudioTranscodeOutput>& output) override {
     audit_->process = std::this_thread::get_id();
     ++audit_->processCalls;
+    auto* dolby = dynamic_cast<OpusDolbyTranscodeProcessor*>(inner_.get());
+    const uint64_t requestTokenAtStart = dolby != nullptr
+      ? dolby->GetControl()->GetRequestToken() : 0;
+    if (requestTokenAtStart == 101) {
+      const int64_t issuedAt = audit_->request101IssuedAtNs.load(std::memory_order_acquire);
+      if (issuedAt > 0) {
+        const int64_t delayUs = (SteadyNowNs() - issuedAt) / 1000;
+        int64_t expected = -1;
+        audit_->request101ProcessStartDelayUs.compare_exchange_strong(
+          expected, delayUs, std::memory_order_acq_rel);
+      }
+    }
     const auto wallStart = std::chrono::steady_clock::now();
     const int64_t cpuStart = ThreadCpuNowUs();
     const bool success = inner_->Process(input, output);
@@ -114,8 +135,9 @@ public:
       audit_->upmixRequested.load(std::memory_order_acquire);
     timing.processSucceeded = success;
     timing.outputPackets = outputPackets;
+    timing.generation = input.generation;
 #if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
-    if (auto* dolby = dynamic_cast<OpusDolbyTranscodeProcessor*>(inner_.get())) {
+    if (dolby != nullptr) {
       const auto& filter = dolby->GetUpmixFilterDiagnosticsForTest();
       timing.graphBuildUs = filter.graphBuildUs;
       timing.graphConfigUs = filter.graphConfigUs;
@@ -131,6 +153,15 @@ public:
       timing.filterSinkResult = filter.lastSinkResult;
       timing.upmixStateApplied = dolby->WasUpmixStateAppliedForTest();
       timing.effectiveUpmixEnabled = dolby->IsUpmixEffectivelyEnabledForTest();
+      if (requestTokenAtStart == 101 && timing.upmixStateApplied) {
+        const int64_t issuedAt = audit_->request101IssuedAtNs.load(std::memory_order_acquire);
+        if (issuedAt > 0) {
+          const int64_t delayUs = (SteadyNowNs() - issuedAt) / 1000;
+          int64_t expected = -1;
+          audit_->request101AppliedDelayUs.compare_exchange_strong(
+            expected, delayUs, std::memory_order_acq_rel);
+        }
+      }
     }
 #endif
     {
@@ -389,6 +420,7 @@ int main() {
     std::this_thread::sleep_for(20ms);
     if (i == 9) {
       audit->upmixRequested.store(true, std::memory_order_release);
+      audit->request101IssuedAtNs.store(SteadyNowNs(), std::memory_order_release);
       control->RequestUpmixEnabled(true, 101, kSessionId, 42);
     }
     if (i == 19) {
@@ -426,9 +458,15 @@ int main() {
     bool sawUpmix = false;
     uint64_t finalFilterInitializeCalls = 0;
     uint64_t finalFilterInitializeFailures = 0;
+    uint64_t sameSessionFilterInitializeCalls = 0;
+    uint64_t sameSessionFilterInitializeFailures = 0;
     for (const auto& timing : audit->timings) {
       finalFilterInitializeCalls = timing.filterInitializeCalls;
       finalFilterInitializeFailures = timing.filterInitializeFailures;
+      if (timing.generation == 42) {
+        sameSessionFilterInitializeCalls = timing.filterInitializeCalls;
+        sameSessionFilterInitializeFailures = timing.filterInitializeFailures;
+      }
       if (!timing.upmixRequested) {
         maxBeforeWall = std::max(maxBeforeWall, timing.wallUs);
         maxBeforeCpu = std::max(maxBeforeCpu, timing.threadCpuUs);
@@ -478,7 +516,11 @@ int main() {
       static_cast<long long>(maxUpmixCpu),
       firstUpmixWall >= 2000000 ? 1 : 0,
       static_cast<unsigned long long>(finalFilterInitializeCalls),
-      static_cast<unsigned long long>(finalFilterInitializeFailures));
+      static_cast<unsigned long long>(finalFilterInitializeFailures),
+      static_cast<unsigned long long>(sameSessionFilterInitializeCalls),
+      static_cast<unsigned long long>(sameSessionFilterInitializeFailures),
+      static_cast<long long>(audit->request101ProcessStartDelayUs.load(std::memory_order_acquire)),
+      static_cast<long long>(audit->request101AppliedDelayUs.load(std::memory_order_acquire)));
   }
 
   const auto stats = worker.GetStatistics();
