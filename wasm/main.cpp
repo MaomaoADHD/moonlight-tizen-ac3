@@ -12,6 +12,7 @@
 #include <utility>
 #include <memory>
 #include <new>
+#include <mutex>
 
 extern char* g_UniqueId;
 extern "C" int NegotiatedVideoFormat;
