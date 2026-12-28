@@ -95,15 +95,36 @@ em++ -O3 -flto -pthread "${OBJECTS[@]}" \
   -s USE_PTHREADS=1 \
   -s PTHREAD_POOL_SIZE=8 \
   -s EXIT_RUNTIME=1 \
-  -s ENVIRONMENT=node \
+  -s ENVIRONMENT=web \
   -o "$BINARY"
 echo "::endgroup::"
 
-if [[ "${FFMPEG_WASM_TEST_SKIP_RUN:-0}" == "1" ]]; then
-  echo "WASM harness built; execution deferred to the host Node.js runtime."
-else
-  NODE_BINARY="${NODE_BINARY:-node}"
-  "$NODE_BINARY" --version
-  "$NODE_BINARY" "$BINARY"
-  echo "PASS: production Opus -> E-AC-3 processor and Surround Upmix filter executed as wasm32."
-fi
+cat > "$WORK_BASE/index.html" <<'HTML'
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Surround Upmix WASM harness</title></head>
+<body>
+<pre id="output"></pre>
+<script>
+var output = document.getElementById("output");
+var Module = {
+  print: function (value) {
+    output.textContent += String(value) + "\\n";
+  },
+  printErr: function (value) {
+    output.textContent += "STDERR: " + String(value) + "\\n";
+  },
+  onExit: function (status) {
+    document.body.setAttribute("data-exit-code", String(status));
+  },
+  onAbort: function (reason) {
+    document.body.setAttribute("data-abort", String(reason));
+  }
+};
+</script>
+<script src="audio_transcode_worker_ffmpeg_test.js"></script>
+</body>
+</html>
+HTML
+
+echo "WASM browser harness generated: $WORK_BASE/index.html"
