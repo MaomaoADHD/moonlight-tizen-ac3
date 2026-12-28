@@ -13,6 +13,9 @@
 #include <utility>
 #include <vector>
 
+static_assert(std::atomic<uint32_t>::is_always_lock_free,
+    "FFmpeg utilization snapshots require lock-free 32-bit atomics");
+
 struct AudioTranscodeInput {
   std::vector<uint8_t> data;
   int64_t ptsUs = 0;
