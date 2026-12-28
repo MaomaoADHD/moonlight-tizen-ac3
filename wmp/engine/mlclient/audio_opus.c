@@ -1552,9 +1552,13 @@ int wmp_audio_submit_transcoded_packet(const uint8_t *data,
 {
     wmp_esplus_packet_t packet;
     if (!data || size == 0 || duration_ns == 0) return -1;
-    if (generation != __atomic_load_n(
-            &s_audio_transcode_generation, __ATOMIC_ACQUIRE))
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    if (!s_audio_accepting || s_audio_rebuilding || s_audio_closing ||
+        generation != __atomic_load_n(
+            &s_audio_transcode_generation, __ATOMIC_ACQUIRE)) {
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
         return 0;
+    }
     memset(&packet, 0, sizeof(packet));
     packet.type = WMP_ESPLUS_STREAM_AUDIO;
     packet.data = data;
@@ -1562,6 +1566,7 @@ int wmp_audio_submit_transcoded_packet(const uint8_t *data,
     packet.duration_ns = duration_ns;
     packet.pts_ns = 0;
     audio_submit_or_queue(&packet, 5);
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
     return 0;
 }
 
