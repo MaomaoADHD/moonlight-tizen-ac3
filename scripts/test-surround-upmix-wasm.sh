@@ -107,12 +107,17 @@ cat > "$WORK_BASE/index.html" <<'HTML'
 <pre id="output"></pre>
 <script>
 var output = document.getElementById("output");
+if (!crossOriginIsolated || typeof SharedArrayBuffer === "undefined") {
+  document.body.setAttribute("data-isolation-error", "SharedArrayBuffer requires cross-origin isolation");
+  throw new Error("WebAssembly pthreads require cross-origin isolation");
+}
+document.body.setAttribute("data-isolated", "true");
 var Module = {
   print: function (value) {
-    output.textContent += String(value) + "\\n";
+    output.textContent += String(value) + "\n";
   },
   printErr: function (value) {
-    output.textContent += "STDERR: " + String(value) + "\\n";
+    output.textContent += "STDERR: " + String(value) + "\n";
   },
   onExit: function (status) {
     document.body.setAttribute("data-exit-code", String(status));
