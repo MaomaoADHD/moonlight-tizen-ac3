@@ -507,8 +507,6 @@ namespace MoonlightWmpHost
                 resolve, "ml_engine_set_surround_upmix_enabled");
             _setSurroundUpmixCallback = Bind<SetSurroundUpmixCallbackFn>(
                 resolve, "ml_engine_set_surround_upmix_callback");
-            _setSurroundUpmixStatusCallback = Bind<SetSurroundUpmixStatusCallbackFn>(
-                resolve, "ml_engine_set_surround_upmix_status_callback");
             GetRequestedAudioQuality = Bind<AudioQualityFn>(
                 resolve, "ml_engine_get_requested_audio_quality");
             GetHostReportedAudioQuality = Bind<AudioQualityFn>(

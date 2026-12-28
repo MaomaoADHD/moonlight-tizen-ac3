@@ -8961,8 +8961,7 @@ function getStreamMenuOptions(surroundStatus, requestedAudioConfig) {
 function updateSurroundUpmixButton() {
   var button = $('#streamMenuToggleSurroundUpmix');
   if (!button.length) return;
-  var disabled = surroundUpmixRequestPending || !(surroundUpmixLastStatus & 2) ||
-    surroundUpmixFailed || !!(surroundUpmixLastStatus & 16);
+  var disabled = surroundUpmixRequestPending;
   button.prop('disabled', disabled).attr('aria-disabled', disabled ? 'true' : 'false');
   if (!surroundUpmixRequestPending) {
     button.find('.stream-menu-option__label').text(t(
