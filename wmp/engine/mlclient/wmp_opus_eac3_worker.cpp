@@ -41,8 +41,12 @@ public:
   bool Initialize() override {
     m_SourceArrivedAt = {};
     m_HaveSourceArrival = false;
-    m_Initialized = m_Transcoder.Initialize(
-        &m_Opus, m_OutputChannels, true, true, 0);
+    try {
+      m_Initialized = m_Transcoder.Initialize(
+          &m_Opus, m_OutputChannels, true, true, 0);
+    } catch (...) {
+      m_Initialized = false;
+    }
     if (m_Initialized) {
       m_Transcoder.SetUpmixEnabled(
           m_Control->upmixEnabled.load(std::memory_order_acquire));
@@ -80,9 +84,16 @@ public:
     }
 
     std::vector<std::vector<uint8_t>> encodedPackets;
-    const bool processed = m_Transcoder.Transcode(
-        input.data.data(), static_cast<int>(input.data.size()),
-        encodedPackets, input.collectStats, 0, 0);
+    bool processed = false;
+    try {
+      processed = m_Transcoder.Transcode(
+          input.data.data(), static_cast<int>(input.data.size()),
+          encodedPackets, input.collectStats, 0, 0);
+    } catch (...) {
+      if (requestId != 0) CompleteRequest(requestId, false);
+      wmp_audio_transcode_failed();
+      return false;
+    }
     PublishDiagnostics();
 
     if (!processed) {
@@ -113,8 +124,9 @@ public:
       return false;
     }
 
-    output.reserve(encodedPackets.size());
-    for (auto& encoded : encodedPackets) {
+    try {
+      output.reserve(encodedPackets.size());
+      for (auto& encoded : encodedPackets) {
       if (encoded.empty()) continue;
       AudioTranscodeOutput packet;
       packet.data = std::move(encoded);
@@ -122,7 +134,11 @@ public:
       packet.generation = input.generation;
       packet.producedAt = AudioTranscodeWorker::Clock::now();
       packet.sourceArrivedAt = m_SourceArrivedAt;
-      output.push_back(std::move(packet));
+        output.push_back(std::move(packet));
+      }
+    } catch (...) {
+      wmp_audio_transcode_failed();
+      return false;
     }
     if (!output.empty()) m_SourceArrivedAt = input.arrivedAt;
     return true;
