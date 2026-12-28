@@ -33,6 +33,8 @@ bool OpusPcmTranscodeProcessor::Initialize() {
   m_Decoder->SetUpmixEnabled(
       m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   m_NextOutputPtsUs = 0;
+  m_SourceArrivedAt = {};
+  m_HaveSourceArrival = false;
   m_HaveOutputPts = false;
   m_Initialized = true;
   return true;
@@ -53,6 +55,10 @@ bool OpusPcmTranscodeProcessor::Process(
         m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   }
 
+  if (!m_HaveSourceArrival) {
+    m_SourceArrivedAt = input.arrivedAt;
+    m_HaveSourceArrival = true;
+  }
   if (!m_HaveOutputPts) {
     m_NextOutputPtsUs = input.ptsUs;
     m_HaveOutputPts = true;
@@ -73,6 +79,8 @@ bool OpusPcmTranscodeProcessor::Process(
   packet.sessionId = input.sessionId;
   packet.generation = input.generation;
   packet.producedAt = AudioTranscodeWorker::Clock::now();
+  packet.sourceArrivedAt = m_SourceArrivedAt;
+  m_SourceArrivedAt = input.arrivedAt;
   m_NextOutputPtsUs += packet.durationUs;
   output.push_back(std::move(packet));
   return true;
@@ -86,6 +94,8 @@ void OpusPcmTranscodeProcessor::Cleanup() {
   m_Pcm.clear();
   m_SampleCount = 0;
   m_NextOutputPtsUs = 0;
+  m_SourceArrivedAt = {};
+  m_HaveSourceArrival = false;
   m_HaveOutputPts = false;
   m_Initialized = false;
 }
