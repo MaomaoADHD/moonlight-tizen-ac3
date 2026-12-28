@@ -1236,6 +1236,9 @@ static bool test_surround_upmix_failed_status(void)
     uint64_t saved_request = __atomic_load_n(&s_surround_upmix_request_id, __ATOMIC_ACQUIRE);
     int saved_failure = g_stub_upmix_failure_code;
     int saved_inject = g_inject_failure_on_getter;
+    unsigned saved_status_notify_count = g_upmix_status_notify_count;
+    int saved_last_status = g_upmix_last_status;
+    int publish_status_ok;
     int failure_code = 0, failure_stage = -1, failure_av_error = -1;
     int status;
     bool ok;
@@ -1247,8 +1250,10 @@ static bool test_surround_upmix_failed_status(void)
     s_audio_closing = 0;
     /* Model a session whose host-negotiated input is multichannel. */
     __atomic_store_n(&s_host_input_channels, 6, __ATOMIC_RELEASE);
+    g_upmix_status_notify_count = 0;
+    g_upmix_last_status = -1;
     audio_publish_ffmpeg_conversion(6, 6, audio_set_pcm_decoder_upmix);
-    if (g_upmix_status_notify_count == 0 || g_upmix_last_status != 3) return false;
+    publish_status_ok = g_upmix_status_notify_count == 1 && g_upmix_last_status == 3;
     g_stub_upmix_failure_code = 7;
     g_inject_failure_on_getter = 0;
     __atomic_store_n(&s_surround_upmix_enabled, 1, __ATOMIC_RELEASE);
@@ -1256,7 +1261,7 @@ static bool test_surround_upmix_failed_status(void)
 
     status = AudEsplus_GetSurroundUpmixStatus();
     audio_clear_ffmpeg_conversion();
-    ok = status == 17 && g_upmix_last_status == 17 &&
+    ok = publish_status_ok && status == 17 && g_upmix_last_status == 17 &&
          AudEsplus_GetSurroundUpmixFailureCode() == 7 &&
          AudEsplus_GetSurroundUpmixFailureDiagnostic(
              &failure_code, &failure_stage, &failure_av_error) == 0 &&
@@ -1275,6 +1280,8 @@ static bool test_surround_upmix_failed_status(void)
     __atomic_store_n(&s_surround_upmix_request_id, saved_request, __ATOMIC_RELEASE);
     g_stub_upmix_failure_code = saved_failure;
     g_inject_failure_on_getter = saved_inject;
+    g_upmix_status_notify_count = saved_status_notify_count;
+    g_upmix_last_status = saved_last_status;
     return ok;
 }
 
