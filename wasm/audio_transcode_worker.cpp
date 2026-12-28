@@ -379,13 +379,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
 
   // This callback runs after FFmpeg cleanup/destruction, on the owner thread.
   // It can report final session metrics without making Stop() wait for retirement.
-  if (retirement) {
-    try {
-      retirement(finalStatistics);
-    } catch (...) {
-      // A diagnostics callback must not prevent worker retirement.
-    }
-  }
+  if (retirement) retirement(finalStatistics);
 
   {
     std::lock_guard<std::mutex> lock(state->mutex);
