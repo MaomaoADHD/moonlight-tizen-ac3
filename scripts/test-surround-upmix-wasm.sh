@@ -95,7 +95,7 @@ em++ -O3 -flto -pthread "${OBJECTS[@]}" \
   -s USE_PTHREADS=1 \
   -s PTHREAD_POOL_SIZE=8 \
   -s EXIT_RUNTIME=1 \
-  -s ENVIRONMENT=web \
+  -s ENVIRONMENT=web,worker \
   -o "$BINARY"
 echo "::endgroup::"
 
