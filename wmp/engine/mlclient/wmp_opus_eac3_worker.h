@@ -21,7 +21,7 @@ uint32_t wmp_opus_eac3_worker_average_latency_us(void);
 
 /* Implemented by audio_opus.c; delivery copies the bytes into its own FIFO. */
 int wmp_audio_submit_transcoded_packet(const uint8_t* data, uint32_t size,
-                                       uint64_t duration_ns);
+                                       uint64_t duration_ns, uint64_t generation);
 void wmp_audio_transcode_upmix_complete(uint64_t request_id, int success);
 void wmp_audio_transcode_failed(void);
 
