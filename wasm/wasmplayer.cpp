@@ -19,7 +19,6 @@
 #include <cstdlib>
 #include <cstring>
 
-#include <h264_stream.h>
 
 #include <assert.h>
 #include <pthread.h>

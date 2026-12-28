@@ -25,6 +25,7 @@ static atomic_int mock_stop_count = ATOMIC_VAR_INIT(0);
 static atomic_int mock_close_count = ATOMIC_VAR_INIT(0);
 static atomic_int mock_destroy_count = ATOMIC_VAR_INIT(0);
 static int mock_expected_audio_codec;
+extern int fake_upmix_enabled;
 static uint64_t mock_first_audio_pts_ns;
 static uint64_t mock_first_audio_duration_ns;
 static uint8_t mock_audio_codec_data[64];
@@ -298,10 +299,12 @@ int main(int argc, char **argv)
         audio, audio_size,
         audio_codec == 2 ? fixture_opus_index : fixture_audio_index,
         audio_codec == 2 ? fixture_opus_count : fixture_audio_count,
-        audio_codec, 6, 6, 48000, codec_data, codec_data_size,
+        audio_codec, 6, 6, 48000, 1, codec_data, codec_data_size,
         ML_AUDIO_MODE_WMP_DIRECT, 0, ML_AUDIO_LAYOUT_DEFAULT,
         0, 0, 1, 1,
         640, 360, 640, 360, 1920, 1080) == 0);
+    assert(g_test.upmix_enabled == 1,
+           "the local-test worker must use the cached upmix flag supplied by JavaScript");
 
     while ((state = ml_local_esplus_test_state()) == LOCAL_ESPLUS_STARTING &&
            waited < 10000) {

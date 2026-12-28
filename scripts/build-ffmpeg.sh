@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EMSDK_ROOT="${EMSDK:-/opt/emscripten-release-bundle/emsdk}"
-FFMPEG_VERSION="9.0.2-surround-upmix-v4-libopus"
+FFMPEG_VERSION="9.0.2-surround-upmix-v5-libopus-fixed"
 SOURCE_DIR="$ROOT/ffmpeg"
 WORK_DIR="${FFMPEG_WORK_DIR:-$ROOT/ffmpeg-build}"
 BUILD_SOURCE_DIR="$WORK_DIR/source"
@@ -39,6 +39,7 @@ if [[ -s "$PREFIX/.ffmpeg-version" &&
       -s "$PREFIX/lib/libavutil.a" &&
       -s "$PREFIX/lib/libswresample.a" &&
       -s "$PREFIX/lib/libavfilter.a" &&
+      -s "$PREFIX/lib/libopus.a" &&
       -s "$PREFIX/include/libavcodec/avcodec.h" &&
       -s "$PREFIX/include/libavfilter/avfilter.h" ]]; then
   echo "FFmpeg $FFMPEG_VERSION is already installed at $PREFIX."
@@ -81,6 +82,7 @@ emconfigure ./configure \
   --enable-static \
   --disable-doc \
   --disable-extra-programs \
+  --enable-fixed-point \
   --disable-intrinsics \
   CFLAGS="-O3 -flto"
 emmake make -j2
@@ -156,7 +158,10 @@ fi
 
 emmake make -j2
 emmake make install-libs install-headers
+# Keep the exact static Opus archive used by FFmpeg available to the final link.
+cp "$OPUS_PREFIX/lib/libopus.a" "$PREFIX/lib/libopus.a"
 
+test -s "$PREFIX/lib/libopus.a"
 test -s "$PREFIX/lib/libavcodec.a"
 test -s "$PREFIX/lib/libavutil.a"
 test -s "$PREFIX/lib/libswresample.a"

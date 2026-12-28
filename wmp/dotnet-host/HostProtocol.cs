@@ -2759,6 +2759,7 @@ namespace MoonlightWmpHost
                         audioPtr, new UIntPtr((uint)audio.Length),
                         audioIndexPtr, new UIntPtr((uint)audioPackets.Length),
                         codec, 6, LocalTestOutputChannels(Arg(bundle, "audioConfig")), 48000,
+                        Arg(bundle, "surroundUpmixEnabled") == "true" ? 1 : 0,
                         codecDataPtr, new UIntPtr((uint)codecData.Length),
                         LocalTestPlaybackMode(Arg(bundle, "audioPlaybackMode")),
                         Arg(bundle, "dolbyEnabled") == "true" ? 1 : 0,
