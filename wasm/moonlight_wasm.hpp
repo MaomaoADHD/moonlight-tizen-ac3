@@ -245,6 +245,7 @@ class MoonlightInstance {
   static int AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int arFlags);
   static void AudDecCleanup(void);
   static void AudDecDecodeAndPlaySample(char* sampleData, int sampleLength);
+  bool GetAudioTrackIdentity(int32_t& sessionId, uint64_t& generation);
 
   MessageResult MakeCert();
 
