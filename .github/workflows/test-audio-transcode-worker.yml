@@ -1,0 +1,31 @@
+name: Test audio transcode worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - experiment/shared-av-scheduler
+    paths:
+      - "wasm/audio_transcode_worker.*"
+      - "tests/audio_transcode_worker_test.cpp"
+      - "scripts/test-audio-transcode-worker.sh"
+      - ".github/workflows/test-audio-transcode-worker.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audio-transcode-worker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-audio-transcode-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compile and run isolated worker tests
+        run: bash scripts/test-audio-transcode-worker.sh
