@@ -1,10 +1,9 @@
 #pragma once
 
-#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <condition_variable>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -44,11 +43,10 @@ public:
   using Delivery = std::function<bool(AudioTranscodeOutput&&)>;
 
   struct Limits {
-    size_t inputMaxPackets = 5;
+    // Age is the primary latency bound. Packet count is an emergency
+    // memory bound and should not normally be reached within inputMaxAge.
+    size_t inputMaxPackets = 64;
     std::chrono::microseconds inputMaxAge{100000};
-    size_t outputMaxPackets = 16;
-    std::chrono::microseconds outputMaxDuration{100000};
-    std::chrono::microseconds outputMaxAge{100000};
   };
 
   struct Statistics {
@@ -56,8 +54,6 @@ public:
     uint64_t inputDroppedCapacity = 0;
     uint64_t inputDroppedAge = 0;
     uint64_t outputProduced = 0;
-    uint64_t outputDroppedCapacity = 0;
-    uint64_t outputDroppedAge = 0;
     uint64_t outputDelivered = 0;
     uint64_t deliveryFailures = 0;
     uint64_t processingFailures = 0;
@@ -73,57 +69,44 @@ public:
   AudioTranscodeWorker& operator=(const AudioTranscodeWorker&) = delete;
 
   bool Start();
-  // Invalidates delivery immediately and joins only the FFmpeg owner thread.
-  // An already-running delivery callback retains its shared state until return.
+
+  // Immediately stops accepting input and invalidates future delivery.
+  // Does not wait for an in-flight Process() or delivery callback. The
+  // detached worker retains its state and destroys the processor on its
+  // owner thread after the active operation returns.
   void Stop();
-  // Optional blocking barrier for callers/tests that must observe callback retirement.
-  void WaitForDeliveryRetirement();
+
+  // Test/coordination barrier. Unlike Stop(), this waits for worker exit.
+  void WaitForRetirement();
+
   bool Submit(AudioTranscodeInput input);
   Statistics GetStatistics() const;
 
 private:
-  struct StatisticsState {
-    mutable std::mutex mutex;
-    Statistics value;
-  };
+  struct State {
+    State(std::unique_ptr<AudioTranscodeProcessor> processorValue,
+          Delivery deliveryValue, Limits limitsValue)
+        : processor(std::move(processorValue)),
+          delivery(std::move(deliveryValue)), limits(limitsValue) {}
 
-  struct DeliveryState {
-    explicit DeliveryState(Delivery callback, Limits queueLimits,
-                           std::shared_ptr<StatisticsState> counters)
-        : delivery(std::move(callback)), limits(queueLimits),
-          statistics(std::move(counters)) {}
-    std::mutex mutex;
+    mutable std::mutex mutex;
     std::condition_variable changed;
-    std::deque<AudioTranscodeOutput> queue;
-    int64_t queuedDurationUs = 0;
-    bool invalidated = false;
-    bool processingFinished = false;
-    bool deliveryExited = true;
+    std::deque<AudioTranscodeInput> inputQueue;
+    std::unique_ptr<AudioTranscodeProcessor> processor;
     Delivery delivery;
     Limits limits;
-    std::shared_ptr<StatisticsState> statistics;
+    Statistics statistics;
+    bool started = false;
+    bool accepting = false;
+    bool stopRequested = false;
+    bool deliveryValid = false;
+    bool initializationComplete = false;
+    bool initializationSucceeded = false;
+    bool deliveryActive = false;
+    bool workerExited = false;
   };
 
-  void ProcessingThread();
-  static void DeliveryThread(std::shared_ptr<DeliveryState> state);
-  void PublishOutput(AudioTranscodeOutput&& output);
+  static void ProcessingThread(std::shared_ptr<State> state);
 
-  std::unique_ptr<AudioTranscodeProcessor> m_Processor;
-  Limits m_Limits;
-  std::shared_ptr<DeliveryState> m_DeliveryState;
-  std::shared_ptr<StatisticsState> m_Statistics;
-
-  mutable std::mutex m_InputMutex;
-  std::condition_variable m_InputChanged;
-  std::deque<AudioTranscodeInput> m_InputQueue;
-  bool m_Accepting = false;
-  std::atomic<bool> m_StopRequested{false};
-
-  mutable std::mutex m_StateMutex;
-  std::condition_variable m_StateChanged;
-  bool m_EverStarted = false;
-  bool m_InitializationComplete = false;
-  bool m_InitializationSucceeded = false;
-
-  std::thread m_ProcessingThread;
+  std::shared_ptr<State> m_State;
 };
