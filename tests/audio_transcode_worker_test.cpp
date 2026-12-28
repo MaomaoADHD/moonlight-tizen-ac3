@@ -69,8 +69,9 @@ int main() {
   // Processing and synchronous delivery must run on the same worker thread.
   auto state = std::make_shared<ThreadOwnership>();
   AudioTranscodeWorker::Limits limits;
-  limits.inputMaxPackets = 64;
   limits.inputMaxAge = 100ms;
+  limits.inputPacketDuration = 20ms;
+  assert(limits.MaxPendingPackets() == 5);
   std::atomic<int> completed{0}, completionFailures{0};
   std::mutex retirementMutex;
   AudioTranscodeWorker::Statistics retiredStatistics;
@@ -124,8 +125,9 @@ int main() {
   std::mutex deliveredMutex;
   std::vector<int> deliveredValues;
   AudioTranscodeWorker::Limits bounded;
-  bounded.inputMaxPackets = 3;
-  bounded.inputMaxAge = 100ms;
+  bounded.inputMaxAge = 60ms;
+  bounded.inputPacketDuration = 20ms;
+  assert(bounded.MaxPendingPackets() == 3);
 
   std::mutex saturationCompletionMutex;
   std::map<uint64_t, bool> saturationCompletions;
@@ -156,15 +158,15 @@ int main() {
   for (int i = 1; i <= 8; ++i) {
     assert(saturationWorker.Submit(MakeInput(i)));
   }
-  assert(saturationWorker.GetStatistics().inputDroppedCapacity == 5);
+  assert(saturationWorker.GetStatistics().inputDroppedCapacity == 6);
   releaseDelivery.store(true, std::memory_order_release);
-  assert(WaitUntil([&] { return saturationState->delivered.load() == 4; }));
+  assert(WaitUntil([&] { return saturationState->delivered.load() == 3; }));
   saturationWorker.Stop();
   saturationWorker.WaitForRetirement();
 
   {
     std::lock_guard<std::mutex> lock(deliveredMutex);
-    assert((deliveredValues == std::vector<int>{0, 6, 7, 8}));
+    assert((deliveredValues == std::vector<int>{0, 7, 8}));
   }
   assert(saturationState->initialize == saturationState->process);
   assert(saturationState->initialize == saturationState->delivery);
@@ -174,9 +176,9 @@ int main() {
     std::lock_guard<std::mutex> lock(saturationCompletionMutex);
     assert(saturationCompletions.size() == 9);
     assert(saturationCompletions.at(1));
-    for (uint64_t token = 2; token <= 6; ++token)
+    for (uint64_t token = 2; token <= 7; ++token)
       assert(!saturationCompletions.at(token));
-    for (uint64_t token = 7; token <= 9; ++token)
+    for (uint64_t token = 8; token <= 9; ++token)
       assert(saturationCompletions.at(token));
   }
 
@@ -238,8 +240,8 @@ int main() {
   std::mutex ageMutex;
   std::vector<int> ageDeliveredValues;
   AudioTranscodeWorker::Limits ageLimits;
-  ageLimits.inputMaxPackets = 64;
   ageLimits.inputMaxAge = 100ms;
+  ageLimits.inputPacketDuration = 20ms;
   std::mutex ageCompletionMutex;
   std::map<uint64_t, bool> ageCompletions;
   AudioTranscodeWorker ageWorker(
