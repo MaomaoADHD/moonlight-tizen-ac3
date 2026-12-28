@@ -1,4 +1,5 @@
 #include "moonlight_wasm.hpp"
+#include "audio_emss_track_context.hpp"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -62,9 +63,7 @@ MoonlightInstance::MoonlightInstance()
     m_MediaElement("wasm_module"),
     m_Source(nullptr),
     m_SourceListener(this),
-    m_AudioTrackListener(this),
     m_VideoTrackListener(this),
-    m_AudioTrack(),
     m_VideoTrack(),
     m_ConnectionCancelled(false),
     m_StopThread(0),
@@ -75,6 +74,7 @@ MoonlightInstance::MoonlightInstance()
     }
 
 MoonlightInstance::~MoonlightInstance() {
+  InvalidateAudioTrackContext();
   {
     std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
     std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
@@ -319,6 +319,9 @@ void MoonlightInstance::ReportUnexpectedEmssSourceClose(const char* trackName, b
 }
 
 void MoonlightInstance::CloseMediaSource() {
+  // Invalidate audio delivery before Samsung's close operation can invoke callbacks.
+  InvalidateAudioTrackContext();
+  m_AudioStarted.store(false, std::memory_order_release);
   // Set before calling Samsung's API, which may invoke track callbacks inline.
   m_SourceCloseRequested.store(true, std::memory_order_release);
   if (!m_Source) {
@@ -327,6 +330,7 @@ void MoonlightInstance::CloseMediaSource() {
     m_VideoStarted = false;
     m_AudioSessionId = 0;
     m_VideoSessionId = 0;
+    m_AudioTrackResources.reset();
     m_SourceAttached = false;
     return;
   }
@@ -341,7 +345,7 @@ void MoonlightInstance::CloseMediaSource() {
   }
 
   m_Source->Close([](samsung::wasm::OperationResult err) {
-    g_Instance->m_AudioTrack = samsung::wasm::ElementaryMediaTrack();
+    g_Instance->m_AudioTrackResources.reset();
     g_Instance->m_VideoTrack = samsung::wasm::ElementaryMediaTrack();
 
     // The operation callback alone is not proof that the source reached
@@ -371,6 +375,7 @@ void MoonlightInstance::CloseMediaSource() {
   m_VideoStarted = false;
   m_AudioSessionId = 0;
   m_VideoSessionId = 0;
+  m_AudioTrackResources.reset();
   m_SourceAttached = false;
 }
 
@@ -753,7 +758,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   const EmssRenderingMode selectedRenderingMode = EmssRenderingMode::kMediaElement;
   PostToJs("Selecting the rendering mode to: RENDERING_MODE_MEDIA_ELEMENT");
 
-  m_Source = std::make_unique<samsung::wasm::ElementaryMediaStreamSource>(
+  m_Source = std::make_shared<samsung::wasm::ElementaryMediaStreamSource>(
     selectedLatencyMode,
     selectedRenderingMode
   );
