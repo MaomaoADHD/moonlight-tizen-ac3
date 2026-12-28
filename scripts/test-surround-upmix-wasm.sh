@@ -27,12 +27,23 @@ fi
 export EM_CACHE="${EM_CACHE:-$HOME/.emscripten_cache}"
 mkdir -p "$EM_CACHE"
 
-for tool in emcc node pkg-config; do
+for tool in emcc pkg-config; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "Required tool is not available after initializing Emscripten: $tool" >&2
     exit 1
   fi
 done
+
+NODE_BINARY="${NODE_BINARY:-node}"
+if ! command -v "$NODE_BINARY" >/dev/null 2>&1 && [[ ! -x "$NODE_BINARY" ]]; then
+  echo "Required Node.js runtime is not available: $NODE_BINARY" >&2
+  exit 1
+fi
+"$NODE_BINARY" --version
+"$NODE_BINARY" -e 'const memory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }); if (!(memory.buffer instanceof SharedArrayBuffer)) process.exit(1);' || {
+  echo "Node.js runtime does not support shared WebAssembly memory required by pthreads." >&2
+  exit 1
+}
 
 mkdir -p "$WORK_DIR/bin" "$PREFIX"
 # Samsung's bundled Emscripten SDK exposes emcc but may omit the em++ launcher.
@@ -100,6 +111,6 @@ em++ -O3 -flto -pthread "${OBJECTS[@]}" \
 echo "::endgroup::"
 
 echo "::group::Run wasm32 Surround Upmix timing harness under Node.js"
-node "$BINARY"
+"$NODE_BINARY" "$BINARY"
 echo "::endgroup::"
 echo "PASS: production Opus -> E-AC-3 processor and Surround Upmix filter executed as wasm32."
