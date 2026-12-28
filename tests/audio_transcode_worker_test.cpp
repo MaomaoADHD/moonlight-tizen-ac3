@@ -30,6 +30,7 @@ public:
                std::vector<AudioTranscodeOutput>& output) override {
     state_->process = std::this_thread::get_id();
     ++state_->processed;
+    std::this_thread::sleep_for(4ms);
     AudioTranscodeOutput packet;
     packet.data = input.data;
     packet.ptsUs = input.ptsUs;
