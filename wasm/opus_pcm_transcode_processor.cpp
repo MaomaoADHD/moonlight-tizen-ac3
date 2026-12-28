@@ -50,12 +50,23 @@ bool OpusPcmTranscodeProcessor::Process(
     return false;
   }
 
+  uint64_t upmixRequestToken = 0;
   if (m_Control->m_UpmixChangePending.exchange(
         false, std::memory_order_acq_rel)) {
-    m_Decoder->SetUpmixEnabled(
-        m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
+    const uint64_t requestedToken = m_Control->GetRequestToken();
+    const bool requestedEnabled =
+      m_Control->m_UpmixEnabled.load(std::memory_order_acquire);
+    if (requestedToken == m_Control->GetRequestToken()) {
+      m_Decoder->SetUpmixEnabled(requestedEnabled);
+      if (requestedToken == m_Control->GetRequestToken()) {
+        upmixRequestToken = requestedToken;
+      } else {
+        m_Control->m_UpmixChangePending.store(true, std::memory_order_release);
+      }
+    } else {
+      m_Control->m_UpmixChangePending.store(true, std::memory_order_release);
+    }
   }
-  const uint64_t upmixRequestToken = m_Control->GetRequestToken();
 
   if (!m_HaveSourceArrival) {
     m_SourceArrivedAt = input.arrivedAt;
