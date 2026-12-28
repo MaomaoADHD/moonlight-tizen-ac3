@@ -498,7 +498,6 @@ static void *video_transport_consumer(void *unused)
                          (unsigned long long)(accepted_ms >= first_ms ? accepted_ms - first_ms : 0),
                          (unsigned long long)(accepted_ms >= ready_ms ? accepted_ms - ready_ms : 0),
                          (unsigned long long)accepted_ms);
-                /* Window reveal is synchronized with the completed UI transition. */
             }
         }
         else if (result.status != WMP_ESPLUS_SUBMIT_BACKPRESSURE &&
