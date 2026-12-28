@@ -89,7 +89,10 @@ public:
     if (!processed) return false;
 
     const int frameSamples = m_Transcoder.GetOutputFrameSamples();
-    if (frameSamples <= 0) return false;
+    if (frameSamples <= 0) {
+      wmp_audio_transcode_failed();
+      return false;
+    }
     const int64_t durationUs =
         (static_cast<int64_t>(frameSamples) * 1000000LL) / 48000LL;
     if (durationUs <= 0) return false;
