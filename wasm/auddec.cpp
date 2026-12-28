@@ -366,7 +366,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
         return appended && context->IsValid();
       },
       workerLimits,
-        {},
+      AudioTranscodeWorker::Completion{},
       [](const AudioTranscodeWorker::Statistics& stats) {
         LogAudioTranscodeWorkerStatistics("Opus->E-AC-3", stats);
       });
