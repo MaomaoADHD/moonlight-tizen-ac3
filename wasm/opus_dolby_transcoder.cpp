@@ -393,15 +393,15 @@ bool OpusDolbyTranscoder::Transcode(
     }
 #endif
     if (staging.upmixSamples > 0) {
-      const auto fifoWriteStart = std::chrono::steady_clock::now();
+      const auto upmixFifoWriteStart = std::chrono::steady_clock::now();
     const int written = WriteAudioFifoFrame(m_AudioFifo, m_MatrixFrame, staging.upmixSamples);
     if (m_Diagnostics) {
-      m_Diagnostics->fifoWrite.Record(static_cast<uint64_t>(
+      m_Diagnostics->upmixFifoWrite.Record(static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
-          std::chrono::steady_clock::now() - fifoWriteStart).count()));
-      m_Diagnostics->fifoSamplesRequested += static_cast<uint64_t>(staging.upmixSamples);
-      m_Diagnostics->fifoSamplesWritten += static_cast<uint64_t>(std::max(written, 0));
-      if (written != staging.upmixSamples) ++m_Diagnostics->fifoWriteFailures;
+          std::chrono::steady_clock::now() - upmixFifoWriteStart).count()));
+      m_Diagnostics->upmixFifoSamplesRequested += static_cast<uint64_t>(staging.upmixSamples);
+      m_Diagnostics->upmixFifoSamplesWritten += static_cast<uint64_t>(std::max(written, 0));
+      if (written != staging.upmixSamples) ++m_Diagnostics->upmixFifoWriteFailures;
     }
       const int consumed = std::min(written, staging.bypassSamples);
       if (consumed > 0) {
