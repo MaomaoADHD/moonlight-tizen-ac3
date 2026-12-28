@@ -3,7 +3,7 @@
 #include <utility>
 
 AudioEmssTrackContext::AudioEmssTrackContext(
-    uint64_t generation, uint64_t sessionId,
+    uint64_t generation, int32_t sessionId,
     std::shared_ptr<void> trackAndListener)
     : m_State(std::make_shared<State>(generation, sessionId,
                                       std::move(trackAndListener))) {}
@@ -37,6 +37,6 @@ uint64_t AudioEmssTrackContext::DeliveryLease::Generation() const {
   return m_State ? m_State->generation : 0;
 }
 
-uint64_t AudioEmssTrackContext::DeliveryLease::SessionId() const {
+int32_t AudioEmssTrackContext::DeliveryLease::SessionId() const {
   return m_State ? m_State->sessionId : 0;
 }
