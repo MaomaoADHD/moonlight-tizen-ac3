@@ -46,8 +46,13 @@ bool OpusDolbyTranscodeProcessor::Initialize() {
   // Reinitialization after a track-generation change must preserve the latest
   // requested upmix state, not revert to the construction-time preference.
   m_Control->m_UpmixChangePending.exchange(false, std::memory_order_acq_rel);
-  m_Transcoder->transcoder.SetUpmixEnabled(
+  const uint64_t initialRequestToken = m_Control->GetRequestToken();
+  const bool initialRequestAccepted = m_Transcoder->transcoder.SetUpmixEnabled(
       m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
+  if (initialRequestToken != 0 &&
+      initialRequestToken == m_Control->GetRequestToken()) {
+    m_Control->SetRequestAccepted(initialRequestAccepted);
+  }
   m_FirstInputPtsUs = 0;
   m_NextOutputPtsUs = 0;
   m_SourceArrivedAt = {};
@@ -70,17 +75,16 @@ bool OpusDolbyTranscodeProcessor::Process(
 
   // SetUpmixEnabled touches transcoder-owned staging state. Apply requests only
   // here, on the same thread that owns and processes the FFmpeg contexts.
-  uint64_t upmixRequestToken = 0;
-  bool upmixRequestAccepted = false;
   if (m_Control->m_UpmixChangePending.exchange(
           false, std::memory_order_acq_rel)) {
     const uint64_t requestedToken = m_Control->GetRequestToken();
     const bool requestedEnabled =
       m_Control->m_UpmixEnabled.load(std::memory_order_acquire);
     if (requestedToken == m_Control->GetRequestToken()) {
-      upmixRequestAccepted = m_Transcoder->transcoder.SetUpmixEnabled(requestedEnabled);
+      const bool accepted =
+        m_Transcoder->transcoder.SetUpmixEnabled(requestedEnabled);
       if (requestedToken == m_Control->GetRequestToken()) {
-        upmixRequestToken = requestedToken;
+        m_Control->SetRequestAccepted(accepted);
       } else {
         m_Control->m_UpmixChangePending.store(true, std::memory_order_release);
       }
@@ -88,6 +92,8 @@ bool OpusDolbyTranscodeProcessor::Process(
       m_Control->m_UpmixChangePending.store(true, std::memory_order_release);
     }
   }
+  const uint64_t upmixRequestToken = m_Control->GetRequestToken();
+  const bool upmixRequestAccepted = m_Control->IsRequestAccepted();
 
   if (!m_HaveSourceArrival) {
     m_SourceArrivedAt = input.arrivedAt;
@@ -107,6 +113,7 @@ bool OpusDolbyTranscodeProcessor::Process(
   if (upmixRequestAccepted && upmixStateApplied && upmixRequestToken != 0 &&
       m_Control->GetRequestToken() == upmixRequestToken) {
     AudDecCompleteSurroundUpmixRequest(upmixRequestToken, true);
+    m_Control->ClearRequestToken(upmixRequestToken);
   }
   // The encoder may buffer PCM across several Opus inputs before emitting its
   // first access unit. Timestamp that output from the first input accepted by
