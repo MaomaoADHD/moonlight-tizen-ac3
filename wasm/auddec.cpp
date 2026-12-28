@@ -587,6 +587,7 @@ void MoonlightInstance::AudDecCleanup(void) {
 }
 
 void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLength) {
+  const auto sampleArrivedAt = AudioTranscodeWorker::Clock::now();
   const int upmixCallbackId = AudDecCaptureSurroundUpmixRequest();
   // Count compressed payload bytes for a measured incoming audio bitrate in the stats overlay.
   if (g_Instance != nullptr && sampleLength > 0 &&
@@ -683,7 +684,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     input.generation = lease.Generation();
     input.completionToken = upmixCallbackId > 0
       ? static_cast<uint64_t>(upmixCallbackId) : 0;
-    input.arrivedAt = AudioTranscodeWorker::Clock::now();
+    input.arrivedAt = sampleArrivedAt;
     s_pktPts += s_frameDuration;
 
     auto worker = std::atomic_load_explicit(
@@ -726,7 +727,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     input.sessionId = lease.SessionId();
     input.generation = lease.Generation();
     input.completionToken = upmixCallbackId > 0 ? static_cast<uint64_t>(upmixCallbackId) : 0;
-    input.arrivedAt = AudioTranscodeWorker::Clock::now();
+    input.arrivedAt = sampleArrivedAt;
     s_pktPts += s_frameDuration;
     auto worker = std::atomic_load_explicit(&s_OpusPcmWorker, std::memory_order_acquire);
     if (!worker || !worker->Submit(std::move(input)))
