@@ -656,6 +656,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   if (g_Instance->m_OpusToDolbyTranscode.load()) {
     if (s_AudioBackend != AudioBackend::Emss || !g_Instance->m_AudioStarted ||
         sampleData == nullptr || sampleLength <= 0) {
+      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
       return;
     }
 
@@ -663,9 +664,15 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     auto context = contextSlot
       ? std::atomic_load_explicit(contextSlot.get(), std::memory_order_acquire)
       : std::shared_ptr<AudioEmssTrackContext>{};
-    if (!context) return;
+    if (!context) {
+      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
+      return;
+    }
     auto lease = context->AcquireDelivery();
-    if (!lease) return;
+    if (!lease) {
+      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
+      return;
+    }
 
     AudioTranscodeInput input;
     input.data.assign(reinterpret_cast<const uint8_t*>(sampleData),
@@ -696,13 +703,22 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
 
   if (s_OpusPcmDecoderInitialized) {
     if (!g_Instance->m_AudioStarted || !g_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire) ||
-        sampleData == nullptr || sampleLength <= 0) return;
+        sampleData == nullptr || sampleLength <= 0) {
+      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
+      return;
+    }
     auto slot = g_Instance->m_AudioTrackContextSlot;
     auto context = slot ? std::atomic_load_explicit(slot.get(), std::memory_order_acquire)
                         : std::shared_ptr<AudioEmssTrackContext>{};
-    if (!context) return;
+    if (!context) {
+      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
+      return;
+    }
     auto lease = context->AcquireDelivery();
-    if (!lease) return;
+    if (!lease) {
+      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
+      return;
+    }
     AudioTranscodeInput input;
     input.data.assign(reinterpret_cast<const uint8_t*>(sampleData),
       reinterpret_cast<const uint8_t*>(sampleData) + sampleLength);
