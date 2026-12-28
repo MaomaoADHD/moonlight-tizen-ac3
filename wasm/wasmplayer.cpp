@@ -528,7 +528,8 @@ MoonlightInstance::AudioTrackListener::AudioTrackListener(
 void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   ClLogMessage("AUDIO ElementaryMediaTrack::OnTrackOpen\n");
   if (m_Instance->m_SourceCloseRequested.load(std::memory_order_acquire)) return;
-  const auto resources = m_Instance->m_AudioTrackResources;
+  const auto resources = std::atomic_load_explicit(
+    &m_Instance->m_AudioTrackResources, std::memory_order_acquire);
   int activeDecodingMode = 0;
   if (resources) {
     const auto activeMode = resources->track.GetActiveDecodingMode();
@@ -628,7 +629,8 @@ void MoonlightInstance::RefreshAudioTrackContext() {
   bool trackOpen = false;
   {
     std::lock_guard<std::mutex> lock(m_Mutex);
-    resources = m_AudioTrackResources;
+    resources = std::atomic_load_explicit(
+      &m_AudioTrackResources, std::memory_order_acquire);
     sessionId = m_AudioSessionId.load(std::memory_order_acquire);
     sessionIdKnown = m_AudioSessionIdKnown.load(std::memory_order_acquire);
     trackOpen = m_AudioStarted.load(std::memory_order_acquire);
@@ -1354,7 +1356,8 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       {
         std::lock_guard<std::mutex> lock(instance->m_Mutex);
         if (instance->m_SourceCloseRequested.load(std::memory_order_acquire)) return;
-        instance->m_AudioTrackResources = resources;
+        std::atomic_store_explicit(&instance->m_AudioTrackResources, resources,
+          std::memory_order_release);
         if (initialSessionId) {
           instance->m_AudioSessionId.store(*initialSessionId,
             std::memory_order_release);
