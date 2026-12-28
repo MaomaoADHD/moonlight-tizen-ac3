@@ -43,4 +43,7 @@ struct OpusDolbyTranscodeDiagnostics {
   uint64_t encoderFramesSent = 0;
   uint64_t encoderPacketsReceived = 0;
   uint64_t encoderBytesReceived = 0;
+  uint64_t upmixEncoderFramesSent = 0;
+  uint64_t upmixEncoderPacketsReceived = 0;
+  uint64_t upmixEncoderBytesReceived = 0;
 };
