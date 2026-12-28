@@ -121,10 +121,10 @@ const exitPromise = new Promise((resolve, reject) => {
 });
 window.Module = {
   print: function (value) {
-    output.textContent += String(value) + "\\n";
+    output.textContent += String(value) + "\n";
   },
   printErr: function (value) {
-    output.textContent += "STDERR: " + String(value) + "\\n";
+    output.textContent += "STDERR: " + String(value) + "\n";
   },
   onRuntimeInitialized: function () {
     document.body.setAttribute("data-runtime-initialized", "true");
