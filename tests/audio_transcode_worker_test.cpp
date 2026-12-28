@@ -80,7 +80,7 @@ int main() {
   std::atomic<bool> entered{false}, release{false};
   auto callbackResource = std::make_shared<int>(7);
   std::weak_ptr<int> weakResource = callbackResource;
-  AudioTranscodeWorker blocked(std::make_unique<FakeProcessor>(blockedState),
+  auto blocked = std::make_unique<AudioTranscodeWorker>(std::make_unique<FakeProcessor>(blockedState),
       [&, keepAlive = callbackResource](AudioTranscodeOutput&&) {
         (void)keepAlive;
         entered.store(true, std::memory_order_release);
@@ -89,18 +89,20 @@ int main() {
         return true;
       }, limits);
   callbackResource.reset();
-  assert(blocked.Start());
-  assert(blocked.Submit(MakeInput(1)));
+  assert(blocked->Start());
+  assert(blocked->Submit(MakeInput(1)));
   const auto deadline = AudioTranscodeWorker::Clock::now() + 2s;
   while (!entered.load(std::memory_order_acquire) && AudioTranscodeWorker::Clock::now() < deadline)
     std::this_thread::yield();
   assert(entered.load(std::memory_order_acquire));
   const auto before = AudioTranscodeWorker::Clock::now();
-  blocked.Stop();
+  blocked->Stop();
   assert(AudioTranscodeWorker::Clock::now() - before < 250ms);
   assert(!weakResource.expired());
   assert(blockedState->initialize == blockedState->cleanup);
   assert(blockedState->initialize == blockedState->destroy);
+  blocked.reset();
+  assert(!weakResource.expired());
   release.store(true, std::memory_order_release);
   const auto retireDeadline = AudioTranscodeWorker::Clock::now() + 2s;
   while (!weakResource.expired() && AudioTranscodeWorker::Clock::now() < retireDeadline)
