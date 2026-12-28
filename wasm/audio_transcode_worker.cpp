@@ -173,6 +173,15 @@ int AudioTranscodeWorker::GetBufferUtilizationPercent() const {
       oldestArrivedAt = input.arrivedAt;
     }
   }
+  const size_t pendingPackets =
+      state->inputQueue.size() + (state->activeInput ? 1u : 0u);
+  const auto packetDurationUs = state->limits.inputPacketDuration.count();
+  if (packetDurationUs > 0 && pendingPackets > 0) {
+    const uint64_t pendingAudioUs =
+        static_cast<uint64_t>(pendingPackets) *
+        static_cast<uint64_t>(packetDurationUs);
+    ageUs = std::max(ageUs, pendingAudioUs);
+  }
   if (oldestArrivedAt != Clock::time_point::max()) {
     const auto pendingAgeUs = std::chrono::duration_cast<std::chrono::microseconds>(
         Clock::now() - oldestArrivedAt).count();
