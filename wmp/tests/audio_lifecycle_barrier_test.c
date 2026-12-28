@@ -465,12 +465,6 @@ int opus_eac3_transcoder_get_upmix_failure_diagnostic(
     return 0;
 }
 uint32_t opus_eac3_transcoder_average_latency_us(void) { return 0; }
-int opus_multistream_decode(OpusMSDecoder *st, const unsigned char *data,
-    opus_int32 len, opus_int16 *pcm, int frame_size, int decode_fec)
-{
-    (void)st; (void)data; (void)len; (void)pcm; (void)frame_size; (void)decode_fec;
-    return -1;
-}
 wmp_esplus_call_result_t wmp_esplus_adapter_start(wmp_esplus_adapter_t *adapter)
 {
     wmp_esplus_call_result_t r = { WMP_ESPLUS_CALL_SUCCESS, 0 };
@@ -518,7 +512,6 @@ int dolby_pcm_decoder_process(const uint8_t *data, int size, int stats,
 }
 uint32_t dolby_pcm_decoder_average_latency_us(void) { return 0; }
 void dolby_pcm_decoder_cleanup(void) {}
-void opus_multistream_decoder_destroy(OpusMSDecoder *st) { (void)st; }
 
 static void gate_reset(bool block)
 {

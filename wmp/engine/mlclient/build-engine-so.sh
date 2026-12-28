@@ -85,12 +85,13 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 ARCH="-mcpu=cortex-a53 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
 FLAGS="--sysroot=$SYSROOT $ARCH $OPT -std=gnu11 -Wall -Wextra -fPIC -DWMP_NUDGE_OBSERVER_ENABLE"
-INC="-I$MLT/common -I$C/src -I$OUT -I$HERE -I$MLT/h264bitstream -I$MLT/wmp/service/src -I$MLT/libgamestream -I$MLT/opus/include -I$MLT/opus/src -I$MLT/opus/silk -I$MLT/opus/celt -I$MLT/opus/silk/fixed -I$CRYPTO_PREFIX/include"
+INC="-I$MLT/common -I$C/src -I$OUT -I$HERE -I$MLT/h264bitstream -I$MLT/wmp/service/src -I$MLT/libgamestream -I$CRYPTO_PREFIX/include"
 FFMPEG_INC="-I$FFMPEG_PREFIX/include"
 test -s "$FFMPEG_PREFIX/lib/libavcodec.a"
 test -s "$FFMPEG_PREFIX/lib/libavutil.a"
 test -s "$FFMPEG_PREFIX/lib/libswresample.a"
 test -s "$FFMPEG_PREFIX/lib/libavfilter.a"
+test -s "$FFMPEG_PREFIX/lib/libopus.a"
 
 # The same project-owned network-test algorithm is compiled into both backends.
 "$GCC" $FLAGS $INC -c "$MLT/common/network_test.c" -o "$OUT/network_test.o"
@@ -117,24 +118,7 @@ done
 "$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti -pthread $INC $FFMPEG_INC \
   -c "$HERE/wmp_opus_eac3_worker.cpp" -o "$OUT/wmp_opus_eac3_worker.o"
 
-# Build the vendored libopus sources for the native ARM engine. Reuse the
-# authoritative source list from the top-level CMake target.
-mkdir -p "$OUT/opus"
-OPUS_FLAGS="$FLAGS -DFIXED_POINT -DOPUS_BUILD -DHAVE_LRINT -DHAVE_LRINTF -DUSE_ALLOCA"
-OPUS_OBJECTS=""
-for src in $(sed -n '/add_library(opus STATIC/,/^)/p' "$MLT/CMakeLists.txt" | \
-             sed -n 's/^[[:space:]]*\(opus\/.*\.c\)$/\1/p'); do
-  obj="$OUT/opus/${src#opus/}.o"
-  mkdir -p "$(dirname "$obj")"
-  "$GCC" $OPUS_FLAGS $INC -c "$MLT/$src" -o "$obj"
-  OPUS_OBJECTS="$OPUS_OBJECTS $obj"
-done
-if [ -z "$OPUS_OBJECTS" ]; then
-  echo "ERROR: no vendored libopus sources found in CMakeLists.txt." >&2
-  exit 1
-fi
-
-"$AR" rcs "$OUT/libopus.a" $OPUS_OBJECTS
+# FFmpeg's external libopus archive is shared with the engine; do not rebuild it here.
 
 # Reuse the repository's H.264 SPS parser for fixture-derived video dimensions.
 for src in h264_nal h264_sei h264_stream; do
@@ -161,7 +145,7 @@ done
   -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-in-shared-libs \
   -Wl,--exclude-libs,ALL -L"$CRYPTO_PREFIX/lib" \
   -L"$FFMPEG_PREFIX/lib" -lavfilter -lavcodec -lswresample -lavutil \
-  "$OUT"/libopus.a \
+  "$FFMPEG_PREFIX/lib/libopus.a" \
   -lcurl -lssl -lcrypto -ldl -pthread -lpthread -lm -lstdc++ $DBGLIB
 
 # The managed WMP ServiceApplication loads this shared engine image through

@@ -9,7 +9,6 @@
 #include <string.h>
 #include <time.h>
 #include <pthread.h>
-#include "opus_multistream.h"
 #include "opus_eac3_transcoder.h"
 #include "wmp_opus_eac3_worker.h"
 #include "dolby_pcm_decoder.h"

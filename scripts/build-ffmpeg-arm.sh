@@ -42,6 +42,7 @@ EXPECTED_MANIFEST="$(printf '%s\n' \
   "sysroot=$SYSROOT_REAL" \
   "sysroot_libc_sha256=$SYSROOT_LIBC_SHA256" \
   "opus_tree=$OPUS_TREE_SHA" \
+  "opus_fixed_point=yes" \
   "arch=$ARCH" \
   "opus_arch=$OPUS_ARCH")"
 test -s "$SYSROOT/usr/include/stdio.h"
@@ -51,13 +52,14 @@ test -s "$SOURCE_DIR/configure" || {
 }
 
 if [[ -s "$PREFIX/.ffmpeg-version" &&
-      "$(cat "$PREFIX/.ffmpeg-version")" == "9.0.2-wmp-ac3-eac3-surround-upmix-libopus:$BUILD_TAG" &&
+      "$(cat "$PREFIX/.ffmpeg-version")" == "9.0.2-wmp-ac3-eac3-surround-upmix-libopus-fixed:$BUILD_TAG" &&
       -s "$PREFIX/.ffmpeg-build-manifest" &&
       "$(cat "$PREFIX/.ffmpeg-build-manifest")" == "$EXPECTED_MANIFEST" &&
       -s "$PREFIX/lib/libavcodec.a" &&
       -s "$PREFIX/lib/libavutil.a" &&
       -s "$PREFIX/lib/libswresample.a" &&
       -s "$PREFIX/lib/libavfilter.a" &&
+      -s "$PREFIX/lib/libopus.a" &&
       -s "$PREFIX/include/libavcodec/avcodec.h" &&
       -s "$PREFIX/include/libavfilter/avfilter.h" ]]; then
   echo "FFmpeg 9.0.2 ARM32 cache matches the exact compiler, sysroot and source inputs at $PREFIX."
@@ -90,6 +92,7 @@ CC="$CC" AR="$AR" RANLIB="$RANLIB" ./configure \
   --enable-static \
   --disable-doc \
   --disable-extra-programs \
+  --enable-fixed-point \
   CFLAGS="$OPUS_ARCH -O2 -fPIC --sysroot=$SYSROOT" \
   LDFLAGS="--sysroot=$SYSROOT"
 make -j2
@@ -166,7 +169,10 @@ fi
 
 make -j2
 make install-libs install-headers
+# Reuse this same fixed-point archive in the native engine link.
+cp "$OPUS_PREFIX/lib/libopus.a" "$PREFIX/lib/libopus.a"
 
+test -s "$PREFIX/lib/libopus.a"
 test -s "$PREFIX/lib/libavcodec.a"
 test -s "$PREFIX/lib/libavutil.a"
 test -s "$PREFIX/lib/libswresample.a"
@@ -175,4 +181,4 @@ test -s "$PREFIX/include/libavcodec/avcodec.h"
 test -s "$PREFIX/include/libavfilter/avfilter.h"
 printf '%s\n' "9.0.2-wmp-ac3-eac3-surround-upmix-libopus:$BUILD_TAG" > "$PREFIX/.ffmpeg-version"
 printf '%s\n' "$EXPECTED_MANIFEST" > "$PREFIX/.ffmpeg-build-manifest"
-echo "Built native ARM32 FFmpeg 9.0.2 with libopus/AC-3/E-AC-3 codecs and the libavfilter surround upmixer."
+echo "Built native ARM32 FFmpeg 9.0.2 with fixed-point libopus/AC-3/E-AC-3 codecs and the libavfilter surround upmixer."
