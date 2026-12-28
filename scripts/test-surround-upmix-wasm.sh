@@ -8,16 +8,24 @@ WORK_DIR="$WORK_BASE/build"
 PREFIX="$WORK_BASE/ffmpeg-install"
 BINARY="$WORK_BASE/audio_transcode_worker_ffmpeg_test.js"
 
+mkdir -p "$HOME"
+export EM_CONFIG="${EM_CONFIG:-$HOME/.emscripten}"
+
+if [[ ! -s "$EM_CONFIG" ]]; then
+  test -x "$EMSDK_ROOT/emsdk"
+  echo "Emscripten config is missing at $EM_CONFIG; regenerating it from the preinstalled latest-fastcomp SDK."
+  EMSDK_BASH=1 "$EMSDK_ROOT/emsdk" activate latest-fastcomp
+fi
+
 if [[ -f "$EMSDK_ROOT/emsdk_env.sh" ]]; then
   source "$EMSDK_ROOT/emsdk_env.sh" >/dev/null
-elif [[ -x "$EMSDK_ROOT/emsdk" ]]; then
-  # The shared Tizen build image may expose the SDK environment through
-  # emsdk construct_env instead of shipping emsdk_env.sh.
-  eval "$("$EMSDK_ROOT/emsdk" construct_env)"
 else
-  echo "Emscripten SDK environment not found under: $EMSDK_ROOT" >&2
-  exit 1
+  test -x "$EMSDK_ROOT/emsdk"
+  eval "$(EMSDK_BASH=1 "$EMSDK_ROOT/emsdk" construct_env)"
 fi
+
+export EM_CACHE="${EM_CACHE:-$HOME/.emscripten_cache}"
+mkdir -p "$EM_CACHE"
 
 for tool in emcc node pkg-config; do
   if ! command -v "$tool" >/dev/null 2>&1; then
