@@ -4,6 +4,7 @@ var DEBUG_MODE = false;
 var LOG_SHOW_PRIVATE_DATA = false;
 var surroundUpmixFailed = false;
 var surroundUpmixRequestPending = false;
+var surroundUpmixRequestGeneration = 0;
 var surroundUpmixLastStatus = 0;
 var surroundUpmixFailureReason = null;
 var surroundUpmixFailureDiagnostic = null;
@@ -8893,6 +8894,11 @@ function resetSurroundUpmixFailureState() {
   surroundUpmixFailed = false;
   surroundUpmixFailureReason = null;
   surroundUpmixFailureDiagnostic = null;
+  // A new stream invalidates any late completion from the previous session.
+  ++surroundUpmixRequestGeneration;
+  surroundUpmixRequestPending = false;
+  surroundUpmixLastStatus = 0;
+  updateSurroundUpmixButton();
 }
 
 // A FAILED upmix is terminal for the current native session. Keep it locally as
@@ -9081,21 +9087,26 @@ function setSurroundUpmixEnabled(enabled) {
   // synchronously before dispatch, so repeated menu actions cannot enqueue
   // multiple backend operations while the session-scoped request is pending.
   surroundUpmixRequestPending = true;
+  var requestGeneration = ++surroundUpmixRequestGeneration;
   updateSurroundUpmixButton();
   var request = sendMessage('setSurroundUpmixEnabled', [enabled]).then(function() {
     return true;
   });
 
   return request.then(function(result) {
-    surroundUpmixLastStatus = enabled
-      ? (surroundUpmixLastStatus | 4)
-      : (surroundUpmixLastStatus & ~4);
-    surroundUpmixRequestPending = false;
-    updateSurroundUpmixButton();
+    if (requestGeneration === surroundUpmixRequestGeneration) {
+      surroundUpmixLastStatus = enabled
+        ? (surroundUpmixLastStatus | 4)
+        : (surroundUpmixLastStatus & ~4);
+      surroundUpmixRequestPending = false;
+      updateSurroundUpmixButton();
+    }
     return result;
   }, function(error) {
-    surroundUpmixRequestPending = false;
-    updateSurroundUpmixButton();
+    if (requestGeneration === surroundUpmixRequestGeneration) {
+      surroundUpmixRequestPending = false;
+      updateSurroundUpmixButton();
+    }
     throw error;
   });
 }
