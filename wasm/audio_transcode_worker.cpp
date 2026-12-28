@@ -163,6 +163,7 @@ int AudioTranscodeWorker::GetBufferUtilizationPercent() const {
   const auto budgetUs = state->limits.inputMaxAge.count();
   if (budgetUs <= 0) return -1;
 
+  uint64_t ageUs = state->lastOutputAgeAtDeliveryStartUs;
   auto oldestArrivedAt = Clock::time_point::max();
   if (state->activeInput) {
     oldestArrivedAt = state->activeInputArrivedAt;
@@ -172,13 +173,18 @@ int AudioTranscodeWorker::GetBufferUtilizationPercent() const {
       oldestArrivedAt = input.arrivedAt;
     }
   }
-  if (oldestArrivedAt == Clock::time_point::max()) return 0;
-
-  const auto ageUs = std::chrono::duration_cast<std::chrono::microseconds>(
-      Clock::now() - oldestArrivedAt).count();
-  if (ageUs <= 0) return 0;
-  const auto percent = (ageUs * 100 + budgetUs - 1) / budgetUs;
-  return static_cast<int>(std::min<int64_t>(100, percent));
+  if (oldestArrivedAt != Clock::time_point::max()) {
+    const auto pendingAgeUs = std::chrono::duration_cast<std::chrono::microseconds>(
+        Clock::now() - oldestArrivedAt).count();
+    if (pendingAgeUs > 0) {
+      ageUs = std::max<uint64_t>(ageUs, static_cast<uint64_t>(pendingAgeUs));
+    }
+  }
+  if (ageUs == 0) return 0;
+  const auto percent =
+      (ageUs * 100 + static_cast<uint64_t>(budgetUs) - 1) /
+      static_cast<uint64_t>(budgetUs);
+  return static_cast<int>(std::min<uint64_t>(100, percent));
 }
 
 void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
@@ -241,6 +247,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         processorReady = processor->Initialize();
         {
           std::lock_guard<std::mutex> lock(state->mutex);
+          state->lastOutputAgeAtDeliveryStartUs = 0;
           if (processorReady) {
             ++state->statistics.generationResets;
           } else {
@@ -340,6 +347,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
           state->statistics.totalOutputAgeAtDeliveryStartUs += age;
           state->statistics.maxOutputAgeAtDeliveryStartUs =
               std::max(state->statistics.maxOutputAgeAtDeliveryStartUs, age);
+          state->lastOutputAgeAtDeliveryStartUs = age;
         }
         if (deliveryStart - sourceArrivedAt >= state->limits.inputMaxAge) {
           {
