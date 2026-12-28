@@ -189,6 +189,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
           }
         }
         state->changed.notify_all();
+        if (!delivered) break;
       }
       if (hasDeliverableOutput && input.completionToken != 0 && state->completion) {
         state->completion(input.completionToken, allOutputDelivered);
