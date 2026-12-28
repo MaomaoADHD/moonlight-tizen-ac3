@@ -46,6 +46,14 @@ public:
     if (m_Initialized)
       m_Transcoder.SetUpmixEnabled(
           m_Control->upmixEnabled.load(std::memory_order_acquire));
+    if (m_Initialized) {
+      m_Transcoder.SetUpmixEnabled(
+          m_Control->upmixEnabled.load(std::memory_order_acquire));
+      m_HasInitializedBefore = true;
+    } else if (m_HasInitializedBefore) {
+      CompletePendingUpmix(false);
+      wmp_audio_transcode_failed();
+    }
     PublishDiagnostics();
     return m_Initialized;
   }
@@ -56,6 +64,7 @@ public:
     if (!m_Initialized || input.data.empty() ||
         input.data.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
       CompletePendingUpmix(false);
+      wmp_audio_transcode_failed();
       return false;
     }
 
@@ -170,6 +179,7 @@ private:
   AudioTranscodeWorker::Clock::time_point m_SourceArrivedAt{};
   bool m_HaveSourceArrival = false;
   bool m_Initialized = false;
+  bool m_HasInitializedBefore = false;
 };
 
 std::mutex s_WorkerMutex;
