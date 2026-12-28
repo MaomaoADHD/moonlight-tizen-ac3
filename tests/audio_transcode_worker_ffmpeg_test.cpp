@@ -6,6 +6,7 @@ extern "C" {
 #include <opus_multistream.h>
 }
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -225,9 +226,9 @@ int main() {
   {
     std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
-      std::make_pair<uint64_t, bool>(101, true)) != g_UpmixCompletions.end());
+      std::make_pair(uint64_t{101}, true)) != g_UpmixCompletions.end());
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
-      std::make_pair<uint64_t, bool>(102, true)) != g_UpmixCompletions.end());
+      std::make_pair(uint64_t{102}, true)) != g_UpmixCompletions.end());
   }
   return 0;
 }
