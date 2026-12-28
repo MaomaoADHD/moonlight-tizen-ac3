@@ -66,6 +66,13 @@ static bool WaitUntil(const std::function<bool()>& predicate) {
 }
 
 int main() {
+  AudioTranscodeWorker::Limits fiveHundredMs;
+  fiveHundredMs.inputMaxAge = 500ms;
+  fiveHundredMs.inputPacketDuration = 5ms;
+  assert(fiveHundredMs.MaxPendingPackets() == 100);
+  fiveHundredMs.inputMaxAge = 250ms;
+  assert(fiveHundredMs.MaxPendingPackets() == 50);
+
   // Processing and synchronous delivery must run on the same worker thread.
   auto state = std::make_shared<ThreadOwnership>();
   AudioTranscodeWorker::Limits limits;
