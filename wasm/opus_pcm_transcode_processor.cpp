@@ -33,8 +33,13 @@ bool OpusPcmTranscodeProcessor::Initialize() {
   // Cleanup resets decoder controls. Reapply the latest requested value after
   // every generation reinitialization; a concurrent later request remains pending.
   m_Control->m_UpmixChangePending.exchange(false, std::memory_order_acq_rel);
-  m_Decoder->SetUpmixEnabled(
+  const uint64_t initialRequestToken = m_Control->GetRequestToken();
+  const bool initialRequestAccepted = m_Decoder->SetUpmixEnabled(
       m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
+  if (initialRequestToken != 0 &&
+      initialRequestToken == m_Control->GetRequestToken()) {
+    m_Control->SetRequestAccepted(initialRequestAccepted);
+  }
   m_NextOutputPtsUs = 0;
   m_SourceArrivedAt = {};
   m_HaveSourceArrival = false;
@@ -52,17 +57,15 @@ bool OpusPcmTranscodeProcessor::Process(
     return false;
   }
 
-  uint64_t upmixRequestToken = 0;
-  bool upmixRequestAccepted = false;
   if (m_Control->m_UpmixChangePending.exchange(
         false, std::memory_order_acq_rel)) {
     const uint64_t requestedToken = m_Control->GetRequestToken();
     const bool requestedEnabled =
       m_Control->m_UpmixEnabled.load(std::memory_order_acquire);
     if (requestedToken == m_Control->GetRequestToken()) {
-      upmixRequestAccepted = m_Decoder->SetUpmixEnabled(requestedEnabled);
+      const bool accepted = m_Decoder->SetUpmixEnabled(requestedEnabled);
       if (requestedToken == m_Control->GetRequestToken()) {
-        upmixRequestToken = requestedToken;
+        m_Control->SetRequestAccepted(accepted);
       } else {
         m_Control->m_UpmixChangePending.store(true, std::memory_order_release);
       }
@@ -70,6 +73,8 @@ bool OpusPcmTranscodeProcessor::Process(
       m_Control->m_UpmixChangePending.store(true, std::memory_order_release);
     }
   }
+  const uint64_t upmixRequestToken = m_Control->GetRequestToken();
+  const bool upmixRequestAccepted = m_Control->IsRequestAccepted();
 
   if (!m_HaveSourceArrival) {
     m_SourceArrivedAt = input.arrivedAt;
@@ -88,6 +93,7 @@ bool OpusPcmTranscodeProcessor::Process(
   if (upmixRequestAccepted && upmixApplied && upmixRequestToken != 0 &&
       m_Control->GetRequestToken() == upmixRequestToken) {
     AudDecCompleteSurroundUpmixRequest(upmixRequestToken, true);
+    m_Control->ClearRequestToken(upmixRequestToken);
   }
   if (m_SampleCount <= 0 || m_Pcm.empty()) return true;
 
