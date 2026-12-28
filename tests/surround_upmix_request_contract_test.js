@@ -42,13 +42,13 @@ assert.match(dolbyTranscoder, /m_UpmixRequestedEnabled/,
   'requested enable state must remain distinct from the transcoder fallback state');
 assert.match(dolbyTranscoder, /upmixDesiredEnabled[\s\S]*?upmixRequested && !upmixFailed/,
   'a bypass fallback must never be reported as successful activation');
-assert.match(audio, /lease\\.SessionId\\(\\), lease\\.Generation\\(\\)/,
+assert.ok(audio.includes('lease.SessionId(), lease.Generation()'),
   'the backend request must capture the active EMSS track identity');
-assert.match(dolbyProcessor, /input\\.generation > requestGeneration/,
+assert.ok(dolbyProcessor.includes('input.generation > requestGeneration'),
   'E-AC-3 requests must be invalidated when a newer track generation arrives');
-assert.match(pcmProcessor, /input\\.generation > requestGeneration/,
+assert.ok(pcmProcessor.includes('input.generation > requestGeneration'),
   'PCM requests must be invalidated when a newer track generation arrives');
-assert.match(player, /AudDecCompleteSurroundUpmixRequest\\(false\\)/,
+assert.ok(player.includes('AudDecCompleteSurroundUpmixRequest(false)'),
   'track invalidation and refresh must reject in-flight upmix operations');
 assert.match(pcmDecoder, /manualUpmixProcessed/,
   'PCM activation must be confirmed only after the filter emits samples');
