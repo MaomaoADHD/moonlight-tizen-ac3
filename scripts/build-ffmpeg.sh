@@ -9,8 +9,14 @@ WORK_DIR="${FFMPEG_WORK_DIR:-$ROOT/ffmpeg-build}"
 BUILD_SOURCE_DIR="$WORK_DIR/source"
 PREFIX="${FFMPEG_ROOT:-$ROOT/ffmpeg-install}"
 
-test -x "$EMSDK_ROOT/emsdk_env.sh" || test -f "$EMSDK_ROOT/emsdk_env.sh"
-source "$EMSDK_ROOT/emsdk_env.sh" >/dev/null
+if [[ -f "$EMSDK_ROOT/emsdk_env.sh" ]]; then
+  source "$EMSDK_ROOT/emsdk_env.sh" >/dev/null
+elif [[ -x "$EMSDK_ROOT/emsdk" ]]; then
+  eval "$("$EMSDK_ROOT/emsdk" construct_env)"
+else
+  echo "Emscripten SDK environment not found under: $EMSDK_ROOT" >&2
+  exit 1
+fi
 
 if [[ -s "$PREFIX/.ffmpeg-version" &&
       "$(cat "$PREFIX/.ffmpeg-version")" == "$FFMPEG_VERSION" &&
