@@ -158,6 +158,6 @@ document.body.setAttribute("data-harness-complete", "true");
 </script>
 </body>
 </html>
-HTMLHTML
+HTML
 
 echo "WASM browser harness generated: $WORK_BASE/index.html"
