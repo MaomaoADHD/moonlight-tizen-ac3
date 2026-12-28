@@ -213,6 +213,7 @@ int main() {
   for (int i = 1; i <= 8; ++i) {
     assert(saturationWorker.Submit(MakeInput(i)));
   }
+  std::this_thread::sleep_for(10ms);
   const int queuedUtilization = saturationWorker.GetBufferUtilizationPercent();
   assert(queuedUtilization > 0 && queuedUtilization < 100);
   assert(saturationWorker.GetStatistics().inputDroppedCapacity == 6);
