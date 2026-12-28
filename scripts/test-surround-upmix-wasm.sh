@@ -97,7 +97,7 @@ em++ -O3 -flto -pthread "${OBJECTS[@]}" \
   -s EXIT_RUNTIME=1 \
   -s ENVIRONMENT=node \
   -o "$BINARY"
-up::"
+echo "::endgroup::"
 
 echo "::group::Run wasm32 Surround Upmix timing harness under Node.js"
 node "$BINARY"
