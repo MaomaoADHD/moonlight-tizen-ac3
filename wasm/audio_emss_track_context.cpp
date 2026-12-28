@@ -40,3 +40,9 @@ uint64_t AudioEmssTrackContext::DeliveryLease::Generation() const {
 int32_t AudioEmssTrackContext::DeliveryLease::SessionId() const {
   return m_State ? m_State->sessionId : 0;
 }
+
+bool AudioEmssTrackContext::DeliveryLease::OwnsResource(
+    const void* resource) const {
+  return m_State && resource != nullptr &&
+      m_State->trackAndListener.get() == resource;
+}
