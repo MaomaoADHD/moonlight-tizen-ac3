@@ -272,6 +272,8 @@ int main() {
     assert(ageCompletions.at(5));
   }
   assert(ageWorker.GetStatistics().outputDroppedAge == 0);
+  assert(ageWorker.GetStatistics().maxDeliveryDurationUs >= 100000);
+  assert(ageWorker.GetStatistics().maxInputToDeliveryCompleteUs >= 100000);
 
   // Stale input is rejected immediately rather than being enqueued.
   auto staleState = std::make_shared<ThreadOwnership>();
@@ -386,6 +388,8 @@ int main() {
   assert(slowDeliveries.load() == 0);
   assert(!slowCompletionSuccess.load(std::memory_order_acquire));
   assert(slowWorker.GetStatistics().outputDroppedAge == 1);
+  assert(slowWorker.GetStatistics().maxProcessDurationUs >= 100000);
+  assert(slowWorker.GetStatistics().maxOutputAgeAtDeliveryStartUs >= 100000);
 
   // A processor may consume an input without producing output because the
   // decoder/encoder is buffering. That is successful processing, not a lost
