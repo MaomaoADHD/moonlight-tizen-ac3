@@ -47,7 +47,6 @@ public:
   using Clock = std::chrono::steady_clock;
   using Delivery = std::function<bool(AudioTranscodeOutput&&)>;
   using Completion = std::function<void(uint64_t, bool)>;
-  using Retirement = std::function<void(const Statistics&)>;
 
   struct Limits {
     // Age is the primary latency bound. Packet count is an emergency
@@ -80,6 +79,8 @@ public:
     uint64_t totalInputToDeliveryCompleteUs = 0;
     uint64_t maxInputToDeliveryCompleteUs = 0;
   };
+
+  using Retirement = std::function<void(const Statistics&)>;
 
   AudioTranscodeWorker(std::unique_ptr<AudioTranscodeProcessor> processor,
                       Delivery delivery);
