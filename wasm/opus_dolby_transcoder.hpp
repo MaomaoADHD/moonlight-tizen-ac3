@@ -29,6 +29,14 @@ public:
     bool* upmixStateApplied = nullptr);
   void Cleanup();
   int GetOutputFrameSamples() const;
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+  const SurroundUpmixFilter::Diagnostics& GetUpmixFilterDiagnosticsForTest() const {
+    return m_UpmixFilter.GetDiagnostics();
+  }
+  bool IsUpmixEffectivelyEnabledForTest() const {
+    return m_UpmixEnabled.load(std::memory_order_acquire);
+  }
+#endif
 
 private:
   bool DrainEncoder(std::vector<std::vector<uint8_t>>& encodedPackets);
