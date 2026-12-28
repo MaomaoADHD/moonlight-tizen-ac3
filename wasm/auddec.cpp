@@ -288,7 +288,8 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
         if (!context) return false;
         auto lease = context->AcquireDelivery();
         if (!lease || lease.Generation() != output.generation ||
-            lease.SessionId() != output.sessionId) {
+            lease.SessionId() != output.sessionId ||
+            !lease.OwnsResource(resources.get())) {
           return false;
         }
 
