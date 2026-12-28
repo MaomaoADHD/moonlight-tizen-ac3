@@ -304,8 +304,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
           output.data.size(),
           output.data.data(),
           0, 0, 0, 1,
-          static_cast<samsung::wasm::SessionId>(
-            static_cast<uint32_t>(output.sessionId))
+          output.sessionId
         };
 
         const bool appended = resources->track.AppendPacket(dolbyPacket);
