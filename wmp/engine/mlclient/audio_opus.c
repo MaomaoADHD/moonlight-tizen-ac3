@@ -947,10 +947,10 @@ int AudEsplus_BeginAudioRebuild(void)
         s_audio_rebuilding = 0;
         s_audio_rebuild_target_generation = 0;
         pthread_cond_broadcast(&s_audio_lifecycle_cond);
-        audio_transcode_advance_generation();
-    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
         return 0;
     }
+    audio_transcode_advance_generation();
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     audio_pending_clear("audio_rebuild", 1);
     return 1;
