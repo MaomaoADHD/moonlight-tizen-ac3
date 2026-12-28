@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build-contract checks for shared static dependencies and backend-only parsers."""
+"""Build-contract checks for shared static dependencies and JSON-only local video metadata."""
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -22,9 +22,17 @@ assert "h264bitstream" not in webapp_dockerfile
 assert "COPY --chown=moonlight opus" not in dockerfile
 assert "COPY --chown=moonlight opus" not in webapp_dockerfile
 assert "#include <h264_stream.h>" not in wasm_player
-assert "h264_stream_t *parser" in local_test
-assert "h264_new()" in local_test and "read_nal_unit(" in local_test
-assert 'for src in h264_nal h264_sei h264_stream' in native_build
+assert "#include <h264_stream.h>" not in local_test
+assert "h264_new()" not in local_test and "read_nal_unit(" not in local_test
+assert "parse_video_description" not in local_test
+assert "h264bitstream" not in native_build
+assert "h264_nal.o" not in native_build
+assert "video_source_width" in local_test and "video_source_height" in local_test
+assert "videoIndex.Width" in read("wmp/dotnet-host/HostProtocol.cs")
+assert 'Name = "width"' in read("wmp/dotnet-host/HostProtocol.cs")
+assert 'Name = "height"' in read("wmp/dotnet-host/HostProtocol.cs")
+assert "h264bitstream" not in read("wmp/tests/local_test_esplus_engine_integration.sh")
+assert "h264bitstream" not in read("wmp/tests/local_test_esplus_core_harness.sh")
 
 assert "add_library(opus STATIC IMPORTED GLOBAL)" in cmake
 assert 'IMPORTED_LOCATION "${FFMPEG_ROOT}/lib/libopus.a"' in cmake
