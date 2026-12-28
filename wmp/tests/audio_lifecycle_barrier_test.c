@@ -55,6 +55,8 @@ static unsigned g_upmix_notify_count;
 static uint64_t g_upmix_notify_request_id;
 static int g_upmix_notify_enabled;
 static int g_upmix_notify_success;
+static unsigned g_upmix_status_notify_count;
+static int g_upmix_last_status;
 static unsigned g_stub_submit_calls;
 static unsigned g_stub_start_calls;
 static int g_stub_submit_status;
@@ -273,6 +275,12 @@ void ml_engine_notify_surround_upmix_applied(uint64_t request_id, int enabled, i
     g_upmix_notify_request_id = request_id;
     g_upmix_notify_enabled = enabled;
     g_upmix_notify_success = success;
+}
+
+void ml_engine_notify_surround_upmix_status(int status)
+{
+    ++g_upmix_status_notify_count;
+    g_upmix_last_status = status;
 }
 
 #include "../engine/mlclient/audio_opus.c"
