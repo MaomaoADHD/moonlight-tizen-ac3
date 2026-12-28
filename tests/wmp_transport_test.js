@@ -959,8 +959,6 @@ let remotePortNotReadyAttempts = 0;
 let remotePortRequests = 0;
 let nextNativeResponse = null;
 let nextNativeChunkedResponse = null;
-let resolveUpmixStatusRequestSent = null;
-let heldUpmixStatusResponse = null;
 let runningServiceContexts = [];
 let killedServiceContexts = [];
 let launchedServiceCount = 0;
@@ -1076,11 +1074,11 @@ const remotePort = {
 };
 
 const handledEvents = [];
-let upmixFailureStateResetCount = 0;
+let upmixSessionStateResetCount = 0;
 const windowEventListeners = Object.create(null);
 const window = {
   resetSurroundUpmixSessionState() {
-    upmixFailureStateResetCount++;
+    upmixSessionStateResetCount++;
   },
   DEBUG_MODE: true,
   MoonlightPlatformProbe: {
@@ -1297,8 +1295,23 @@ vm.runInNewContext(source, transportContext);
     fullRange: false
   });
   assert.strictEqual(start.payload.accepted, true);
-  assert.strictEqual(upmixFailureStateResetCount, 1,
+  assert.strictEqual(upmixSessionStateResetCount, 1,
     'starting a new WMP session must reset the previous terminal upmix state');
+
+  const upmixResponsePromise = window.ESPlusPlayerTransport.setSurroundUpmixEnabled(true);
+  const upmixRequestMessage = pendingMessages[pendingMessages.length - 1];
+  assert.strictEqual(upmixRequestMessage.command, 'set_surround_upmix_enabled',
+    'the only WMP upmix operation is the explicit toggle request');
+  messageListener([
+    {key: 'protocol', value: 'moonlight-wmp/1'},
+    {key: 'id', value: upmixRequestMessage.id},
+    {key: 'type', value: 'response'},
+    {key: 'status', value: 'ok'},
+    {key: 'payload', value: JSON.stringify({enabled: true})}
+  ]);
+  const upmixResponse = await upmixResponsePromise;
+  assert.deepStrictEqual(upmixResponse.payload, {enabled: true},
+    'the WMP transport resolves the single asynchronous result with the applied state');
   assert.strictEqual(killedServiceContexts.length, killedBeforeFirstStream,
     'start_session must reuse the WMP service prepared before host negotiation, without restarting its process');
   const startMessage = pendingMessages[pendingMessages.length - 1];
