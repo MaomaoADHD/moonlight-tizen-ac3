@@ -30,12 +30,12 @@ assert.doesNotMatch(audio, /completionToken\s*=|AudDecCompleteSurroundUpmixReque
   'the EMSS upmix request must not be attached to an Opus input packet');
 assert.match(dolbyProcessor, /Transcode\([\s\S]*?&upmixStateApplied\)/,
   'the E-AC-3 processor must obtain the transcoder effective-application result');
-assert.match(pcmProcessor, /Decode\([\s\S]*?&upmixApplied\)/,
-  'the PCM processor must obtain the decoder effective-application result');
+assert.match(pcmProcessor, /Decode\([\s\S]*?&upmixApplied,\s*&upmixStateApplied\)/,
+  'the PCM processor must obtain separate filter-applied and request-state results');
 assert.match(dolbyProcessor, /upmixRequestAccepted && upmixStateApplied/,
   'E-AC-3 success must require an accepted request and effective filter output');
-assert.match(pcmProcessor, /upmixRequestAccepted && upmixApplied/,
-  'PCM success must require an accepted request and effective filter output');
+assert.match(pcmProcessor, /upmixRequestAccepted && upmixStateApplied/,
+  'PCM request completion must require the requested enabled/disabled state to traverse a packet');
 assert.match(dolbyTranscoder, /!upmixFailed && staging\.upmixSamples > 0/,
   'E-AC-3 activation must be confirmed only after filtered samples reach staging');
 assert.match(dolbyTranscoder, /m_UpmixRequestedEnabled/,
@@ -52,7 +52,9 @@ assert.ok(pcmProcessor.includes('input.generation > requestGeneration'),
   'PCM requests must be invalidated when a newer track generation arrives');
 assert.ok(player.includes('AudDecCompleteSurroundUpmixRequest(false)'),
   'track invalidation and refresh must reject in-flight upmix operations');
-assert.match(pcmDecoder, /manualUpmixProcessed/,
-  'PCM activation must be confirmed only after the filter emits samples');
+assert.match(pcmDecoder, /\*upmixApplied = upmixEnabled && manualUpmixProcessed/,
+  'PCM filter-applied telemetry must be true only when the filter emits samples');
+assert.match(pcmDecoder, /\*upmixStateApplied = upmixEnabled[\s\S]*?samplesPerChannel > 0/,
+  'PCM disable requests must be confirmed by a decoded bypass packet without claiming upmix');
 
 console.log('PASS: session-scoped Surround Upmix request and timeout wiring');
