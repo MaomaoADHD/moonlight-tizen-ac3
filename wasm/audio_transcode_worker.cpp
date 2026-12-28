@@ -176,21 +176,8 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         state->inputQueue.pop_front();
       }
 
-      // Recheck age at dequeue: a packet can become stale while waiting for
-      // the previous FFmpeg operation or synchronous EMSS AppendPacket().
-      const auto processStart = Clock::now();
-      const auto inputAgeAtProcessStart =
-          std::chrono::duration_cast<std::chrono::microseconds>(
-              processStart - input.arrivedAt).count();
-      {
-        std::lock_guard<std::mutex> lock(state->mutex);
-        const uint64_t age = inputAgeAtProcessStart > 0
-            ? static_cast<uint64_t>(inputAgeAtProcessStart) : 0;
-        state->statistics.totalInputAgeAtProcessStartUs += age;
-        state->statistics.maxInputAgeAtProcessStartUs =
-            std::max(state->statistics.maxInputAgeAtProcessStartUs, age);
-      }
-      if (processStart - input.arrivedAt >= state->limits.inputMaxAge) {
+      // Recheck age at dequeue before doing any generation-reset work.
+      if (Clock::now() - input.arrivedAt >= state->limits.inputMaxAge) {
         {
           std::lock_guard<std::mutex> lock(state->mutex);
           ++state->statistics.inputDroppedAge;
@@ -227,6 +214,30 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         activeSessionId = input.sessionId;
         activeGeneration = input.generation;
         haveGeneration = true;
+      }
+
+      // Measure and enforce the budget again after a possible FFmpeg reset.
+      // Reset/initialization itself must not make an already stale packet enter
+      // the decoder.
+      const auto processStart = Clock::now();
+      const auto inputAgeAtProcessStart =
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              processStart - input.arrivedAt).count();
+      {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        const uint64_t age = inputAgeAtProcessStart > 0
+            ? static_cast<uint64_t>(inputAgeAtProcessStart) : 0;
+        state->statistics.totalInputAgeAtProcessStartUs += age;
+        state->statistics.maxInputAgeAtProcessStartUs =
+            std::max(state->statistics.maxInputAgeAtProcessStartUs, age);
+      }
+      if (processStart - input.arrivedAt >= state->limits.inputMaxAge) {
+        {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          ++state->statistics.inputDroppedAge;
+        }
+        Complete(state, input.completionToken, false);
+        continue;
       }
 
       std::vector<AudioTranscodeOutput> output;
