@@ -75,14 +75,14 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
   std::lock_guard<std::mutex> lock(state->mutex);
   if (!state->accepting || state->stopRequested) return false;
 
-  if (now - input.arrivedAt > state->limits.inputMaxAge) {
+  if (now - input.arrivedAt >= state->limits.inputMaxAge) {
     ++state->statistics.inputDroppedAge;
     return false;
   }
 
   // Expire old pending Opus first. Never wait for FFmpeg or EMSS here.
   while (!state->inputQueue.empty() &&
-         now - state->inputQueue.front().arrivedAt > state->limits.inputMaxAge) {
+         now - state->inputQueue.front().arrivedAt >= state->limits.inputMaxAge) {
     state->inputQueue.pop_front();
     ++state->statistics.inputDroppedAge;
   }
@@ -132,7 +132,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
 
       // Recheck age at dequeue: a packet can become stale while waiting for
       // the previous FFmpeg operation or synchronous EMSS AppendPacket().
-      if (Clock::now() - input.arrivedAt > state->limits.inputMaxAge) {
+      if (Clock::now() - input.arrivedAt >= state->limits.inputMaxAge) {
         std::lock_guard<std::mutex> lock(state->mutex);
         ++state->statistics.inputDroppedAge;
         continue;
