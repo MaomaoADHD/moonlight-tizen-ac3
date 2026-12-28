@@ -1248,13 +1248,15 @@ static bool test_surround_upmix_failed_status(void)
     /* Model a session whose host-negotiated input is multichannel. */
     __atomic_store_n(&s_host_input_channels, 6, __ATOMIC_RELEASE);
     audio_publish_ffmpeg_conversion(6, 6, audio_set_pcm_decoder_upmix);
+    if (g_upmix_status_notify_count == 0 || g_upmix_last_status != 3) return false;
     g_stub_upmix_failure_code = 7;
     g_inject_failure_on_getter = 0;
     __atomic_store_n(&s_surround_upmix_enabled, 1, __ATOMIC_RELEASE);
     __atomic_store_n(&s_surround_upmix_request_id, 0, __ATOMIC_RELEASE);
 
     status = AudEsplus_GetSurroundUpmixStatus();
-    ok = status == 17 &&
+    audio_clear_ffmpeg_conversion();
+    ok = status == 17 && g_upmix_last_status == 17 &&
          AudEsplus_GetSurroundUpmixFailureCode() == 7 &&
          AudEsplus_GetSurroundUpmixFailureDiagnostic(
              &failure_code, &failure_stage, &failure_av_error) == 0 &&
