@@ -27,6 +27,7 @@ function deferred() {
 const context = {
   surroundUpmixFailed: false,
   surroundUpmixRequestPending: false,
+  surroundUpmixRequestGeneration: 0,
   surroundUpmixLastStatus: 3,
   surroundUpmixFailureReason: null,
   surroundUpmixFailureDiagnostic: null,
