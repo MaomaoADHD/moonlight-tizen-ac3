@@ -82,6 +82,11 @@ public:
   std::shared_ptr<OpusDolbyTranscodeControl> GetControl() const {
     return m_Control;
   }
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+  const SurroundUpmixFilter::Diagnostics& GetUpmixFilterDiagnosticsForTest() const;
+  bool IsUpmixEffectivelyEnabledForTest() const;
+  bool WasUpmixStateAppliedForTest() const { return m_LastUpmixStateApplied; }
+#endif
 
 private:
   Configuration m_Configuration;
@@ -96,4 +101,7 @@ private:
   bool m_HaveInputPts = false;
   bool m_HaveOutputPts = false;
   bool m_Initialized = false;
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+  bool m_LastUpmixStateApplied = false;
+#endif
 };
