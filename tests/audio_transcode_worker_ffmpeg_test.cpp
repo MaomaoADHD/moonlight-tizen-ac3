@@ -26,8 +26,18 @@ using namespace std::chrono_literals;
 static std::mutex g_UpmixCompletionMutex;
 static std::vector<std::pair<uint64_t, bool>> g_UpmixCompletions;
 static OpusDolbyTranscodeControl* g_StaleControlForRollback = nullptr;
+static OpusDolbyTranscodeControl* g_FirstAttemptControl = nullptr;
+static std::atomic<int> g_UpmixTestPhase{0};
 
 void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
+  // Model the UI's first-attempt timeout rollback after the first transition
+  // has reached the processing path. The next worker iteration must apply
+  // the rollback before a later retry is issued.
+  if (requestToken == 101 && success && g_FirstAttemptControl) {
+    g_FirstAttemptControl->RequestUpmixEnabled(false, 102, kSessionId, 42);
+    g_UpmixTestPhase.store(1, std::memory_order_release);
+    success = false;
+  }
   if (requestToken == 103 && !success && g_StaleControlForRollback) {
     g_StaleControlForRollback->RequestUpmixEnabled(false, 0, 0, 0);
   }
@@ -37,7 +47,7 @@ void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
 
 namespace {
 constexpr int kSampleRate = 48000;
-constexpr int kSamplesPerPacket = 960;
+constexpr int kSamplesPerPacket = 240;
 constexpr uint64_t kSessionId = 0x12345678;
 
 struct ProcessTiming {
@@ -60,6 +70,7 @@ struct ProcessTiming {
   int filterSinkResult = 0;
   bool upmixStateApplied = false;
   bool effectiveUpmixEnabled = false;
+  int upmixTestPhase = 0;
   uint64_t generation = 0;
 };
 
@@ -160,6 +171,7 @@ public:
       timing.filterSinkResult = filter.lastSinkResult;
       timing.upmixStateApplied = dolby->WasUpmixStateAppliedForTest();
       timing.effectiveUpmixEnabled = dolby->IsUpmixEffectivelyEnabledForTest();
+      timing.upmixTestPhase = g_UpmixTestPhase.load(std::memory_order_acquire);
       if (requestTokenAtStart == 101 && timing.upmixStateApplied) {
         const int64_t issuedAt = audit_->request101IssuedAtNs.load(std::memory_order_acquire);
         if (issuedAt > 0) {
@@ -389,7 +401,7 @@ int DecodeEac3(const std::vector<std::vector<uint8_t>>& packets) {
 int main() {
   MeasureStandaloneSurroundFilter(false);
   MeasureStandaloneSurroundFilter(true);
-  Fixture fixture = MakeFixture(35);
+  Fixture fixture = MakeFixture(600);
   auto audit = std::make_shared<Audit>();
   auto control = std::make_shared<OpusDolbyTranscodeControl>();
   auto processor = std::make_unique<OpusDolbyTranscodeProcessor>(
@@ -415,27 +427,25 @@ int main() {
         return true;
       }, limits);
 
+  g_FirstAttemptControl = control.get();
   assert(worker.Start());
   for (size_t i = 0; i < fixture.packets.size(); ++i) {
     AudioTranscodeInput input;
     input.data = fixture.packets[i];
-    input.ptsUs = static_cast<int64_t>(i % 15) * 20000;
-    input.sessionId = i < 30 ? kSessionId : kSessionId + 1;
-    input.generation = i < 30 ? 42 : 43;
+    input.ptsUs = static_cast<int64_t>(i) * 5000;
+    input.sessionId = i < 550 ? kSessionId : kSessionId + 1;
+    input.generation = i < 550 ? 42 : 43;
     input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
-    std::this_thread::sleep_for(20ms);
-    if (i == 9) {
+    std::this_thread::sleep_for(5ms);
+    if (i == 99) {
       audit->upmixRequested.store(true, std::memory_order_release);
       audit->request101IssuedAtNs.store(SteadyNowNs(), std::memory_order_release);
       control->RequestUpmixEnabled(true, 101, kSessionId, 42);
     }
-    if (i == 19) {
-      audit->upmixRequested.store(false, std::memory_order_release);
-      control->RequestUpmixEnabled(false, 102, kSessionId, 42);
-    }
-    if (i == 24) {
+    if (i == 299) {
       audit->upmixRequested.store(true, std::memory_order_release);
+      g_UpmixTestPhase.store(2, std::memory_order_release);
       control->RequestUpmixEnabled(true, 104, kSessionId, 42);
     }
   }
@@ -466,6 +476,8 @@ int main() {
     size_t firstUpmixOutputPackets = 0;
     ProcessTiming firstUpmixTiming{};
     bool sawUpmix = false;
+    size_t retryUpmixOutputPackets = 0;
+    size_t retryUpmixProcessCalls = 0;
     uint64_t finalFilterInitializeCalls = 0;
     uint64_t finalFilterInitializeFailures = 0;
     uint64_t sameSessionFilterInitializeCalls = 0;
@@ -476,6 +488,10 @@ int main() {
       if (timing.generation == 42) {
         sameSessionFilterInitializeCalls = timing.filterInitializeCalls;
         sameSessionFilterInitializeFailures = timing.filterInitializeFailures;
+      }
+      if (timing.upmixTestPhase == 2 && timing.effectiveUpmixEnabled) {
+        ++retryUpmixProcessCalls;
+        retryUpmixOutputPackets += timing.outputPackets;
       }
       if (!timing.upmixRequested) {
         maxBeforeWall = std::max(maxBeforeWall, timing.wallUs);
@@ -494,6 +510,8 @@ int main() {
       maxUpmixCpu = std::max(maxUpmixCpu, timing.threadCpuUs);
     }
     assert(sawUpmix);
+    assert(retryUpmixProcessCalls > 0);
+    assert(retryUpmixOutputPackets > 0);
     std::printf(
       "PROCESS-TIMING us: bypass(max wall=%lld cpu=%lld); "
       "upmix(first wall=%lld cpu=%lld success=%d output-packets=%zu "
@@ -544,7 +562,9 @@ int main() {
   {
     std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
-      std::make_pair(uint64_t{101}, true)) != g_UpmixCompletions.end());
+      std::make_pair(uint64_t{101}, false)) != g_UpmixCompletions.end());
+    assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
+      std::make_pair(uint64_t{102}, true)) != g_UpmixCompletions.end());
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
       std::make_pair(uint64_t{102}, true)) != g_UpmixCompletions.end());
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
@@ -570,6 +590,7 @@ int main() {
   staleWorker.Stop();
   staleWorker.WaitForRetirement();
   g_StaleControlForRollback = nullptr;
+  g_FirstAttemptControl = nullptr;
   {
     std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
