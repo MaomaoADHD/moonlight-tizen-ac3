@@ -90,6 +90,36 @@ static void ClearFfmpegAudioConversion() {
   s_FfmpegAudioOutputChannels.store(0, std::memory_order_relaxed);
 }
 
+static void LogAudioTranscodeWorkerStatistics(
+    const char* route, const AudioTranscodeWorker::Statistics& stats) {
+  // One summary per retired session makes real-device measurements available
+  // without polling or introducing work on the receive thread.
+  emscripten_log(EM_LOG_CONSOLE,
+    "Audio transcode %s: input accepted=%llu processed=%llu dropped(capacity=%llu age=%llu); "
+    "output produced=%llu delivered=%llu dropped(age=%llu generation=%llu); "
+    "failures(process=%llu delivery=%llu); generation resets=%llu reset failures=%llu; "
+    "max input age=%llu us, FFmpeg=%llu us, output age=%llu us, EMSS append=%llu us, "
+    "source-to-append-complete=%llu us",
+    route,
+    static_cast<unsigned long long>(stats.inputAccepted),
+    static_cast<unsigned long long>(stats.inputProcessed),
+    static_cast<unsigned long long>(stats.inputDroppedCapacity),
+    static_cast<unsigned long long>(stats.inputDroppedAge),
+    static_cast<unsigned long long>(stats.outputProduced),
+    static_cast<unsigned long long>(stats.outputDelivered),
+    static_cast<unsigned long long>(stats.outputDroppedAge),
+    static_cast<unsigned long long>(stats.outputDroppedGeneration),
+    static_cast<unsigned long long>(stats.processingFailures),
+    static_cast<unsigned long long>(stats.deliveryFailures),
+    static_cast<unsigned long long>(stats.generationResets),
+    static_cast<unsigned long long>(stats.generationResetFailures),
+    static_cast<unsigned long long>(stats.maxInputAgeAtProcessStartUs),
+    static_cast<unsigned long long>(stats.maxProcessDurationUs),
+    static_cast<unsigned long long>(stats.maxOutputAgeAtDeliveryStartUs),
+    static_cast<unsigned long long>(stats.maxDeliveryDurationUs),
+    static_cast<unsigned long long>(stats.maxInputToDeliveryCompleteUs));
+}
+
 bool AudDecHasMultichannelInput() {
   return s_HostAudioInputChannels.load(std::memory_order_acquire) >= 6;
 }
@@ -332,6 +362,9 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
       [](uint64_t token, bool success) {
         AudDecCompleteSurroundUpmixRequestForPacket(
           static_cast<int>(token), success);
+      },
+      [](const AudioTranscodeWorker::Statistics& stats) {
+        LogAudioTranscodeWorkerStatistics("Opus->E-AC-3", stats);
       });
 
     if (!worker->Start()) {
@@ -478,6 +511,9 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
         limits,
         [](uint64_t token, bool success) {
           AudDecCompleteSurroundUpmixRequestForPacket(static_cast<int>(token), success);
+        },
+        [](const AudioTranscodeWorker::Statistics& stats) {
+          LogAudioTranscodeWorkerStatistics("Opus->PCM", stats);
         });
       if (!worker->Start()) return -1;
       auto previous = std::atomic_exchange_explicit(&s_OpusPcmWorker, worker, std::memory_order_acq_rel);
