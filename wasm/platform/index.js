@@ -8966,8 +8966,10 @@ function getStreamMenuOptions(surroundStatus) {
           var enable = !(surroundStatus & 4);
           var isWmpEngine = isNativeApplicationBackendRequired() ||
             window._activeStreamingEngine === 'ESPLUSPLAYER';
-          return setSurroundUpmixEnabled(enable).then(function() {
-            snackbarLog(enable ? 'Audio upmix enabled' : 'Audio upmix disabled');
+          return setSurroundUpmixEnabled(enable).then(function(result) {
+            if (result !== null) {
+              snackbarLog(enable ? 'Audio upmix enabled' : 'Audio upmix disabled');
+            }
           }).catch(function() {
             // WMP reports terminal processing failures through its native failure event.
             // EMSS has no equivalent event, so report its rejected request here.
@@ -9094,19 +9096,17 @@ function setSurroundUpmixEnabled(enabled) {
   });
 
   return request.then(function(result) {
-    if (requestGeneration === surroundUpmixRequestGeneration) {
-      surroundUpmixLastStatus = enabled
-        ? (surroundUpmixLastStatus | 4)
-        : (surroundUpmixLastStatus & ~4);
-      surroundUpmixRequestPending = false;
-      updateSurroundUpmixButton();
-    }
+    if (requestGeneration !== surroundUpmixRequestGeneration) return null;
+    surroundUpmixLastStatus = enabled
+      ? (surroundUpmixLastStatus | 4)
+      : (surroundUpmixLastStatus & ~4);
+    surroundUpmixRequestPending = false;
+    updateSurroundUpmixButton();
     return result;
   }, function(error) {
-    if (requestGeneration === surroundUpmixRequestGeneration) {
-      surroundUpmixRequestPending = false;
-      updateSurroundUpmixButton();
-    }
+    if (requestGeneration !== surroundUpmixRequestGeneration) return null;
+    surroundUpmixRequestPending = false;
+    updateSurroundUpmixButton();
     throw error;
   });
 }
