@@ -25,6 +25,7 @@ int main() {
 
   auto lease = context->AcquireDelivery();
   assert(lease);
+  assert(lease.OwnsResource(track.get()));
   assert(lease.Generation() == 19);
   assert(lease.SessionId() == 731);
 
