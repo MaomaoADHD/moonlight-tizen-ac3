@@ -11,6 +11,7 @@
 #include <pthread.h>
 #include "opus_multistream.h"
 #include "opus_eac3_transcoder.h"
+#include "wmp_opus_eac3_worker.h"
 #include "dolby_pcm_decoder.h"
 #include "engine_pulseaudio.h"
 #include "mlengine.h"
@@ -64,7 +65,7 @@ static int audio_set_pcm_decoder_upmix(int enabled)
 
 static int audio_set_opus_eac3_upmix(int enabled)
 {
-    return opus_eac3_transcoder_set_upmix_enabled(enabled != 0);
+    return wmp_opus_eac3_worker_set_upmix_enabled(enabled != 0);
 }
 
 /* Publish one active FFmpeg converter and the function that controls its filter.
@@ -770,15 +771,9 @@ static void audio_surround_upmix_failure_diagnostic(
             *failure_code != 0) return;
     }
     if (s_opus_eac3_transcoding) {
-        if (opus_eac3_transcoder_get_upmix_failure_diagnostic(
+        if (wmp_opus_eac3_worker_get_upmix_failure_diagnostic(
                 failure_code, failure_stage, failure_av_error) == 0 &&
             *failure_code != 0) return;
-        /* Keep the legacy getter as a fallback for older native engines and
-         * harnesses that implement only the original code/count ABI. */
-        *failure_stage = 0;
-        *failure_av_error = 0;
-        if (opus_eac3_transcoder_get_upmix_failure(
-                failure_code, &failure_count) == 0 && *failure_code != 0) return;
     }
 }
 
@@ -860,6 +855,11 @@ static void audio_surround_upmix_complete(uint64_t request_id, int success)
     ml_engine_notify_surround_upmix_applied(request_id, enabled, success);
 }
 
+void wmp_audio_transcode_upmix_complete(uint64_t request_id, int success)
+{
+    audio_surround_upmix_complete(request_id, success);
+}
+
 int AudEsplus_SetSurroundUpmixEnabled(int enabled, uint64_t request_id)
 {
     uint64_t expected = 0;
@@ -888,6 +888,13 @@ int AudEsplus_SetSurroundUpmixEnabled(int enabled, uint64_t request_id)
     }
 
     __atomic_store_n(&s_surround_upmix_request_id, request_id, __ATOMIC_RELEASE);
+    if (s_opus_eac3_transcoding &&
+        wmp_opus_eac3_worker_set_upmix_request_id(request_id) != 0) {
+        __atomic_store_n(&s_surround_upmix_request_id, 0, __ATOMIC_RELEASE);
+        audio_apply_upmix_state(previous, previous);
+        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        return 0;
+    }
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     return 1;
 }
@@ -1051,7 +1058,7 @@ void AudEsplus_SetAudioPlaybackMode(int mode)
     __atomic_store_n(&s_surround_upmix_enabled, 0, __ATOMIC_RELEASE);
     opus_fallback_decoder_destroy();
     s_dolby_software_active = 0;
-    opus_eac3_transcoder_cleanup();
+    wmp_opus_eac3_worker_stop();
     s_opus_eac3_transcoding = 0;
     s_opus_fallback_ffmpeg_active = 0;
     s_opus_ffmpeg_active = 0;
@@ -1326,7 +1333,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     if ((s_audio_playback_mode == ML_ENGINE_AUDIO_PLAYBACK_DIRECT ||
          s_audio_playback_mode == ML_ENGINE_AUDIO_PLAYBACK_MOONLIGHT_PCM) &&
         !s_dolby && s_dolby_passthrough_enabled) {
-        if (opus_eac3_transcoder_init(config, s_channel_count) != 0) {
+        if (wmp_opus_eac3_worker_start(config, s_channel_count, 500000u) != 0) {
             ALOG("Cannot adapt the host Opus fallback to E-AC-3 for %d channels; refusing an Opus output while Dolby is requested\n",
                  s_channel_count);
             esplus_audio_registration_complete(0);
@@ -1497,6 +1504,22 @@ static void ar_cleanup(void)
     __atomic_store_n(&esplus_stats.audio_transcode_latency_us, 0, __ATOMIC_RELAXED);
 }
 
+int wmp_audio_submit_transcoded_packet(const uint8_t *data,
+                                       uint32_t size,
+                                       uint64_t duration_ns)
+{
+    wmp_esplus_packet_t packet;
+    if (!data || size == 0 || duration_ns == 0) return -1;
+    memset(&packet, 0, sizeof(packet));
+    packet.type = WMP_ESPLUS_STREAM_AUDIO;
+    packet.data = data;
+    packet.size = size;
+    packet.duration_ns = duration_ns;
+    packet.pts_ns = 0;
+    audio_submit_or_queue(&packet, 5);
+    return 0;
+}
+
 static void ar_decodePlay(char *data, int len)
 {
     wmp_esplus_packet_t packet;
@@ -1628,46 +1651,22 @@ static void ar_decodePlay(char *data, int len)
     }
 
     if (s_opus_eac3_transcoding) {
-        const uint8_t *encoded_data[8];
-        int encoded_sizes[8];
-        int encoded_count = 0;
-        int frame_samples;
-        int i;
-        int collect_transcode_stats =
+        const int collect_transcode_stats =
             __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
         if (__atomic_load_n(&s_opus_eac3_failed, __ATOMIC_ACQUIRE)) goto producer_done;
-        if (opus_eac3_transcoder_process((const uint8_t *)data, len,
-                collect_transcode_stats, encoded_data, encoded_sizes, 8, &encoded_count) != 0) {
+        if (wmp_opus_eac3_worker_submit((const uint8_t *)data, len,
+                collect_transcode_stats) != 0) {
             audio_surround_upmix_complete(upmix_request_id, 0);
             audio_clear_ffmpeg_conversion();
             __atomic_store_n(&s_opus_eac3_failed, 1, __ATOMIC_RELEASE);
-            ALOG("FFmpeg OPUS -> E-AC-3 transcode failed; terminating the audio renderer\n");
+            ALOG("Native OPUS -> E-AC-3 worker is unavailable; terminating the audio renderer\\n");
             LiReportVideoRendererError();
             goto producer_done;
         }
-        frame_samples = opus_eac3_transcoder_frame_samples();
-        if (frame_samples <= 0) {
-            audio_surround_upmix_complete(upmix_request_id, 0);
-            audio_clear_ffmpeg_conversion();
-            __atomic_store_n(&s_opus_eac3_failed, 1, __ATOMIC_RELEASE);
-            ALOG("FFmpeg E-AC-3 encoder returned an invalid frame size\n");
-            LiReportVideoRendererError();
-            goto producer_done;
-        }
-        audio_surround_upmix_complete(upmix_request_id, 1);
         if (collect_transcode_stats &&
             __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
             __atomic_store_n(&esplus_stats.audio_transcode_latency_us,
-                opus_eac3_transcoder_average_latency_us(), __ATOMIC_RELAXED);
-        for (i = 0; i < encoded_count; ++i) {
-            memset(&packet, 0, sizeof(packet));
-            packet.type = WMP_ESPLUS_STREAM_AUDIO;
-            packet.data = encoded_data[i];
-            packet.size = (uint32_t)encoded_sizes[i];
-            packet.duration_ns = (uint64_t)frame_samples * 1000000000ull / DOLBY_SAMPLE_RATE;
-            packet.pts_ns = 0; /* Assigned in FIFO order from accepted packet durations. */
-            audio_submit_or_queue(&packet, 5);
-        }
+                wmp_opus_eac3_worker_average_latency_us(), __ATOMIC_RELAXED);
         goto producer_done;
     }
 
