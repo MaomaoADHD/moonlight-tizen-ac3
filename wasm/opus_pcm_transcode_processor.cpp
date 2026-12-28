@@ -32,13 +32,13 @@ bool OpusPcmTranscodeProcessor::Initialize() {
   }
   // Cleanup resets decoder controls. Reapply the latest requested value after
   // every generation reinitialization; a concurrent later request remains pending.
-  m_Control->m_UpmixChangePending.exchange(false, std::memory_order_acq_rel);
   const uint64_t initialRequestToken = m_Control->GetRequestToken();
-  const bool initialRequestAccepted = m_Decoder->SetUpmixEnabled(
-      m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
-  if (initialRequestToken != 0 &&
-      initialRequestToken == m_Control->GetRequestToken()) {
-    m_Control->SetRequestAccepted(initialRequestAccepted);
+  if (initialRequestToken != 0) {
+    m_Control->m_UpmixChangePending.store(true, std::memory_order_release);
+  } else {
+    m_Control->m_UpmixChangePending.exchange(false, std::memory_order_acq_rel);
+    m_Decoder->SetUpmixEnabled(
+        m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   }
   m_NextOutputPtsUs = 0;
   m_SourceArrivedAt = {};
@@ -57,7 +57,21 @@ bool OpusPcmTranscodeProcessor::Process(
     return false;
   }
 
-  if (m_Control->m_UpmixChangePending.exchange(
+  bool deferUpmixRequest = false;
+  const uint64_t pendingRequestToken = m_Control->GetRequestToken();
+  if (pendingRequestToken != 0) {
+    const uint64_t requestGeneration = m_Control->GetRequestGeneration();
+    const int32_t requestSessionId = m_Control->GetRequestSessionId();
+    if (input.generation < requestGeneration) {
+      deferUpmixRequest = true;
+    } else if (input.generation > requestGeneration ||
+               input.sessionId != requestSessionId) {
+      AudDecCompleteSurroundUpmixRequest(pendingRequestToken, false);
+      m_Control->ClearRequestToken(pendingRequestToken);
+    }
+  }
+
+  if (!deferUpmixRequest && m_Control->m_UpmixChangePending.exchange(
         false, std::memory_order_acq_rel)) {
     const uint64_t requestedToken = m_Control->GetRequestToken();
     const bool requestedEnabled =
@@ -73,8 +87,10 @@ bool OpusPcmTranscodeProcessor::Process(
       m_Control->m_UpmixChangePending.store(true, std::memory_order_release);
     }
   }
-  const uint64_t upmixRequestToken = m_Control->GetRequestToken();
-  const bool upmixRequestAccepted = m_Control->IsRequestAccepted();
+  const uint64_t upmixRequestToken =
+    deferUpmixRequest ? 0 : m_Control->GetRequestToken();
+  const bool upmixRequestAccepted =
+    !deferUpmixRequest && m_Control->IsRequestAccepted();
 
   if (!m_HaveSourceArrival) {
     m_SourceArrivedAt = input.arrivedAt;
