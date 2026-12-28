@@ -1096,7 +1096,8 @@ int getSurroundUpmixStatus() {
   int status = visible ? 1 : 0;
   if (available) status |= 2;
   if (g_Instance->IsSurroundUpmixEnabled()) status |= 4;
-  if (g_SurroundUpmixRequestToken.load(std::memory_order_acquire) != 0) status |= 8;
+  if (g_SurroundUpmixRequestToken.load(std::memory_order_acquire) != 0 ||
+      g_SurroundUpmixCallbackId.load(std::memory_order_acquire) != -1) status |= 8;
   return status;
 }
 
@@ -1106,21 +1107,25 @@ void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
   if (!g_SurroundUpmixRequestToken.compare_exchange_strong(
         expectedToken, 0, std::memory_order_acq_rel)) return;
 
-  const int callbackId = g_SurroundUpmixCallbackId.exchange(
-    -1, std::memory_order_acq_rel);
-  if (callbackId <= 0) return;
+  // Keep the request slot reserved until its result and any rollback have been
+  // published. Otherwise a new request could race the old operation's cleanup.
+  int callbackId = g_SurroundUpmixCallbackId.load(std::memory_order_acquire);
+  if (callbackId <= 0 ||
+      !g_SurroundUpmixCallbackId.compare_exchange_strong(
+        callbackId, -2, std::memory_order_acq_rel)) return;
 
+  const bool requested = g_SurroundUpmixRequested.load(std::memory_order_acquire);
+  const bool previous = g_SurroundUpmixPreviousEnabled.load(std::memory_order_acquire);
   if (success && g_Instance != nullptr) {
-    const bool enabled = g_SurroundUpmixRequested.load(std::memory_order_acquire);
-    g_Instance->SetSurroundUpmixEnabled(enabled);
+    g_Instance->SetSurroundUpmixEnabled(requested);
     PostPromiseMessageAsync(callbackId, "resolve", "applied");
   } else {
     // Restore the last confirmed state. The control object publishes this
     // change immediately; the FFmpeg owner applies it on its next iteration.
-    AudDecSetSurroundUpmixEnabled(
-      g_SurroundUpmixPreviousEnabled.load(std::memory_order_acquire), 0);
+    AudDecSetSurroundUpmixEnabled(previous, 0);
     PostPromiseMessageAsync(callbackId, "reject", "audio_processing_rejected");
   }
+  g_SurroundUpmixCallbackId.store(-1, std::memory_order_release);
 }
 
 void AudDecCompleteSurroundUpmixRequest(bool success) {
