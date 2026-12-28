@@ -170,10 +170,10 @@ def main() -> int:
     # of the decoder's sample-processing path being checked against the baseline.
     candidate_direct = candidate_direct.split(
         "  // Report two distinct facts:", 1
-    )[0]
+    )[0] + "  return true;\\n}\\n"
     baseline_direct = baseline_direct.split(
-        "  // A valid packet may produce no decoded samples yet.", 1
-    )[0]
+        "  // A valid Opus packet may produce no output yet", 1
+    )[0] + "  return true;\\n}\\n"
     candidate_direct = "\n".join(
         line for line in candidate_direct.splitlines()
         if not line.lstrip().startswith("//")

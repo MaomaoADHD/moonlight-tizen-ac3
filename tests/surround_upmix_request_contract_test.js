@@ -16,6 +16,7 @@ const pcmProcessor = read('wasm/opus_pcm_transcode_processor.cpp');
 const dolbyTranscoder = read('wasm/opus_dolby_transcoder.cpp');
 const pcmDecoder = read('wasm/dolby_decoder.cpp');
 const player = read('wasm/wasmplayer.cpp');
+const buildEngineScript = read('wmp/engine/mlclient/build-engine-so.sh');
 
 assert.match(main, /emscripten_async_call\(SurroundUpmixRequestTimeout, timeout, 2000\)/,
   'the two-second timeout must run independently of the audio worker');
@@ -25,6 +26,10 @@ assert.match(main, /g_SurroundUpmixRequestMutex/,
   'request completion and rollback must be serialized against retries');
 assert.match(main, /g_SurroundUpmixCallbackId\.store\(-1/,
   'the request slot must be released after its response is published');
+assert.doesNotMatch(buildEngineScript, /ml_engine_get_audio_transcode_buffer_utilization_percent/,
+  'the ABI check must not require the removed standalone transcode metric getter');
+assert.doesNotMatch(buildEngineScript, /ml_engine_get_surround_upmix_status/,
+  'the ABI check must not require the removed backend status getter');
 
 assert.doesNotMatch(audio, /completionToken\s*=|AudDecCompleteSurroundUpmixRequestForPacket/,
   'the EMSS upmix request must not be attached to an Opus input packet');
