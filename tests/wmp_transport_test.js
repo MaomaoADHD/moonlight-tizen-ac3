@@ -1634,7 +1634,8 @@ vm.runInNewContext(source, transportContext);
   assert.deepStrictEqual(
     foregroundCommands,
     ['probe_esplus', 'make_cert',
-      'start_session', 'start_session', 'probe_esplus', 'stop_session', 'toggle_stats'],
+      'start_session', 'start_session', 'set_surround_upmix_enabled',
+      'probe_esplus', 'stop_session', 'toggle_stats'],
     'foreground functional commands must retain their relative order independently of lifecycle pings and passive diagnostic polling'
   );
   assert.ok(pendingMessages.some(message => message.command === 'get_new_logs'),
