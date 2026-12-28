@@ -1,6 +1,7 @@
 #include "audio_transcode_worker.hpp"
 
 #include <utility>
+#include <vector>
 
 AudioTranscodeWorker::AudioTranscodeWorker(
     std::unique_ptr<AudioTranscodeProcessor> processor, Delivery delivery)
@@ -20,6 +21,13 @@ AudioTranscodeWorker::AudioTranscodeWorker(
 
 AudioTranscodeWorker::~AudioTranscodeWorker() {
   Stop();
+}
+
+void AudioTranscodeWorker::Complete(
+    const std::shared_ptr<State>& state, uint64_t token, bool success) {
+  if (token != 0 && state->completion) {
+    state->completion(token, success);
+  }
 }
 
 bool AudioTranscodeWorker::Start() {
@@ -47,14 +55,28 @@ bool AudioTranscodeWorker::Start() {
 void AudioTranscodeWorker::Stop() {
   auto state = m_State;
   if (!state) return;
+
+  std::vector<uint64_t> cancelledTokens;
+  Completion completion;
   {
     std::lock_guard<std::mutex> lock(state->mutex);
     state->accepting = false;
     state->stopRequested = true;
     state->deliveryValid = false;
+    completion = state->completion;
+    for (const auto& input : state->inputQueue) {
+      if (input.completionToken != 0) {
+        cancelledTokens.push_back(input.completionToken);
+      }
+    }
     state->inputQueue.clear();
   }
   state->changed.notify_all();
+
+  // Completion may dispatch to JS. Never invoke it while holding worker mutex.
+  if (completion) {
+    for (uint64_t token : cancelledTokens) completion(token, false);
+  }
 }
 
 void AudioTranscodeWorker::WaitForRetirement() {
@@ -65,39 +87,61 @@ void AudioTranscodeWorker::WaitForRetirement() {
 }
 
 bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
-  if (input.data.empty()) return false;
+  auto state = m_State;
   if (input.arrivedAt.time_since_epoch().count() == 0) {
     input.arrivedAt = Clock::now();
   }
 
-  auto state = m_State;
+  const uint64_t token = input.completionToken;
+  bool accepted = false;
+  bool droppedAge = false;
+  std::vector<uint64_t> evictedTokens;
+  Completion completion;
   const auto now = Clock::now();
-  std::lock_guard<std::mutex> lock(state->mutex);
-  if (!state->accepting || state->stopRequested) return false;
 
-  if (now - input.arrivedAt >= state->limits.inputMaxAge) {
-    ++state->statistics.inputDroppedAge;
-    return false;
+  {
+    std::lock_guard<std::mutex> lock(state->mutex);
+    completion = state->completion;
+    if (state->accepting && !state->stopRequested &&
+        !input.data.empty()) {
+      if (now - input.arrivedAt >= state->limits.inputMaxAge) {
+        ++state->statistics.inputDroppedAge;
+        droppedAge = true;
+      } else {
+        // Expire old pending Opus first. Never wait for FFmpeg or EMSS here.
+        while (!state->inputQueue.empty() &&
+               now - state->inputQueue.front().arrivedAt >= state->limits.inputMaxAge) {
+          if (state->inputQueue.front().completionToken != 0) {
+            evictedTokens.push_back(state->inputQueue.front().completionToken);
+          }
+          state->inputQueue.pop_front();
+          ++state->statistics.inputDroppedAge;
+        }
+
+        // A hard count cap is only a memory-safety backstop. Under normal
+        // packet rates the age policy is expected to govern queue turnover first.
+        while (state->inputQueue.size() >= state->limits.inputMaxPackets) {
+          if (state->inputQueue.front().completionToken != 0) {
+            evictedTokens.push_back(state->inputQueue.front().completionToken);
+          }
+          state->inputQueue.pop_front();
+          ++state->statistics.inputDroppedCapacity;
+        }
+
+        state->inputQueue.push_back(std::move(input));
+        ++state->statistics.inputAccepted;
+        accepted = true;
+      }
+    }
   }
 
-  // Expire old pending Opus first. Never wait for FFmpeg or EMSS here.
-  while (!state->inputQueue.empty() &&
-         now - state->inputQueue.front().arrivedAt >= state->limits.inputMaxAge) {
-    state->inputQueue.pop_front();
-    ++state->statistics.inputDroppedAge;
+  if (completion) {
+    for (uint64_t evicted : evictedTokens) completion(evicted, false);
+    if (!accepted && token != 0) completion(token, false);
   }
-
-  // A hard count cap is only a memory-safety backstop. Under normal packet
-  // rates the age policy is expected to govern queue turnover first.
-  while (state->inputQueue.size() >= state->limits.inputMaxPackets) {
-    state->inputQueue.pop_front();
-    ++state->statistics.inputDroppedCapacity;
-  }
-
-  state->inputQueue.push_back(std::move(input));
-  ++state->statistics.inputAccepted;
-  state->changed.notify_one();
-  return true;
+  if (accepted) state->changed.notify_one();
+  (void)droppedAge;
+  return accepted;
 }
 
 AudioTranscodeWorker::Statistics AudioTranscodeWorker::GetStatistics() const {
@@ -109,15 +153,19 @@ AudioTranscodeWorker::Statistics AudioTranscodeWorker::GetStatistics() const {
 void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
   // Transfer processor ownership to this thread before any FFmpeg operation.
   auto processor = std::move(state->processor);
-  const bool initialized = processor && processor->Initialize();
+  bool processorReady = processor && processor->Initialize();
   {
     std::lock_guard<std::mutex> lock(state->mutex);
-    state->initializationSucceeded = initialized;
+    state->initializationSucceeded = processorReady;
     state->initializationComplete = true;
   }
   state->changed.notify_all();
 
-  if (initialized) {
+  bool haveGeneration = false;
+  int32_t activeSessionId = 0;
+  uint64_t activeGeneration = 0;
+
+  if (processorReady) {
     for (;;) {
       AudioTranscodeInput input;
       {
@@ -133,9 +181,42 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
       // Recheck age at dequeue: a packet can become stale while waiting for
       // the previous FFmpeg operation or synchronous EMSS AppendPacket().
       if (Clock::now() - input.arrivedAt >= state->limits.inputMaxAge) {
-        std::lock_guard<std::mutex> lock(state->mutex);
-        ++state->statistics.inputDroppedAge;
+        {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          ++state->statistics.inputDroppedAge;
+        }
+        Complete(state, input.completionToken, false);
         continue;
+      }
+
+      // A new track generation must never inherit decoder/encoder delay or
+      // PCM retained by the previous session. Reset is performed only here,
+      // on the FFmpeg owner thread, before processing the first new packet.
+      const bool generationChanged = haveGeneration &&
+          (input.sessionId != activeSessionId ||
+           input.generation != activeGeneration);
+      if (generationChanged || !processorReady) {
+        processor->Cleanup();
+        processorReady = processor->Initialize();
+        {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          if (processorReady) {
+            ++state->statistics.generationResets;
+          } else {
+            ++state->statistics.generationResetFailures;
+          }
+        }
+        if (!processorReady) {
+          Complete(state, input.completionToken, false);
+          continue;
+        }
+        haveGeneration = false;
+      }
+
+      if (!haveGeneration) {
+        activeSessionId = input.sessionId;
+        activeGeneration = input.generation;
+        haveGeneration = true;
       }
 
       std::vector<AudioTranscodeOutput> output;
@@ -144,20 +225,43 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
           std::lock_guard<std::mutex> lock(state->mutex);
           ++state->statistics.processingFailures;
         }
-        if (input.completionToken != 0 && state->completion) {
-          state->completion(input.completionToken, false);
-        }
+        Complete(state, input.completionToken, false);
         continue;
       }
 
       // No output queue and no delivery thread: deliver every access unit
-      // synchronously on the FFmpeg-owner thread. Completion is reported only
-      // after every access unit produced for this input has been accepted.
-      bool hasDeliverableOutput = false;
+      // synchronously on the FFmpeg-owner thread. A successful decode that
+      // produces no output still completes its request (e.g. decoder delay).
       bool allOutputDelivered = true;
       for (auto& packet : output) {
         if (packet.data.empty() || packet.durationUs <= 0) continue;
-        hasDeliverableOutput = true;
+
+        {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          ++state->statistics.outputProduced;
+        }
+
+        // The input age budget covers the whole input->process->delivery path.
+        // Never start an EMSS append for a result whose source packet is stale.
+        if (Clock::now() - input.arrivedAt >= state->limits.inputMaxAge) {
+          {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            ++state->statistics.outputDroppedAge;
+          }
+          allOutputDelivered = false;
+          break;
+        }
+
+        if (packet.sessionId != input.sessionId ||
+            packet.generation != input.generation) {
+          {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            ++state->statistics.outputDroppedGeneration;
+          }
+          allOutputDelivered = false;
+          break;
+        }
+
         if (packet.producedAt.time_since_epoch().count() == 0) {
           packet.producedAt = Clock::now();
         }
@@ -165,7 +269,6 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         Delivery delivery;
         {
           std::lock_guard<std::mutex> lock(state->mutex);
-          ++state->statistics.outputProduced;
           if (!state->deliveryValid || state->stopRequested) {
             allOutputDelivered = false;
             break;
@@ -173,7 +276,6 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
 
           // This is the delivery admission point. If Stop() wins the mutex
           // first, no new callback starts. Otherwise this call is in flight.
-          state->deliveryActive = true;
           delivery = state->delivery;
         }
 
@@ -181,19 +283,16 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         if (!delivered) allOutputDelivered = false;
         {
           std::lock_guard<std::mutex> lock(state->mutex);
-          state->deliveryActive = false;
           if (delivered) {
             ++state->statistics.outputDelivered;
           } else {
             ++state->statistics.deliveryFailures;
           }
         }
-        state->changed.notify_all();
         if (!delivered) break;
       }
-      if (hasDeliverableOutput && input.completionToken != 0 && state->completion) {
-        state->completion(input.completionToken, allOutputDelivered);
-      }
+
+      Complete(state, input.completionToken, allOutputDelivered);
     }
   }
 
