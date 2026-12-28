@@ -10,14 +10,14 @@ AudioTranscodeWorker::AudioTranscodeWorker(
 
 AudioTranscodeWorker::AudioTranscodeWorker(
     std::unique_ptr<AudioTranscodeProcessor> processor, Delivery delivery,
-    Limits limits, Completion completion) {
+    Limits limits, Completion completion, Retirement retirement) {
   if (limits.inputMaxPackets == 0) limits.inputMaxPackets = 1;
   if (limits.inputMaxAge.count() < 0) {
     limits.inputMaxAge = std::chrono::microseconds::zero();
   }
   m_State = std::make_shared<State>(
       std::move(processor), std::move(delivery), limits,
-      std::move(completion));
+      std::move(completion), std::move(retirement));
 }
 
 AudioTranscodeWorker::~AudioTranscodeWorker() {
@@ -252,6 +252,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         state->statistics.totalProcessDurationUs += duration;
         state->statistics.maxProcessDurationUs =
             std::max(state->statistics.maxProcessDurationUs, duration);
+        ++state->statistics.inputProcessed;
         if (!processed) ++state->statistics.processingFailures;
       }
       if (!processed) {
@@ -365,11 +366,29 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
     processor.reset();
   }
 
+  Statistics finalStatistics;
+  Retirement retirement;
   {
     std::lock_guard<std::mutex> lock(state->mutex);
     state->accepting = false;
     state->deliveryValid = false;
     state->delivery = {};
+    finalStatistics = state->statistics;
+    retirement = state->retirement;
+  }
+
+  // This callback runs after FFmpeg cleanup/destruction, on the owner thread.
+  // It can report final session metrics without making Stop() wait for retirement.
+  if (retirement) {
+    try {
+      retirement(finalStatistics);
+    } catch (...) {
+      // A diagnostics callback must not prevent worker retirement.
+    }
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(state->mutex);
     state->workerExited = true;
   }
   state->changed.notify_all();
