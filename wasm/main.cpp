@@ -378,7 +378,10 @@ void MoonlightInstance::CloseMediaSource() {
 
   // Detach before releasing the C++ source object.
   m_MediaElement.SetSrc(nullptr);
-  m_Source.reset();
+  {
+    std::lock_guard<std::mutex> sourceLock(m_Mutex);
+    m_Source.reset();
+  }
   ClLogMessage("EMSS source detached; outstanding audio delivery retains shared resources until retirement\n");
 
   m_EmssReadyState = EmssReadyState::kDetached;
