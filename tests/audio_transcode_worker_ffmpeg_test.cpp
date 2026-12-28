@@ -514,7 +514,7 @@ int main() {
       firstUpmixTiming.filterSinkResult,
       static_cast<long long>(maxUpmixWall),
       static_cast<long long>(maxUpmixCpu),
-      firstUpmixWall >= 2000000 ? 1 : 0,
+      audit->request101AppliedDelayUs.load(std::memory_order_acquire) >= 2000000 ? 1 : 0,
       static_cast<unsigned long long>(finalFilterInitializeCalls),
       static_cast<unsigned long long>(finalFilterInitializeFailures),
       static_cast<unsigned long long>(sameSessionFilterInitializeCalls),
