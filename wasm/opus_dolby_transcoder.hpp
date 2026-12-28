@@ -40,6 +40,7 @@ private:
   std::atomic<bool> m_MatrixResetRequested{false};
   AVFrame* m_MatrixFrame = nullptr;
   std::atomic<bool> m_UpmixEnabled{false};
+  bool m_UpmixRequestedEnabled = false;
   AVCodecContext* m_DecoderContext = nullptr;
   AVCodecContext* m_EncoderContext = nullptr;
   AVFrame* m_DecodedFrame = nullptr;
