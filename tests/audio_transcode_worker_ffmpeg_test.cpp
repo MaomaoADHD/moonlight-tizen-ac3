@@ -276,6 +276,9 @@ void MeasureStandaloneSurroundFilter(bool eagerInitialization) {
     std::chrono::duration_cast<std::chrono::microseconds>(
       flushWallEnd - flushWallStart).count();
   const auto diagnostics = filter.GetDiagnostics();
+  assert(diagnostics.initializeCalls == 1);
+  assert(diagnostics.initializeFailures == 0);
+  assert(diagnostics.outputSamples > 0);
   av_frame_free(&input);
 
   std::printf(
