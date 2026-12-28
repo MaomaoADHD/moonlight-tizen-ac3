@@ -1022,8 +1022,6 @@ const remotePort = {
             ? {count: 2, hostCount: 0}
             : request.command === 'toggle_stats'
               ? {enabled: true}
-              : request.command === 'get_surround_upmix_status'
-                ? {status: 2}
                 : {service: 'ready', engine: 'libmlengine', sessionState: 'idle', running: false,
              workerActive: false, playbackClockAvailable: true, libraryLoaded: true,
              esplus: 'symbols_detected', streamApi: 'set'};
@@ -1055,20 +1053,6 @@ const remotePort = {
       ? nextNativeResponse
       : {status: 'ok', payload};
     if (request.command === 'start_session') nextNativeResponse = null;
-    if (request.command === 'get_surround_upmix_status' && resolveUpmixStatusRequestSent) {
-      heldUpmixStatusResponse = function() {
-        messageListener([
-          {key: 'protocol', value: request.protocol},
-          {key: 'id', value: request.id},
-          {key: 'type', value: 'response'},
-          {key: 'status', value: nativeResponse.status},
-          {key: 'payload', value: JSON.stringify(nativeResponse.payload)}
-        ]);
-      };
-      resolveUpmixStatusRequestSent();
-      resolveUpmixStatusRequestSent = null;
-      return;
-    }
     Promise.resolve().then(() => {
       if (request.command === 'get_new_logs') {
         ['native stage RTSP complete', 'video submit #1 status=ok'].forEach(line => {
@@ -1268,67 +1252,11 @@ vm.runInNewContext(source, transportContext);
   assert.strictEqual(pendingMessages.length, messagesAfterSessionCertificate,
     'rejected persistent operations must never reach the native service');
 
-  // The unsolicited terminal event carries its reason in detail and must not
-  // consume or resolve an unrelated request that is still pending.
-  const upmixFailureReasons = [];
-  const upmixStatusSnapshots = [];
-  window.handleSurroundUpmixStatus = function(status) { upmixStatusSnapshots.push(Number(status)); };
-  messageListener([
-    {key: 'protocol', value: 'moonlight-wmp/1'},
-    {key: 'type', value: 'event'},
-    {key: 'event', value: 'wmpSurroundUpmixStatus'},
-    {key: 'detail', value: '3'}
-  ]);
-  assert.deepStrictEqual(upmixStatusSnapshots, [3],
-    'the WMP transport must forward unsolicited complete upmix status snapshots');
-  window.handleSurroundUpmixFailure = function(code, stage, avError) {
-    upmixFailureReasons.push([code, stage, avError]);
-  };
-  const upmixStatusRequestSent = new Promise(function(resolve) {
-    resolveUpmixStatusRequestSent = resolve;
-  });
-  const pendingUpmixStatus = window.ESPlusPlayerTransport.getSurroundUpmixStatus();
-  await upmixStatusRequestSent;
-  const upmixStatusRequest = pendingMessages[pendingMessages.length - 1];
-  assert.strictEqual(upmixStatusRequest.command, 'get_surround_upmix_status');
-  messageListener([
-    {key: 'protocol', value: 'moonlight-wmp/1'},
-    {key: 'type', value: 'event'},
-    {key: 'event', value: 'surroundUpmixFailed'},
-    {key: 'detail', value: '3'}
-  ]);
-  assert.deepStrictEqual(upmixFailureReasons, [[3, undefined, undefined]],
-    'surroundUpmixFailed must preserve the legacy decimal reason format');
-  messageListener([
-    {key: 'protocol', value: 'moonlight-wmp/1'},
-    {key: 'type', value: 'event'},
-    {key: 'event', value: 'surroundUpmixFailed'},
-    {key: 'detail', value: '6:115:-22'}
-  ]);
-  assert.deepStrictEqual(upmixFailureReasons, [
-    [3, undefined, undefined],
-    [6, 115, -22]
-  ], 'structured detail must forward code, stage and signed AVERROR');
-  assert.strictEqual(typeof heldUpmixStatusResponse, 'function',
-    'the test must hold the real request response while the event is delivered');
-  heldUpmixStatusResponse();
-  const upmixStatusResponse = await pendingUpmixStatus;
-  assert.strictEqual(upmixStatusResponse.status, 'ok',
-    'the unsolicited failure event must not steal a pending request response');
+  assert.ok(!source.includes('get_surround_upmix_status'),
+    'the WMP transport must not expose a status-query command');
+  assert.ok(!source.includes('wmpSurroundUpmixStatus'),
+    'the WMP transport must not forward unsolicited status snapshots');
 
-  // A legacy client without the new UI callback must safely ignore the event.
-  delete window.handleSurroundUpmixFailure;
-  const handledBeforeUnknownFailure = handledEvents.length;
-  assert.doesNotThrow(function() {
-    messageListener([
-      {key: 'protocol', value: 'moonlight-wmp/1'},
-      {key: 'type', value: 'event'},
-      {key: 'event', value: 'surroundUpmixFailed'},
-      {key: 'detail', value: '6:115:-22'}
-    ]);
-  }, 'a client without a failure-event handler must ignore the event without throwing');
-  assert.strictEqual(handledEvents.length, handledBeforeUnknownFailure,
-    'an unknown failure event must not be forwarded into unrelated legacy message handling');
   assert.deepStrictEqual(pendingMessages.slice(0, 2).map(message => message.command),
     ['ping', 'probe_esplus'],
     'preflight must load the selected backend and verify ESPlus without starting playback/session commands');
@@ -1694,7 +1622,7 @@ vm.runInNewContext(source, transportContext);
     .map(message => message.command);
   assert.deepStrictEqual(
     foregroundCommands,
-    ['probe_esplus', 'make_cert', 'get_surround_upmix_status',
+    ['probe_esplus', 'make_cert',
       'start_session', 'start_session', 'probe_esplus', 'stop_session', 'toggle_stats'],
     'foreground functional commands must retain their relative order independently of lifecycle pings and passive diagnostic polling'
   );
