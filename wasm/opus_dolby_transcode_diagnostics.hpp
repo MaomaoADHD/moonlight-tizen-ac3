@@ -22,6 +22,7 @@ struct OpusDolbyTranscodeDiagnostics {
   AudioTranscodeStageMetrics decoderReceive;
   AudioTranscodeStageMetrics formatConversion;
   AudioTranscodeStageMetrics shadowResamplerInit;
+  AudioTranscodeStageMetrics bypassStaging;
   AudioTranscodeStageMetrics upmixProcessing;
   AudioTranscodeStageMetrics upmixFifoWrite;
   AudioTranscodeStageMetrics encoderSend;
