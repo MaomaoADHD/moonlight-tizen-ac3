@@ -15,6 +15,7 @@ const dolbyProcessor = read('wasm/opus_dolby_transcode_processor.cpp');
 const pcmProcessor = read('wasm/opus_pcm_transcode_processor.cpp');
 const dolbyTranscoder = read('wasm/opus_dolby_transcoder.cpp');
 const pcmDecoder = read('wasm/dolby_decoder.cpp');
+const player = read('wasm/wasmplayer.cpp');
 
 assert.match(main, /emscripten_async_call\(SurroundUpmixRequestTimeout, timeout, 2000\)/,
   'the two-second timeout must run independently of the audio worker');
@@ -41,6 +42,14 @@ assert.match(dolbyTranscoder, /m_UpmixRequestedEnabled/,
   'requested enable state must remain distinct from the transcoder fallback state');
 assert.match(dolbyTranscoder, /upmixDesiredEnabled[\s\S]*?upmixRequested && !upmixFailed/,
   'a bypass fallback must never be reported as successful activation');
+assert.match(audio, /lease\\.SessionId\\(\\), lease\\.Generation\\(\\)/,
+  'the backend request must capture the active EMSS track identity');
+assert.match(dolbyProcessor, /input\\.generation > requestGeneration/,
+  'E-AC-3 requests must be invalidated when a newer track generation arrives');
+assert.match(pcmProcessor, /input\\.generation > requestGeneration/,
+  'PCM requests must be invalidated when a newer track generation arrives');
+assert.match(player, /AudDecCompleteSurroundUpmixRequest\\(false\\)/,
+  'track invalidation and refresh must reject in-flight upmix operations');
 assert.match(pcmDecoder, /manualUpmixProcessed/,
   'PCM activation must be confirmed only after the filter emits samples');
 
