@@ -758,9 +758,10 @@ bool OpusDolbyTranscoder::Transcode(
     if (encodeResult < 0) return false;
     if (m_Diagnostics) {
       ++m_Diagnostics->encoderFramesSent;
+      if (upmixRequested && !upmixFailed) ++m_Diagnostics->upmixEncoderFramesSent;
     }
     m_NextEncoderPts += m_EncodeFrame->nb_samples;
-    if (!DrainEncoder(encodedPackets)) return false;
+    if (!DrainEncoder(encodedPackets, upmixRequested && !upmixFailed)) return false;
   }
   return true;
 }
@@ -769,7 +770,8 @@ int OpusDolbyTranscoder::GetOutputFrameSamples() const {
 }
 
 bool OpusDolbyTranscoder::DrainEncoder(
-  std::vector<std::vector<uint8_t>>& encodedPackets
+  std::vector<std::vector<uint8_t>>& encodedPackets,
+  bool upmixActive
 ) {
   while (true) {
     const auto encoderReceiveStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
@@ -793,6 +795,10 @@ bool OpusDolbyTranscoder::DrainEncoder(
     if (m_Diagnostics) {
       ++m_Diagnostics->encoderPacketsReceived;
       m_Diagnostics->encoderBytesReceived += static_cast<uint64_t>(m_EncodedPacket->size);
+      if (upmixActive) {
+        ++m_Diagnostics->upmixEncoderPacketsReceived;
+        m_Diagnostics->upmixEncoderBytesReceived += static_cast<uint64_t>(m_EncodedPacket->size);
+      }
     }
     av_packet_unref(m_EncodedPacket);
   }
