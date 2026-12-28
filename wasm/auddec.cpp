@@ -97,13 +97,13 @@ static void LogAudioTranscodeDiagnostics(
   emscripten_log(EM_LOG_CONSOLE,
     "Opus Dolby stages (wall us): decoder-send=%llu/%llu/%llu decoder-receive=%llu/%llu/%llu "
     "format-convert=%llu/%llu/%llu shadow-resampler-init=%llu/%llu/%llu "
-    "upmix-filter=%llu/%llu/%llu upmix-fifo-write=%llu/%llu/%llu "
+    "upmix-processing=%llu/%llu/%llu upmix-fifo-write=%llu/%llu/%llu "
     "encoder-send=%llu/%llu/%llu encoder-receive=%llu/%llu/%llu",
     static_cast<unsigned long long>(d.decoderSend.calls), static_cast<unsigned long long>(d.decoderSend.totalUs), static_cast<unsigned long long>(d.decoderSend.maxUs),
     static_cast<unsigned long long>(d.decoderReceive.calls), static_cast<unsigned long long>(d.decoderReceive.totalUs), static_cast<unsigned long long>(d.decoderReceive.maxUs),
     static_cast<unsigned long long>(d.formatConversion.calls), static_cast<unsigned long long>(d.formatConversion.totalUs), static_cast<unsigned long long>(d.formatConversion.maxUs),
     static_cast<unsigned long long>(d.shadowResamplerInit.calls), static_cast<unsigned long long>(d.shadowResamplerInit.totalUs), static_cast<unsigned long long>(d.shadowResamplerInit.maxUs),
-    static_cast<unsigned long long>(d.upmixFilter.calls), static_cast<unsigned long long>(d.upmixFilter.totalUs), static_cast<unsigned long long>(d.upmixFilter.maxUs),
+    static_cast<unsigned long long>(d.upmixProcessing.calls), static_cast<unsigned long long>(d.upmixProcessing.totalUs), static_cast<unsigned long long>(d.upmixProcessing.maxUs),
     static_cast<unsigned long long>(d.fifoWrite.calls), static_cast<unsigned long long>(d.fifoWrite.totalUs), static_cast<unsigned long long>(d.fifoWrite.maxUs),
     static_cast<unsigned long long>(d.encoderSend.calls), static_cast<unsigned long long>(d.encoderSend.totalUs), static_cast<unsigned long long>(d.encoderSend.maxUs),
     static_cast<unsigned long long>(d.encoderReceive.calls), static_cast<unsigned long long>(d.encoderReceive.totalUs), static_cast<unsigned long long>(d.encoderReceive.maxUs));
