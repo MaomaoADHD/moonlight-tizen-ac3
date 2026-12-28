@@ -345,14 +345,19 @@ void MoonlightInstance::CloseMediaSource() {
   }
 
   m_Source->Close([](samsung::wasm::OperationResult err) {
-    g_Instance->m_AudioTrackResources.reset();
-    g_Instance->m_VideoTrack = samsung::wasm::ElementaryMediaTrack();
-
-    // The operation callback alone is not proof that the source reached
-    // ReadyState::kClosed. SourceListener::OnSourceClosed owns that barrier.
-    std::unique_lock<std::mutex> lock(g_Instance->m_Mutex);
-    g_Instance->m_SourceCloseCallbackCompleted.store(true, std::memory_order_release);
-    g_Instance->m_SourceClosedCV.notify_all();
+    std::shared_ptr<AudioTrackResources> retiredAudioTrack;
+    {
+      std::unique_lock<std::mutex> lock(g_Instance->m_Mutex);
+      retiredAudioTrack = std::move(g_Instance->m_AudioTrackResources);
+      g_Instance->m_VideoTrack = samsung::wasm::ElementaryMediaTrack();
+      // The operation callback alone is not proof that the source reached
+      // ReadyState::kClosed. SourceListener::OnSourceClosed owns that barrier.
+      g_Instance->m_SourceCloseCallbackCompleted.store(true, std::memory_order_release);
+      g_Instance->m_SourceClosedCV.notify_all();
+    }
+    // A worker delivery lease may still own this bundle. Release only this
+    // instance's reference after leaving the state mutex.
+    retiredAudioTrack.reset();
   });
 
   // Require both independent completion signals: the source must actually
