@@ -177,6 +177,7 @@ int main() {
       [&](AudioTranscodeOutput&& packet) {
         audit->delivery = std::this_thread::get_id();
         assert(packet.sessionId == kSessionId);
+        assert(packet.generation == 42);
         assert(packet.durationUs == 32000);
         std::lock_guard<std::mutex> lock(outputMutex);
         delivered.push_back(std::move(packet.data));
@@ -189,6 +190,7 @@ int main() {
     input.data = fixture.packets[i];
     input.ptsUs = static_cast<int64_t>(i) * 20000;
     input.sessionId = kSessionId;
+    input.generation = 42;
     input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
     std::this_thread::sleep_for(20ms);
