@@ -1067,7 +1067,6 @@ void AudEsplus_SetAudioPlaybackMode(int mode)
     __atomic_store_n(&s_surround_upmix_enabled, 0, __ATOMIC_RELEASE);
     opus_fallback_decoder_destroy();
     s_dolby_software_active = 0;
-    wmp_opus_eac3_worker_stop();
     s_opus_eac3_transcoding = 0;
     s_opus_fallback_ffmpeg_active = 0;
     s_opus_ffmpeg_active = 0;
@@ -1106,7 +1105,6 @@ void AudEsplus_SetDolbyPassthroughEnabled(int enabled)
     __atomic_store_n(&s_pulseaudio_failed, 0, __ATOMIC_RELEASE);
     opus_fallback_decoder_destroy();
     s_dolby_software_active = 0;
-    wmp_opus_eac3_worker_stop();
     s_opus_eac3_transcoding = 0;
     __atomic_store_n(&s_opus_eac3_failed, 0, __ATOMIC_RELEASE);
     s_opus_fallback_ffmpeg_active = 0;
