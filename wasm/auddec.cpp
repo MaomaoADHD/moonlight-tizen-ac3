@@ -308,7 +308,8 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
           output.sessionId
         };
 
-        const bool appended = resources->track.AppendPacket(dolbyPacket);
+        const auto appendResult = resources->track.AppendPacket(dolbyPacket);
+        const bool appended = static_cast<bool>(appendResult);
         if (appended) {
           SaturatingAtomicAdd(*outputBytes,
             static_cast<uint32_t>(output.data.size()));
