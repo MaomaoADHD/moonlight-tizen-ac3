@@ -584,7 +584,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       0, 0, 0, 1,
       g_Instance->m_AudioSessionId.load()
     };
-    if (!AppendAudioPacket(&g_Instance->m_AudioTrack, compressedPacket)) {
+    if (!AppendAudioPacket(&g_Instance->m_AudioTrackResources->track, compressedPacket)) {
       ClLogMessage("Append %s audio packet failed\n", codecName);
       return;
     }
