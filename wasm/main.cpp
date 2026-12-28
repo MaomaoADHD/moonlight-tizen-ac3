@@ -345,7 +345,7 @@ void MoonlightInstance::CloseMediaSource() {
   }
 
   m_Source->Close([](samsung::wasm::OperationResult err) {
-    std::shared_ptr<AudioTrackResources> retiredAudioTrack;
+    std::shared_ptr<MoonlightInstance::AudioTrackResources> retiredAudioTrack;
     {
       std::unique_lock<std::mutex> lock(g_Instance->m_Mutex);
       retiredAudioTrack = std::move(g_Instance->m_AudioTrackResources);
@@ -373,7 +373,7 @@ void MoonlightInstance::CloseMediaSource() {
   // Detach before releasing the C++ source object.
   m_MediaElement.SetSrc(nullptr);
   m_Source.reset();
-  ClLogMessage("EMSS source object destroyed successfully\n");
+  ClLogMessage("EMSS source detached; outstanding audio delivery retains shared resources until retirement\n");
 
   m_EmssReadyState = EmssReadyState::kDetached;
   m_AudioStarted = false;
