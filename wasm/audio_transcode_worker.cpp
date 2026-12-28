@@ -112,19 +112,29 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
           ++state->statistics.inputDroppedAge;
         }
 
-        // A hard count cap is only a memory-safety backstop. Under normal
-        // packet rates the age policy is expected to govern queue turnover first.
-        while (state->inputQueue.size() >= state->limits.inputMaxPackets) {
+        // The memory cap is derived from this session's age budget and
+        // negotiated packet duration. Count the in-flight packet as well.
+        const size_t maxPendingPackets = state->limits.MaxPendingPackets();
+        size_t pendingPackets =
+            state->inputQueue.size() + (state->activeInput ? 1u : 0u);
+        while (pendingPackets >= maxPendingPackets &&
+               !state->inputQueue.empty()) {
           if (state->inputQueue.front().completionToken != 0) {
             evictedTokens.push_back(state->inputQueue.front().completionToken);
           }
           state->inputQueue.pop_front();
           ++state->statistics.inputDroppedCapacity;
+          pendingPackets =
+              state->inputQueue.size() + (state->activeInput ? 1u : 0u);
         }
 
-        state->inputQueue.push_back(std::move(input));
-        ++state->statistics.inputAccepted;
-        accepted = true;
+        if (pendingPackets >= maxPendingPackets) {
+          ++state->statistics.inputDroppedCapacity;
+        } else {
+          state->inputQueue.push_back(std::move(input));
+          ++state->statistics.inputAccepted;
+          accepted = true;
+        }
       }
     }
   }
@@ -141,6 +151,32 @@ AudioTranscodeWorker::Statistics AudioTranscodeWorker::GetStatistics() const {
   auto state = m_State;
   std::lock_guard<std::mutex> lock(state->mutex);
   return state->statistics;
+}
+
+int AudioTranscodeWorker::GetBufferUtilizationPercent() const {
+  auto state = m_State;
+  if (!state) return -1;
+
+  std::lock_guard<std::mutex> lock(state->mutex);
+  const auto budgetUs = state->limits.inputMaxAge.count();
+  if (budgetUs <= 0) return -1;
+
+  auto oldestArrivedAt = Clock::time_point::max();
+  if (state->activeInput) {
+    oldestArrivedAt = state->activeInputArrivedAt;
+  }
+  for (const auto& input : state->inputQueue) {
+    if (input.arrivedAt < oldestArrivedAt) {
+      oldestArrivedAt = input.arrivedAt;
+    }
+  }
+  if (oldestArrivedAt == Clock::time_point::max()) return 0;
+
+  const auto ageUs = std::chrono::duration_cast<std::chrono::microseconds>(
+      Clock::now() - oldestArrivedAt).count();
+  if (ageUs <= 0) return 0;
+  const auto percent = (ageUs * 100 + budgetUs - 1) / budgetUs;
+  return static_cast<int>(std::min<int64_t>(100, percent));
 }
 
 void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
@@ -169,7 +205,18 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         if (state->stopRequested) break;
         input = std::move(state->inputQueue.front());
         state->inputQueue.pop_front();
+        state->activeInput = true;
+        state->activeInputArrivedAt = input.arrivedAt;
       }
+
+      struct ActiveInputGuard {
+        std::shared_ptr<State> state;
+        ~ActiveInputGuard() {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          state->activeInput = false;
+          state->activeInputArrivedAt = Clock::time_point{};
+        }
+      } activeInputGuard{state};
 
       // Recheck age at dequeue before doing any generation-reset work.
       if (Clock::now() - input.arrivedAt >= state->limits.inputMaxAge) {
@@ -274,6 +321,13 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         const auto sourceArrivedAt =
             packet.sourceArrivedAt.time_since_epoch().count() != 0
                 ? packet.sourceArrivedAt : input.arrivedAt;
+        if (sourceArrivedAt < input.arrivedAt) {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          if (state->activeInput &&
+              sourceArrivedAt < state->activeInputArrivedAt) {
+            state->activeInputArrivedAt = sourceArrivedAt;
+          }
+        }
         const auto outputAge =
             std::chrono::duration_cast<std::chrono::microseconds>(
                 deliveryStart - sourceArrivedAt).count();
