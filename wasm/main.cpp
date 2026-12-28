@@ -330,6 +330,7 @@ void MoonlightInstance::CloseMediaSource() {
     m_AudioStarted = false;
     m_VideoStarted = false;
     m_AudioSessionId = 0;
+    m_AudioSessionIdKnown.store(false, std::memory_order_release);
     m_VideoSessionId = 0;
     m_AudioTrackResources.reset();
     m_SourceAttached = false;
@@ -380,6 +381,7 @@ void MoonlightInstance::CloseMediaSource() {
   m_AudioStarted = false;
   m_VideoStarted = false;
   m_AudioSessionId = 0;
+  m_AudioSessionIdKnown.store(false, std::memory_order_release);
   m_VideoSessionId = 0;
   m_AudioTrackResources.reset();
   m_SourceAttached = false;
