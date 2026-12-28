@@ -105,20 +105,13 @@ cat > "$WORK_BASE/index.html" <<'HTML'
 <head><meta charset="utf-8"><title>Surround Upmix WASM harness</title></head>
 <body>
 <pre id="output"></pre>
-<script type="module">
-const output = document.getElementById("output");
+<script>
+var output = document.getElementById("output");
 if (!crossOriginIsolated || typeof SharedArrayBuffer === "undefined") {
   document.body.setAttribute("data-isolation-error", "SharedArrayBuffer requires cross-origin isolation");
   throw new Error("WebAssembly pthreads require cross-origin isolation");
 }
 document.body.setAttribute("data-isolated", "true");
-
-let resolveExit;
-let rejectExit;
-const exitPromise = new Promise((resolve, reject) => {
-  resolveExit = resolve;
-  rejectExit = reject;
-});
 window.Module = {
   print: function (value) {
     output.textContent += String(value) + "\n";
@@ -131,33 +124,27 @@ window.Module = {
   },
   onExit: function (status) {
     document.body.setAttribute("data-exit-code", String(status));
-    resolveExit(status);
+    if (status === 0) {
+      document.body.setAttribute("data-harness-complete", "true");
+    }
   },
   onAbort: function (reason) {
     document.body.setAttribute("data-abort", String(reason));
-    rejectExit(new Error(String(reason)));
   }
 };
-
-const scriptLoaded = new Promise((resolve, reject) => {
-  const script = document.createElement("script");
-  script.src = "audio_transcode_worker_ffmpeg_test.js";
-  script.onload = resolve;
-  script.onerror = () => reject(new Error("Failed to load the WebAssembly harness script"));
-  document.body.appendChild(script);
-});
-await scriptLoaded;
-const exitCode = await Promise.race([
-  exitPromise,
-  new Promise((_, reject) => setTimeout(() => reject(new Error("WebAssembly harness timed out")), 110000))
-]);
-if (exitCode !== 0) {
-  throw new Error("WebAssembly harness exited with status " + exitCode);
-}
-document.body.setAttribute("data-harness-complete", "true");
+var script = document.createElement("script");
+script.src = "audio_transcode_worker_ffmpeg_test.js";
+script.onload = function () {
+  document.body.setAttribute("data-script-loaded", "true");
+};
+script.onerror = function () {
+  document.body.setAttribute("data-script-error", "failed to load WebAssembly harness script");
+};
+document.body.appendChild(script);
 </script>
 </body>
 </html>
+HTML
 HTML
 
 echo "WASM browser harness generated: $WORK_BASE/index.html"
