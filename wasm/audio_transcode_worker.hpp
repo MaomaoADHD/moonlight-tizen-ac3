@@ -57,7 +57,7 @@ public:
     size_t MaxPendingPackets() const {
       const auto ageUs = inputMaxAge.count();
       const auto packetUs = inputPacketDuration.count();
-      if (ageUs <= 0 || packetUs <= 0) return 1;
+      if (ageUs <= 0 || packetUs <= 0) return 0;
       return static_cast<size_t>((ageUs + packetUs - 1) / packetUs);
     }
   };
