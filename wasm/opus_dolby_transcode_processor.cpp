@@ -44,8 +44,7 @@ bool OpusDolbyTranscodeProcessor::Initialize() {
   // requested upmix state, not revert to the construction-time preference.
   m_Control->m_UpmixChangePending.exchange(false, std::memory_order_acq_rel);
   m_Transcoder->transcoder.SetUpmixEnabled(
-      m_Control->m_UpmixEnabled.load(std::memory_order_acquire) ||
-      m_Configuration.initialUpmixEnabled);
+      m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   m_FirstInputPtsUs = 0;
   m_NextOutputPtsUs = 0;
   m_HaveInputPts = false;
