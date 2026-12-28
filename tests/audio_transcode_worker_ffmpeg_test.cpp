@@ -491,7 +491,7 @@ int main() {
       "graph-build=%llu graph-config=%llu frame-setup=%llu source=%llu drain=%llu "
       "frames=%llu samples=%llu source-result=%d sink-result=%d), "
       "max wall=%lld cpu=%lld; timeout-2s=%d; "
-      "session-filter-initializations=%llu failures=%llu)\n",
+      "session-filter-initializations=%llu failures=%llu; same-session-initializations=%llu failures=%llu; request-to-process-start=%lld request-to-filter-applied=%lld)\n",
       static_cast<long long>(maxBeforeWall),
       static_cast<long long>(maxBeforeCpu),
       static_cast<long long>(firstUpmixWall),
