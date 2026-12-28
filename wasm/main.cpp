@@ -1072,6 +1072,20 @@ void toggleStats() {
 static std::atomic<int> g_SurroundUpmixCallbackId{-1};
 static std::atomic<bool> g_SurroundUpmixRequested{false};
 static std::atomic<bool> g_SurroundUpmixPreviousEnabled{false};
+static std::atomic<uint64_t> g_SurroundUpmixRequestToken{0};
+static std::atomic<uint64_t> g_NextSurroundUpmixRequestToken{1};
+
+struct SurroundUpmixTimeoutContext {
+  uint64_t requestToken;
+};
+
+static void SurroundUpmixRequestTimeout(void* context) {
+  std::unique_ptr<SurroundUpmixTimeoutContext> timeout(
+    static_cast<SurroundUpmixTimeoutContext*>(context));
+  if (timeout) {
+    AudDecCompleteSurroundUpmixRequest(timeout->requestToken, false);
+  }
+}
 
 int getSurroundUpmixStatus() {
   if (g_Instance == nullptr) return 0;
@@ -1080,34 +1094,37 @@ int getSurroundUpmixStatus() {
   int status = visible ? 1 : 0;
   if (available) status |= 2;
   if (g_Instance->IsSurroundUpmixEnabled()) status |= 4;
-  if (g_SurroundUpmixCallbackId.load(std::memory_order_acquire) != -1) status |= 8;
+  if (g_SurroundUpmixRequestToken.load(std::memory_order_acquire) != 0) status |= 8;
   return status;
 }
 
-void AudDecCompleteSurroundUpmixRequestForPacket(int callbackId, bool success) {
+void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
+  if (requestToken == 0) return;
+  uint64_t expectedToken = requestToken;
+  if (!g_SurroundUpmixRequestToken.compare_exchange_strong(
+        expectedToken, 0, std::memory_order_acq_rel)) return;
+
+  const int callbackId = g_SurroundUpmixCallbackId.exchange(
+    -1, std::memory_order_acq_rel);
   if (callbackId <= 0) return;
-  int expected = callbackId;
-  if (!g_SurroundUpmixCallbackId.compare_exchange_strong(
-        expected, -1, std::memory_order_acq_rel)) return;
 
   if (success && g_Instance != nullptr) {
     const bool enabled = g_SurroundUpmixRequested.load(std::memory_order_acquire);
     g_Instance->SetSurroundUpmixEnabled(enabled);
     PostPromiseMessageAsync(callbackId, "resolve", "applied");
   } else {
+    // Restore the last confirmed state. The control object publishes this
+    // change immediately; the FFmpeg owner applies it on its next iteration.
     AudDecSetSurroundUpmixEnabled(
-      g_SurroundUpmixPreviousEnabled.load(std::memory_order_acquire));
+      g_SurroundUpmixPreviousEnabled.load(std::memory_order_acquire), 0);
     PostPromiseMessageAsync(callbackId, "reject", "audio_processing_rejected");
   }
 }
 
 void AudDecCompleteSurroundUpmixRequest(bool success) {
-  const int callbackId = g_SurroundUpmixCallbackId.load(std::memory_order_acquire);
-  AudDecCompleteSurroundUpmixRequestForPacket(callbackId, success);
-}
-
-int AudDecCaptureSurroundUpmixRequest() {
-  return g_SurroundUpmixCallbackId.load(std::memory_order_acquire);
+  const uint64_t requestToken =
+    g_SurroundUpmixRequestToken.load(std::memory_order_acquire);
+  AudDecCompleteSurroundUpmixRequest(requestToken, success);
 }
 
 void setSurroundUpmixEnabled(int enabled, int callbackId) {
@@ -1117,23 +1134,35 @@ void setSurroundUpmixEnabled(int enabled, int callbackId) {
     return;
   }
 
-  int expected = -1;
+  int expectedCallback = -1;
   if (!g_SurroundUpmixCallbackId.compare_exchange_strong(
-        expected, -2, std::memory_order_acq_rel)) {
+        expectedCallback, -2, std::memory_order_acq_rel)) {
     PostPromiseMessageAsync(callbackId, "reject", "upmix_request_pending");
     return;
   }
 
   const bool active = enabled != 0;
+  const uint64_t requestToken =
+    g_NextSurroundUpmixRequestToken.fetch_add(1, std::memory_order_relaxed);
   g_SurroundUpmixPreviousEnabled.store(
-    g_Instance->IsSurroundUpmixEnabled(),
-    std::memory_order_release);
+    g_Instance->IsSurroundUpmixEnabled(), std::memory_order_release);
   g_SurroundUpmixRequested.store(active, std::memory_order_release);
-  AudDecSetSurroundUpmixEnabled(active);
+  g_SurroundUpmixRequestToken.store(requestToken, std::memory_order_release);
   g_SurroundUpmixCallbackId.store(callbackId, std::memory_order_release);
-  // Cleanup may have raced the request while the sentinel was reserved.
-  if (!(getSurroundUpmixStatus() & 2))
-    AudDecCompleteSurroundUpmixRequestForPacket(callbackId, false);
+
+  if (!AudDecSetSurroundUpmixEnabled(active, requestToken)) {
+    AudDecCompleteSurroundUpmixRequest(requestToken, false);
+    return;
+  }
+
+  auto* timeout = new (std::nothrow) SurroundUpmixTimeoutContext{requestToken};
+  if (timeout == nullptr) {
+    AudDecCompleteSurroundUpmixRequest(requestToken, false);
+    return;
+  }
+  // Browser event-loop timer: independent of the FFmpeg worker and any
+  // synchronous EMSS AppendPacket call it may currently be blocked in.
+  emscripten_async_call(SurroundUpmixRequestTimeout, timeout, 2000);
 }
 
 void stun(int callbackId) {
