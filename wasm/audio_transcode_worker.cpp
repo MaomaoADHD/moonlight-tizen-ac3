@@ -275,9 +275,12 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         // The input age budget covers the whole input->process->delivery path.
         // Never start an EMSS append for a result whose source packet is stale.
         const auto deliveryStart = Clock::now();
+        const auto sourceArrivedAt =
+            packet.sourceArrivedAt.time_since_epoch().count() != 0
+                ? packet.sourceArrivedAt : input.arrivedAt;
         const auto outputAge =
             std::chrono::duration_cast<std::chrono::microseconds>(
-                deliveryStart - input.arrivedAt).count();
+                deliveryStart - sourceArrivedAt).count();
         {
           std::lock_guard<std::mutex> lock(state->mutex);
           const uint64_t age = outputAge > 0
@@ -286,7 +289,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
           state->statistics.maxOutputAgeAtDeliveryStartUs =
               std::max(state->statistics.maxOutputAgeAtDeliveryStartUs, age);
         }
-        if (deliveryStart - input.arrivedAt >= state->limits.inputMaxAge) {
+        if (deliveryStart - sourceArrivedAt >= state->limits.inputMaxAge) {
           {
             std::lock_guard<std::mutex> lock(state->mutex);
             ++state->statistics.outputDroppedAge;
@@ -329,7 +332,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
                 deliveryEnd - deliveryStart).count();
         const auto inputToDeliveryComplete =
             std::chrono::duration_cast<std::chrono::microseconds>(
-                deliveryEnd - input.arrivedAt).count();
+                deliveryEnd - sourceArrivedAt).count();
         if (!delivered) allOutputDelivered = false;
         {
           std::lock_guard<std::mutex> lock(state->mutex);
