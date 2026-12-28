@@ -864,7 +864,7 @@ void wmp_audio_transcode_failed(void)
 {
     if (!__atomic_exchange_n(&s_opus_eac3_failed, 1, __ATOMIC_ACQ_REL)) {
         audio_clear_ffmpeg_conversion();
-        ALOG("Native OPUS -> E-AC-3 worker processing failed; terminating the audio renderer\\n");
+        ALOG("Native OPUS -> E-AC-3 worker processing failed; terminating the audio renderer\n");
         LiReportVideoRendererError();
     }
 }
@@ -1207,7 +1207,6 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     __atomic_store_n(&s_host_input_channels, 0, __ATOMIC_RELEASE);
     opus_fallback_decoder_destroy();
     s_dolby_software_active = 0;
-    wmp_opus_eac3_worker_stop();
     s_opus_eac3_transcoding = 0;
     __atomic_store_n(&s_opus_eac3_failed, 0, __ATOMIC_RELEASE);
     s_opus_fallback_ffmpeg_active = 0;
@@ -1498,7 +1497,6 @@ static void ar_cleanup(void)
     __atomic_store_n(&s_pulseaudio_failed, 0, __ATOMIC_RELEASE);
     opus_fallback_decoder_destroy();
     s_dolby_software_active = 0;
-    wmp_opus_eac3_worker_stop();
     s_opus_eac3_transcoding = 0;
     __atomic_store_n(&s_opus_eac3_failed, 0, __ATOMIC_RELEASE);
     s_opus_fallback_ffmpeg_active = 0;
@@ -1669,7 +1667,7 @@ static void ar_decodePlay(char *data, int len)
             audio_surround_upmix_complete(upmix_request_id, 0);
             audio_clear_ffmpeg_conversion();
             __atomic_store_n(&s_opus_eac3_failed, 1, __ATOMIC_RELEASE);
-            ALOG("Native OPUS -> E-AC-3 worker is unavailable; terminating the audio renderer\\n");
+            ALOG("Native OPUS -> E-AC-3 worker is unavailable; terminating the audio renderer\n");
             LiReportVideoRendererError();
             goto producer_done;
         }
