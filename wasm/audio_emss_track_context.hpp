@@ -18,7 +18,7 @@ public:
     DeliveryLease() = default;
     explicit operator bool() const { return static_cast<bool>(m_State); }
     uint64_t Generation() const;
-    uint64_t SessionId() const;
+    int32_t SessionId() const;
 
   private:
     friend class AudioEmssTrackContext;
@@ -27,7 +27,7 @@ public:
     std::shared_ptr<State> m_State;
   };
 
-  AudioEmssTrackContext(uint64_t generation, uint64_t sessionId,
+  AudioEmssTrackContext(uint64_t generation, int32_t sessionId,
                         std::shared_ptr<void> trackAndListener);
   AudioEmssTrackContext(const AudioEmssTrackContext&) = delete;
   AudioEmssTrackContext& operator=(const AudioEmssTrackContext&) = delete;
@@ -43,13 +43,13 @@ public:
 
 private:
   struct State {
-    State(uint64_t generationValue, uint64_t sessionValue,
+    State(uint64_t generationValue, int32_t sessionValue,
           std::shared_ptr<void> resource)
         : generation(generationValue), sessionId(sessionValue),
           trackAndListener(std::move(resource)) {}
     mutable std::mutex mutex;
     const uint64_t generation;
-    const uint64_t sessionId;
+    const int32_t sessionId;
     bool valid = true;
     std::shared_ptr<void> trackAndListener;
   };
