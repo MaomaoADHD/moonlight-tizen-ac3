@@ -1,4 +1,5 @@
 #include "opus_pcm_transcode_processor.hpp"
+#include "moonlight_wasm.hpp"
 
 #include <cstring>
 #include <limits>
@@ -54,6 +55,7 @@ bool OpusPcmTranscodeProcessor::Process(
     m_Decoder->SetUpmixEnabled(
         m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   }
+  const uint64_t upmixRequestToken = m_Control->GetRequestToken();
 
   if (!m_HaveSourceArrival) {
     m_SourceArrivedAt = input.arrivedAt;
@@ -63,9 +65,15 @@ bool OpusPcmTranscodeProcessor::Process(
     m_NextOutputPtsUs = input.ptsUs;
     m_HaveOutputPts = true;
   }
+  bool upmixApplied = false;
   if (!m_Decoder->Decode(input.data.data(),
-        static_cast<int>(input.data.size()), m_Pcm, m_SampleCount)) {
+        static_cast<int>(input.data.size()), m_Pcm, m_SampleCount,
+        0, 0, &upmixApplied)) {
     return false;
+  }
+  if (upmixApplied && upmixRequestToken != 0 &&
+      m_Control->GetRequestToken() == upmixRequestToken) {
+    AudDecCompleteSurroundUpmixRequest(upmixRequestToken, true);
   }
   if (m_SampleCount <= 0 || m_Pcm.empty()) return true;
 
