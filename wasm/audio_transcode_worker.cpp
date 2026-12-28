@@ -5,10 +5,6 @@
 #include <vector>
 
 AudioTranscodeWorker::AudioTranscodeWorker(
-    std::unique_ptr<AudioTranscodeProcessor> processor, Delivery delivery)
-    : AudioTranscodeWorker(std::move(processor), std::move(delivery), Limits{}) {}
-
-AudioTranscodeWorker::AudioTranscodeWorker(
     std::unique_ptr<AudioTranscodeProcessor> processor, Delivery delivery,
     Limits limits, Completion completion, Retirement retirement) {
   if (limits.inputMaxPackets == 0) limits.inputMaxPackets = 1;
