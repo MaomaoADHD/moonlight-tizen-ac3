@@ -1,5 +1,6 @@
 #include "audio_transcode_worker.hpp"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -177,7 +178,19 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
 
       // Recheck age at dequeue: a packet can become stale while waiting for
       // the previous FFmpeg operation or synchronous EMSS AppendPacket().
-      if (Clock::now() - input.arrivedAt >= state->limits.inputMaxAge) {
+      const auto processStart = Clock::now();
+      const auto inputAgeAtProcessStart =
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              processStart - input.arrivedAt).count();
+      {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        const uint64_t age = inputAgeAtProcessStart > 0
+            ? static_cast<uint64_t>(inputAgeAtProcessStart) : 0;
+        state->statistics.totalInputAgeAtProcessStartUs += age;
+        state->statistics.maxInputAgeAtProcessStartUs =
+            std::max(state->statistics.maxInputAgeAtProcessStartUs, age);
+      }
+      if (processStart - input.arrivedAt >= state->limits.inputMaxAge) {
         {
           std::lock_guard<std::mutex> lock(state->mutex);
           ++state->statistics.inputDroppedAge;
@@ -217,11 +230,21 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
       }
 
       std::vector<AudioTranscodeOutput> output;
-      if (!processor->Process(input, output)) {
-        {
-          std::lock_guard<std::mutex> lock(state->mutex);
-          ++state->statistics.processingFailures;
-        }
+      const bool processed = processor->Process(input, output);
+      const auto processEnd = Clock::now();
+      const auto processDuration =
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              processEnd - processStart).count();
+      {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        const uint64_t duration = processDuration > 0
+            ? static_cast<uint64_t>(processDuration) : 0;
+        state->statistics.totalProcessDurationUs += duration;
+        state->statistics.maxProcessDurationUs =
+            std::max(state->statistics.maxProcessDurationUs, duration);
+        if (!processed) ++state->statistics.processingFailures;
+      }
+      if (!processed) {
         Complete(state, input.completionToken, false);
         continue;
       }
@@ -240,7 +263,19 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
 
         // The input age budget covers the whole input->process->delivery path.
         // Never start an EMSS append for a result whose source packet is stale.
-        if (Clock::now() - input.arrivedAt >= state->limits.inputMaxAge) {
+        const auto deliveryStart = Clock::now();
+        const auto outputAge =
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                deliveryStart - input.arrivedAt).count();
+        {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          const uint64_t age = outputAge > 0
+              ? static_cast<uint64_t>(outputAge) : 0;
+          state->statistics.totalOutputAgeAtDeliveryStartUs += age;
+          state->statistics.maxOutputAgeAtDeliveryStartUs =
+              std::max(state->statistics.maxOutputAgeAtDeliveryStartUs, age);
+        }
+        if (deliveryStart - input.arrivedAt >= state->limits.inputMaxAge) {
           {
             std::lock_guard<std::mutex> lock(state->mutex);
             ++state->statistics.outputDroppedAge;
@@ -277,9 +312,26 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         }
 
         const bool delivered = delivery(std::move(packet));
+        const auto deliveryEnd = Clock::now();
+        const auto deliveryDuration =
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                deliveryEnd - deliveryStart).count();
+        const auto inputToDeliveryComplete =
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                deliveryEnd - input.arrivedAt).count();
         if (!delivered) allOutputDelivered = false;
         {
           std::lock_guard<std::mutex> lock(state->mutex);
+          const uint64_t duration = deliveryDuration > 0
+              ? static_cast<uint64_t>(deliveryDuration) : 0;
+          const uint64_t endToEnd = inputToDeliveryComplete > 0
+              ? static_cast<uint64_t>(inputToDeliveryComplete) : 0;
+          state->statistics.totalDeliveryDurationUs += duration;
+          state->statistics.maxDeliveryDurationUs =
+              std::max(state->statistics.maxDeliveryDurationUs, duration);
+          state->statistics.totalInputToDeliveryCompleteUs += endToEnd;
+          state->statistics.maxInputToDeliveryCompleteUs =
+              std::max(state->statistics.maxInputToDeliveryCompleteUs, endToEnd);
           if (delivered) {
             ++state->statistics.outputDelivered;
           } else {
