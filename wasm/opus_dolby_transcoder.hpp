@@ -45,7 +45,8 @@ public:
 #endif
 
 private:
-  bool DrainEncoder(std::vector<std::vector<uint8_t>>& encodedPackets);
+  bool DrainEncoder(std::vector<std::vector<uint8_t>>& encodedPackets,
+                    bool upmixActive);
   bool EnsureMatrixFrame();
   bool EnsureInputFormatConverter(const AVFrame* input);
 
