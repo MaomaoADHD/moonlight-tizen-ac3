@@ -488,7 +488,7 @@ namespace MoonlightWmpHost
             VideoStartCompleted = Bind<VideoStartCompletedFn>(resolve, "ml_engine_video_start_completed");
             Stop = Bind<StopFn>(resolve, "ml_engine_stop");
             LocalEsplusTestStart = BindOptional<LocalEsplusTestStartFn>(
-                resolve, "ml_engine_local_esplus_test_start_v2");
+                resolve, "ml_engine_local_esplus_test_start");
             LocalEsplusTestStop = BindOptional<LocalEsplusTestStopFn>(
                 resolve, "ml_engine_local_esplus_test_stop");
             LocalEsplusTestState = BindOptional<LocalEsplusTestStateFn>(
