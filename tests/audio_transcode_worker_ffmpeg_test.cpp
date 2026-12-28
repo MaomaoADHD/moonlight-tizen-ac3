@@ -199,6 +199,7 @@ int main() {
   }
   std::this_thread::sleep_for(100ms);
   worker.Stop();
+  worker.WaitForDeliveryRetirement();
 
   assert(audit->initialize != std::thread::id{});
   assert(audit->initialize == audit->process);
