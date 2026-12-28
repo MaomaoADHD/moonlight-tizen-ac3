@@ -7592,7 +7592,14 @@ function scheduleStreamTransitionHideAfterVideoReady() {
           // This is the terminal WMP startup success boundary: the playback
           // clock has advanced and the animated transition is now display:none.
           if (typeof markStreamingEngineVideoReady === 'function') markStreamingEngineVideoReady();
-
+          // The Wayland surface becomes opaque only after this exact afterHidden
+          // boundary; native code then lowers it after its separate foreground hold.
+          if (window.ESPlusPlayerTransport &&
+              typeof window.ESPlusPlayerTransport.revealVideoWindow === 'function') {
+            window.ESPlusPlayerTransport.revealVideoWindow().catch(function(error) {
+              console.warn('[ESPlusPlayer] Could not reveal the video window after startup transition:', error);
+            });
+          }
         }
         if (typeof onPerformanceStatsStreamTransitionHidden === 'function') {
           onPerformanceStatsStreamTransitionHidden();
