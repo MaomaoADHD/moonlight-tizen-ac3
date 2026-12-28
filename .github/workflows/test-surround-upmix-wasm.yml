@@ -62,6 +62,7 @@ jobs:
           set -euo pipefail
           test -s "$GITHUB_WORKSPACE/.cache/wasm-surround-upmix/index.html"
           test -s "$GITHUB_WORKSPACE/.cache/wasm-surround-upmix/audio_transcode_worker_ffmpeg_test.wasm"
+          test -s "$GITHUB_WORKSPACE/.cache/wasm-surround-upmix/audio_transcode_worker_ffmpeg_test.worker.js"
           cat > "$RUNNER_TEMP/wasm-harness-server.py" <<'PY'
           from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
           import os
@@ -86,6 +87,7 @@ jobs:
             --disable-gpu --dump-dom http://127.0.0.1:8765/index.html \
             > "$RUNNER_TEMP/wasm-harness-dom.html" 2> "$RUNNER_TEMP/wasm-harness-chrome.log"
           cat "$RUNNER_TEMP/wasm-harness-chrome.log"
+          grep -q 'data-isolated="true"' "$RUNNER_TEMP/wasm-harness-dom.html"
           grep -q 'data-exit-code="0"' "$RUNNER_TEMP/wasm-harness-dom.html"
           grep -q 'PROCESS-TIMING' "$RUNNER_TEMP/wasm-harness-dom.html"
           if grep -Eq 'data-abort=|STDERR:|Aborted\(' "$RUNNER_TEMP/wasm-harness-dom.html"; then
