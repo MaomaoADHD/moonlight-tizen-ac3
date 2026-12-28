@@ -493,12 +493,11 @@ MessageResult stopStream();
 MessageResult cancelRequest();
 
 void toggleStats();
-void AudDecSetSurroundUpmixEnabled(bool enabled);
+bool AudDecSetSurroundUpmixEnabled(bool enabled, uint64_t requestToken);
 bool AudDecHasMultichannelInput();
 bool AudDecIsSurroundUpmixAvailable();
 void AudDecCompleteSurroundUpmixRequest(bool success);
-void AudDecCompleteSurroundUpmixRequestForPacket(int callbackId, bool success);
-int AudDecCaptureSurroundUpmixRequest();
+void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success);
 void stun(int callbackId);
 void pair(int callbackId, std::string serverMajorVersion, std::string address, int httpPort, std::string randomNumber, std::string uniqueId);
 void wakeOnLan(int callbackId, std::string macAddress);
