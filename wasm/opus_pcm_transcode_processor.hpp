@@ -8,14 +8,19 @@
 
 class OpusPcmTranscodeControl {
 public:
-  void RequestUpmixEnabled(bool enabled) {
+  void RequestUpmixEnabled(bool enabled, uint64_t requestToken = 0) {
     m_UpmixEnabled.store(enabled, std::memory_order_release);
+    m_RequestToken.store(requestToken, std::memory_order_release);
     m_UpmixChangePending.store(true, std::memory_order_release);
+  }
+  uint64_t GetRequestToken() const {
+    return m_RequestToken.load(std::memory_order_acquire);
   }
 private:
   friend class OpusPcmTranscodeProcessor;
   std::atomic<bool> m_UpmixEnabled{false};
   std::atomic<bool> m_UpmixChangePending{false};
+  std::atomic<uint64_t> m_RequestToken{0};
 };
 
 class OpusPcmTranscodeProcessor final : public AudioTranscodeProcessor {
