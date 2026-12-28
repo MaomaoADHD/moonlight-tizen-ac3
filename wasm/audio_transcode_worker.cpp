@@ -29,8 +29,9 @@ AudioTranscodeWorker::~AudioTranscodeWorker() {
 bool AudioTranscodeWorker::Start() {
   {
     std::lock_guard<std::mutex> lock(m_StateMutex);
-    if (m_Started || !m_Processor || !m_Delivery) return false;
+    if (m_EverStarted || !m_Processor || !m_Delivery) return false;
     m_Started = true;
+    m_EverStarted = true;
   }
 
   {
@@ -182,6 +183,12 @@ void AudioTranscodeWorker::PublishOutput(AudioTranscodeOutput&& output) {
   if (now - output.producedAt > m_Limits.outputMaxAge) {
     std::lock_guard<std::mutex> statsLock(m_StatisticsMutex);
     ++m_Statistics.outputDroppedAge;
+    return;
+  }
+
+  if (output.durationUs > m_Limits.outputMaxDuration.count()) {
+    std::lock_guard<std::mutex> statsLock(m_StatisticsMutex);
+    ++m_Statistics.outputDroppedCapacity;
     return;
   }
 

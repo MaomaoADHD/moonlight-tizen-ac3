@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -93,7 +94,7 @@ private:
   std::condition_variable m_InputChanged;
   std::deque<AudioTranscodeInput> m_InputQueue;
   bool m_Accepting = false;
-  bool m_StopRequested = false;
+  std::atomic<bool> m_StopRequested{false};
 
   mutable std::mutex m_OutputMutex;
   std::condition_variable m_OutputChanged;
@@ -104,6 +105,7 @@ private:
   mutable std::mutex m_StateMutex;
   std::condition_variable m_StateChanged;
   bool m_Started = false;
+  bool m_EverStarted = false;
   bool m_InitializationComplete = false;
   bool m_InitializationSucceeded = false;
 
