@@ -1,0 +1,111 @@
+#include "opus_pcm_transcode_processor.hpp"
+
+extern "C" {
+#include <opus_multistream.h>
+}
+
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+using namespace std::chrono_literals;
+
+namespace {
+constexpr int kRate = 48000;
+constexpr int kSamples = 960;
+
+struct Fixture {
+  OpusPcmTranscodeProcessor::Configuration config;
+  std::vector<std::vector<uint8_t>> packets;
+};
+
+Fixture MakeFixture(int count) {
+  Fixture fixture;
+  fixture.config.sampleRate = kRate;
+  fixture.config.inputChannels = 6;
+  fixture.config.outputChannels = 6;
+  fixture.config.streams = 4;
+  fixture.config.coupledStreams = 2;
+  fixture.config.outputLayout = DolbyOpusOutputLayout::FiveOne;
+  for (int i = 0; i < 6; ++i) fixture.config.mapping[i] = static_cast<uint8_t>(i);
+
+  int error = OPUS_OK;
+  OpusMSEncoder* encoder = opus_multistream_encoder_create(
+    kRate, 6, 4, 2, fixture.config.mapping, OPUS_APPLICATION_AUDIO, &error);
+  assert(encoder != nullptr && error == OPUS_OK);
+  std::vector<float> pcm(static_cast<size_t>(kSamples) * 6);
+  std::vector<unsigned char> encoded(8192);
+  for (int frame = 0; frame < count; ++frame) {
+    for (int sample = 0; sample < kSamples; ++sample) {
+      for (int channel = 0; channel < 6; ++channel) {
+        const double phase = (frame * kSamples + sample) *
+          (180.0 + channel * 73.0) * 6.283185307179586 / kRate;
+        pcm[static_cast<size_t>(sample) * 6 + channel] =
+          static_cast<float>(0.12 * std::sin(phase));
+      }
+    }
+    const int size = opus_multistream_encode_float(
+      encoder, pcm.data(), kSamples, encoded.data(),
+      static_cast<opus_int32>(encoded.size()));
+    assert(size > 0);
+    fixture.packets.emplace_back(encoded.begin(), encoded.begin() + size);
+  }
+  opus_multistream_encoder_destroy(encoder);
+  return fixture;
+}
+}
+
+int main() {
+  auto fixture = MakeFixture(30);
+  auto control = std::make_shared<OpusPcmTranscodeControl>();
+  std::mutex mutex;
+  std::vector<AudioTranscodeOutput> delivered;
+  std::thread::id workerThread;
+  AudioTranscodeWorker::Limits limits;
+  limits.inputMaxPackets = 64;
+  limits.inputMaxAge = 100ms;
+
+  AudioTranscodeWorker worker(
+    std::make_unique<OpusPcmTranscodeProcessor>(fixture.config, control),
+    [&](AudioTranscodeOutput&& packet) {
+      if (workerThread == std::thread::id{}) workerThread = std::this_thread::get_id();
+      assert(workerThread == std::this_thread::get_id());
+      assert(packet.sessionId == 0x1234);
+      assert(packet.generation == 9);
+      assert(packet.durationUs > 0);
+      assert(!packet.data.empty());
+      assert(packet.data.size() % (6 * sizeof(int16_t)) == 0);
+      std::lock_guard<std::mutex> lock(mutex);
+      delivered.push_back(std::move(packet));
+      return true;
+    }, limits);
+
+  assert(worker.Start());
+  for (size_t i = 0; i < fixture.packets.size(); ++i) {
+    AudioTranscodeInput input;
+    input.data = fixture.packets[i];
+    input.ptsUs = static_cast<int64_t>(i) * 20000;
+    input.sessionId = 0x1234;
+    input.generation = 9;
+    input.arrivedAt = AudioTranscodeWorker::Clock::now();
+    assert(worker.Submit(std::move(input)));
+    if (i == 8) control->RequestUpmixEnabled(true);
+    if (i == 20) control->RequestUpmixEnabled(false);
+  }
+  std::this_thread::sleep_for(100ms);
+  worker.Stop();
+  worker.WaitForRetirement();
+
+  assert(!delivered.empty());
+  const auto stats = worker.GetStatistics();
+  assert(stats.processingFailures == 0);
+  assert(stats.outputDelivered == delivered.size());
+  assert(stats.outputProduced == delivered.size());
+  return 0;
+}
