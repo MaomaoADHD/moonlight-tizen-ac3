@@ -6,6 +6,11 @@ on:
     branches:
       - experiment/shared-av-scheduler
     paths:
+      - "CMakeLists.txt"
+      - "wasm/auddec.cpp"
+      - "wasm/main.cpp"
+      - "wasm/moonlight_wasm.hpp"
+      - "wasm/wasmplayer.cpp"
       - "wasm/audio_transcode_worker.*"
       - "wasm/audio_transcode_session.*"
       - "wasm/audio_emss_track_lifecycle.*"
