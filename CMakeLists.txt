@@ -342,11 +342,11 @@ target_link_libraries(moonlight-wasm PUBLIC
     moonlight-network-test
     libgamestream
     h264bitstream
-    opus
     ffmpeg_avfilter
     ffmpeg_avcodec
     ffmpeg_swresample
     ffmpeg_avutil
+    opus
     moonlight-common-c
     moonlight-enet
     moonlight-rs
