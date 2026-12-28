@@ -752,12 +752,24 @@ assert.ok(audioOpus.includes('if (audio_ffmpeg_conversion_active() &&') &&
   audioOpus.includes('(uint64_t)packet->size, __ATOMIC_RELAXED') &&
   audioOpus.includes('(uint64_t)samples * (uint64_t)s_channel_count * sizeof(*pcm)'),
   'WMP must measure accepted FFmpeg output packets for both encoded and PCM routes');
-const ffmpegPcmAppendIndex = auddecSource.indexOf('if (!AppendAudioPacket(&g_Instance->m_AudioTrack, pcmPacket))');
-const ffmpegPcmOutputCountIndex = auddecSource.indexOf('SaturatingAtomicAdd(g_Instance->m_AudioBytesOutput,', ffmpegPcmAppendIndex);
-assert.ok(ffmpegPcmAppendIndex >= 0 && ffmpegPcmOutputCountIndex > ffmpegPcmAppendIndex &&
-  auddecSource.slice(ffmpegPcmAppendIndex, ffmpegPcmOutputCountIndex).includes('return;') &&
-  auddecSource.slice(ffmpegPcmOutputCountIndex, auddecSource.indexOf(');', ffmpegPcmOutputCountIndex) + 2)
-    .includes('s_DolbyPcm.size() * sizeof(int16_t)') &&
+const ffmpegPcmWorkerStart = auddecSource.indexOf(
+  'std::make_unique<OpusPcmTranscodeProcessor>(config, control)');
+const ffmpegPcmWorkerEnd = auddecSource.indexOf(
+  'LogAudioTranscodeWorkerStatistics("Opus->PCM", stats);', ffmpegPcmWorkerStart);
+const ffmpegPcmWorker = sliceRequired(
+  auddecSource, ffmpegPcmWorkerStart, ffmpegPcmWorkerEnd,
+  'FFmpeg Opus-to-PCM EMSS worker callback');
+const ffmpegPcmAppendIndex = ffmpegPcmWorker.indexOf(
+  'resources->track.AppendPacket(packet)');
+const ffmpegPcmOutputCountIndex = ffmpegPcmWorker.indexOf(
+  'if (appended) SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(output.data.size()));',
+  ffmpegPcmAppendIndex);
+assert.ok(ffmpegPcmAppendIndex >= 0 &&
+  ffmpegPcmOutputCountIndex > ffmpegPcmAppendIndex &&
+  ffmpegPcmWorker.slice(ffmpegPcmAppendIndex, ffmpegPcmOutputCountIndex)
+    .includes('const bool appended = static_cast<bool>(resources->track.AppendPacket(packet));') &&
+  ffmpegPcmWorker.slice(ffmpegPcmOutputCountIndex)
+    .includes('return appended && context->IsValid();') &&
   emssPlayer.includes('const bool audioTranscoding = audioEnabled && audioTrackRegistered &&') &&
   emssPlayer.includes('const float audioBitrate = audioTranscoding\n      ? stats.receivedAudioOutputBitrateKbps : stats.receivedAudioBitrateKbps;') &&
   emssPlayer.includes('append("Audio input: %s (%.0f kbps)\\n"'),
