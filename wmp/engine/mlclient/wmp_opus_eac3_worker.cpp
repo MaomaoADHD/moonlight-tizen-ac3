@@ -289,7 +289,9 @@ extern "C" void wmp_opus_eac3_worker_stop(void) {
 }
 
 extern "C" int wmp_opus_eac3_worker_buffer_utilization_percent(void) {
-  std::lock_guard<std::mutex> lock(s_WorkerMutex);
+  // The stats overlay must never wait for worker startup, submission, or retirement.
+  std::unique_lock<std::mutex> lock(s_WorkerMutex, std::try_to_lock);
+  if (!lock.owns_lock()) return -1;
   return s_Worker ? s_Worker->GetBufferUtilizationPercent() : -1;
 }
 
