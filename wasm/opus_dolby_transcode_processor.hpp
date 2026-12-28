@@ -58,6 +58,8 @@ private:
   int m_OutputFrameSamples = 0;
   int64_t m_FirstInputPtsUs = 0;
   int64_t m_NextOutputPtsUs = 0;
+  AudioTranscodeWorker::Clock::time_point m_SourceArrivedAt{};
+  bool m_HaveSourceArrival = false;
   bool m_HaveInputPts = false;
   bool m_HaveOutputPts = false;
   bool m_Initialized = false;
