@@ -21,7 +21,7 @@ extern "C" {
 /* Negative start results:
  * -1 busy; -2 selected audio backend is not EMSS; -3 unsupported codec;
  * -4 the fixture must be 5.1; -5 missing playback/layout settings;
- * -6 invalid fixture/index or OpusHead; -7 invalid H.264 SPS;
+ * -6 invalid fixture/index or OpusHead; -7 invalid H.264 JSON video metadata;
  * -10 EMSS unavailable; -11 invalid channel layout; -13 source creation;
  * -14 source listener; -15 media attachment; -16 feeder initialization;
  * -17 worker creation; -20 empty packet stream; -21 timestamp range overflow;
