@@ -1079,7 +1079,7 @@ const handledEvents = [];
 let upmixFailureStateResetCount = 0;
 const windowEventListeners = Object.create(null);
 const window = {
-  resetSurroundUpmixFailureState() {
+  resetSurroundUpmixSessionState() {
     upmixFailureStateResetCount++;
   },
   DEBUG_MODE: true,

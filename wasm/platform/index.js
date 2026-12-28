@@ -8885,9 +8885,9 @@ function sendKeysMenuOption(id, keysLabel, keyCodes) {
   };
 }
 
-// The native processor resets FAILED at each new WMP session. Mirror that
-// boundary so a later session can offer the control again.
-function resetSurroundUpmixFailureState() {
+// A filter toggle can only change through a user request. Every new stream
+// starts from the backend's default disabled state.
+function resetSurroundUpmixSessionState() {
   // A new stream invalidates any late completion from the previous session.
   ++surroundUpmixRequestGeneration;
   surroundUpmixRequestPending = false;
@@ -8895,8 +8895,6 @@ function resetSurroundUpmixFailureState() {
   updateSurroundUpmixButton();
 }
 
-// A FAILED upmix is terminal for the current native session. Keep it locally as
-// well as in the native status bit so a stale menu snapshot cannot re-enable it.
 function getStreamMenuOptions(surroundStatus, requestedAudioConfig) {
   var multichannelRequested = requestedAudioConfig === '51Surround' ||
     requestedAudioConfig === '71Surround';

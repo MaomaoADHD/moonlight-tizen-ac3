@@ -223,6 +223,10 @@ const SyncFunctions = {
     // Use only the explicitly selected engine. An unknown/unavailable preference
     // must fail closed; it must never be interpreted as permission to use EMSS.
     const activeStreamingEngine = getSelectedStreamingEngine(args);
+    if (activeStreamingEngine !== 'ESPLUSPLAYER' &&
+        typeof window.resetSurroundUpmixSessionState === 'function') {
+      window.resetSurroundUpmixSessionState();
+    }
     window._ambilightStreamStartRequested = false;
     window._ambilightStartedForCurrentStream = false;
     window._ambilightStartPromise = null;

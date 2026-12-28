@@ -14,7 +14,7 @@ assert.ok(!/getSurroundUpmixStatus|sendMessage|ESPlusPlayerTransport/.test(sourc
 assert.ok(!source.includes('getSurroundUpmixStatus'),
   'JavaScript must not expose or call a backend status getter');
 
-const handlerStart = source.indexOf('function resetSurroundUpmixFailureState() {');
+const handlerStart = source.indexOf('function resetSurroundUpmixSessionState() {');
 const stopStart = source.indexOf('\nfunction requestManualStreamStop()', handlerStart);
 assert.ok(handlerStart >= 0 && stopStart > handlerStart);
 const handlers = source.slice(handlerStart, stopStart);
@@ -129,7 +129,7 @@ async function run() {
   const staleRequest = upmixOption('51Surround').action();
   await Promise.resolve();
   const staleIndex = emssRequests.length - 1;
-  context.resetSurroundUpmixFailureState();
+  context.resetSurroundUpmixSessionState();
   const currentRequest = context.setSurroundUpmixEnabled(true);
   await Promise.resolve();
   const currentIndex = emssRequests.length - 1;

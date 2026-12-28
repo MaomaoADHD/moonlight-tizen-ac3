@@ -2993,8 +2993,8 @@
     },
     probeEsplus: function() { return request('probe_esplus'); },
     startStream: function(parameters) {
-      if (typeof global.resetSurroundUpmixFailureState === 'function') {
-        global.resetSurroundUpmixFailureState();
+      if (typeof global.resetSurroundUpmixSessionState === 'function') {
+        global.resetSurroundUpmixSessionState();
       }
       // A new stream request must not inherit input permission from an older
       // session while native startup is still in progress.
