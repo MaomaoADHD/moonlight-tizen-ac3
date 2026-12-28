@@ -773,6 +773,7 @@ int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out) {
 
 int ml_engine_last_error(char *buf, int len) { return mldiag_last(buf, len); }
 
+/* Local fixture dimensions are supplied by the JSON index, not parsed from H.264. */
 int ml_engine_local_esplus_test_start(
     const uint8_t *video_data, size_t video_size,
     const ml_local_esplus_packet_index *video_index, size_t video_count,
