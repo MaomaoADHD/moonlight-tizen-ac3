@@ -1271,6 +1271,16 @@ vm.runInNewContext(source, transportContext);
   // The unsolicited terminal event carries its reason in detail and must not
   // consume or resolve an unrelated request that is still pending.
   const upmixFailureReasons = [];
+  const upmixStatusSnapshots = [];
+  window.handleSurroundUpmixStatus = function(status) { upmixStatusSnapshots.push(Number(status)); };
+  messageListener([
+    {key: 'protocol', value: 'moonlight-wmp/1'},
+    {key: 'type', value: 'event'},
+    {key: 'event', value: 'wmpSurroundUpmixStatus'},
+    {key: 'detail', value: '3'}
+  ]);
+  assert.deepStrictEqual(upmixStatusSnapshots, [3],
+    'the WMP transport must forward unsolicited complete upmix status snapshots');
   window.handleSurroundUpmixFailure = function(code, stage, avError) {
     upmixFailureReasons.push([code, stage, avError]);
   };

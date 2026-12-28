@@ -89,12 +89,14 @@ static void PublishFfmpegAudioConversion(
   s_FfmpegAudioInputChannels.store(inputChannels, std::memory_order_relaxed);
   s_FfmpegAudioOutputChannels.store(outputChannels, std::memory_order_relaxed);
   s_FfmpegUpmixSetter.store(upmixSetter, std::memory_order_release);
+  PublishSurroundUpmixStatus();
 }
 
 static void ClearFfmpegAudioConversion() {
   s_FfmpegUpmixSetter.store(nullptr, std::memory_order_release);
   s_FfmpegAudioInputChannels.store(0, std::memory_order_relaxed);
   s_FfmpegAudioOutputChannels.store(0, std::memory_order_relaxed);
+  PublishSurroundUpmixStatus();
 }
 
 int AudDecGetTranscodeBufferUsagePercent() {
