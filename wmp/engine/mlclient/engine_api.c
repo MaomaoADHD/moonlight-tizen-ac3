@@ -394,11 +394,6 @@ int ml_engine_get_audio_processing_route(void) {
   return AudEsplus_GetAudioProcessingRoute();
 }
 
-/* Percentage of the WMP Opus -> E-AC-3 worker's 500 ms input-age budget. */
-int ml_engine_get_audio_transcode_buffer_utilization_percent(void) {
-  return wmp_opus_eac3_worker_buffer_utilization_percent();
-}
-
 static ml_engine_surround_upmix_callback g_surround_upmix_callback;
 
 void ml_engine_set_surround_upmix_callback(ml_engine_surround_upmix_callback callback) {
@@ -532,7 +527,15 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   uint32_t host_count, host_min, host_max;
   uint64_t host_total;
   RTP_AUDIO_FEC_STATS audio_fec = {0};
-  if (!out || out->struct_size < (int32_t)sizeof *out) return GS_INVALID;
+  const int32_t out_size = out ? out->struct_size : 0;
+  const int32_t legacy_size =
+      (int32_t)offsetof(ml_engine_stream_info, audio_transcode_buffer_utilization_percent);
+  if (!out || out_size < legacy_size) return GS_INVALID;
+
+  if (out_size >= (int32_t)(offsetof(ml_engine_stream_info,
+                                     audio_transcode_buffer_utilization_percent) +
+                            sizeof out->audio_transcode_buffer_utilization_percent))
+    out->audio_transcode_buffer_utilization_percent = -1;
 
   out->encryption_status = LiGetEncryptionStatus();
   out->video_hdr_active = __atomic_load_n(&esplus_stats.video_hdr_active, __ATOMIC_RELAXED);
@@ -580,6 +583,12 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   // sampling and rolling calculations unless the overlay is currently requested.
   if (!__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
     return 0;
+
+  if (out_size >= (int32_t)(offsetof(ml_engine_stream_info,
+                                     audio_transcode_buffer_utilization_percent) +
+                            sizeof out->audio_transcode_buffer_utilization_percent))
+    out->audio_transcode_buffer_utilization_percent =
+        wmp_opus_eac3_worker_buffer_utilization_percent();
 
   {
     uint64_t queue_total_us = __atomic_exchange_n(

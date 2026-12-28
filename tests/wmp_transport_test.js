@@ -337,6 +337,18 @@ assert.ok(engineApi.includes('decoded_rendered_delta=%lld') &&
   engineApi.includes('(long long)combined_decoded - (long long)combined_rendered'),
   'persistent pipeline telemetry must expose the signed decoded/rendered interval delta');
 
+assert.ok(engineApiHeader.includes('int32_t audio_transcode_buffer_utilization_percent;') &&
+  engineApi.includes('offsetof(ml_engine_stream_info, audio_transcode_buffer_utilization_percent)') &&
+  engineApi.includes('wmp_opus_eac3_worker_buffer_utilization_percent()') &&
+  engineApiCs.includes('public int AudioTranscodeBufferUtilizationPercent;') &&
+  hostProtocol.includes('stream.AudioTranscodeBufferUtilizationPercent >= 0') &&
+  !engineApiHeader.includes('ml_engine_get_audio_transcode_buffer_utilization_percent') &&
+  !engineApi.includes('ml_engine_get_audio_transcode_buffer_utilization_percent') &&
+  !engineApiCs.includes('GetAudioTranscodeBufferUtilizationPercent') &&
+  !hostProtocol.includes('GetAudioTranscodeBufferUtilizationPercent') &&
+  !hostProtocol.includes('audioTranscodeBufferPercent'),
+  'audio transcode buffer utilization must travel in the versioned stream-info snapshot with no separate getter');
+
 assert.ok(engineApi.includes('g_sc.supportedVideoFormats = hdr ? VIDEO_FORMAT_AV1_MAIN10 : VIDEO_FORMAT_AV1_MAIN8;') &&
   !engineApi.includes('AV1 not supported by the video sink') &&
   engineApi.includes('(VIDEO_FORMAT_H265_MAIN10 | VIDEO_FORMAT_AV1_MAIN10)') &&

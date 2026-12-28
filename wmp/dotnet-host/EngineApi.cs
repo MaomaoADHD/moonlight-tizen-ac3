@@ -108,6 +108,7 @@ namespace MoonlightWmpHost
             public uint AverageFrameQueueDelayUs;
             public uint FrameQueueDelaySampleCount;
             public uint VideoCodecFamily, VideoProfileIdc, VideoLevelIdc, VideoConstraintFlags;
+            public int AudioTranscodeBufferUtilizationPercent;
         }
 
         // Layout mirrors wmp/service/src/wmp_esplus_abi.h. Function pointers are
@@ -271,9 +272,6 @@ namespace MoonlightWmpHost
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int GetStreamInfoFn(ref StreamInfo info);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate int GetAudioTranscodeBufferUtilizationPercentFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int GetCaptureTimingInfoFn(ref CaptureTimingInfo info);
@@ -440,7 +438,6 @@ namespace MoonlightWmpHost
         internal readonly GetStatsFn GetStats;
         internal readonly GetNudgeDiagnosticFn GetNudgeDiagnostic;
         internal readonly GetStreamInfoFn GetStreamInfo;
-        internal readonly GetAudioTranscodeBufferUtilizationPercentFn GetAudioTranscodeBufferUtilizationPercent;
         internal readonly GetCaptureTimingInfoFn GetCaptureTimingInfo;
         internal readonly GetEncryptionStatusFn GetEncryptionStatus;
         internal readonly LowLatencyModeActiveFn GetLowLatencyModeActive;
@@ -539,8 +536,6 @@ namespace MoonlightWmpHost
             GetNudgeDiagnostic = BindOptional<GetNudgeDiagnosticFn>(
                 resolve, "ml_engine_get_nudge_diagnostic");
             GetStreamInfo = Bind<GetStreamInfoFn>(resolve, "ml_engine_get_stream_info");
-            GetAudioTranscodeBufferUtilizationPercent = BindOptional<GetAudioTranscodeBufferUtilizationPercentFn>(
-                resolve, "ml_engine_get_audio_transcode_buffer_utilization_percent");
             GetCaptureTimingInfo = Bind<GetCaptureTimingInfoFn>(
                 resolve, "ml_engine_get_capture_timing_info");
             GetEncryptionStatus = Bind<GetEncryptionStatusFn>(

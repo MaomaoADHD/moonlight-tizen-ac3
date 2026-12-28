@@ -2289,8 +2289,7 @@ namespace MoonlightWmpHost
         }
 
         private static string FormatStats(StartRequest request, EngineApi.StreamInfo stream,
-                                          uint opusSoftwareDecodeAverageUs,
-                                          int audioTranscodeBufferPercent)
+                                          uint opusSoftwareDecodeAverageUs)
         {
             var text = new System.Text.StringBuilder(512);
 
@@ -2322,10 +2321,10 @@ namespace MoonlightWmpHost
                     text.Append("Audio bitrate: ")
                         .Append(displayedAudioBitrate.ToString(CultureInfo.InvariantCulture))
                         .Append(" kbps");
-                    if (audioTranscodeBufferPercent >= 0 &&
-                        audioTranscodeBufferPercent <= 100)
+                    if (stream.AudioTranscodeBufferUtilizationPercent >= 0 &&
+                        stream.AudioTranscodeBufferUtilizationPercent <= 100)
                         text.Append(" [")
-                            .Append(audioTranscodeBufferPercent.ToString(CultureInfo.InvariantCulture))
+                            .Append(stream.AudioTranscodeBufferUtilizationPercent.ToString(CultureInfo.InvariantCulture))
                             .Append("%]");
                     text.Append("\n");
                 }
@@ -3400,11 +3399,8 @@ namespace MoonlightWmpHost
                     lock (Gate) collectStats = _statsEnabled;
                     if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
 
-                    int audioTranscodeBufferPercent =
-                        _engine.GetAudioTranscodeBufferUtilizationPercent != null
-                            ? _engine.GetAudioTranscodeBufferUtilizationPercent() : -1;
                     string formattedStats = FormatStats(request, streamInfo,
-                        opusSoftwareDecodeAverageUs, audioTranscodeBufferPercent);
+                        opusSoftwareDecodeAverageUs);
                     SendStatsUpdateIfEnabled(appId, remotePort, formattedStats);
 
                     if (stop.WaitOne(0)) break;
