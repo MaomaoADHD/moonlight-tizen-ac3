@@ -245,7 +245,9 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
   if (g_Instance->m_OpusToDolbyTranscode.load() &&
       s_AudioBackend == AudioBackend::Emss) {
-    if (opusConfig == nullptr || !g_Instance->m_AudioTrackResources ||
+    auto resources = std::atomic_load_explicit(
+      &g_Instance->m_AudioTrackResources, std::memory_order_acquire);
+    if (opusConfig == nullptr || !resources ||
         !g_Instance->m_AudioTrackContextSlot) {
       ClLogMessage("Cannot start Opus-to-Dolby worker without negotiated Opus config and EMSS track resources\n");
       return -1;
@@ -273,7 +275,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     std::atomic_store_explicit(
       &s_OpusDolbyControl, control, std::memory_order_release);
 
-    auto resources = g_Instance->m_AudioTrackResources;
     auto contextSlot = g_Instance->m_AudioTrackContextSlot;
     auto outputBytes = g_Instance->m_AudioBytesOutput;
     AudioTranscodeWorker::Limits workerLimits;
@@ -586,7 +587,9 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       0, 0, 0, 1,
       g_Instance->m_AudioSessionId.load()
     };
-    if (!AppendAudioPacket(&g_Instance->m_AudioTrackResources->track, compressedPacket)) {
+    auto trackResources = std::atomic_load_explicit(
+      &g_Instance->m_AudioTrackResources, std::memory_order_acquire);
+    if (!trackResources || !AppendAudioPacket(&trackResources->track, compressedPacket)) {
       ClLogMessage("Append %s audio packet failed\n", codecName);
       return;
     }
@@ -672,7 +675,9 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       reinterpret_cast<unsigned char*>(s_DolbyPcm.data()),
       0, 0, 0, 1, g_Instance->m_AudioSessionId.load()
     };
-    if (!AppendAudioPacket(&g_Instance->m_AudioTrackResources->track, pcmPacket)) {
+    auto trackResources = std::atomic_load_explicit(
+      &g_Instance->m_AudioTrackResources, std::memory_order_acquire);
+    if (!trackResources || !AppendAudioPacket(&trackResources->track, pcmPacket)) {
       AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
       ClLogMessage("Append FFmpeg-decoded Opus PCM packet failed\n");
       return;
@@ -714,7 +719,10 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
 
   // Submit compressed Opus directly when EMSS accepted the experimental Opus track.
   if (g_Instance->m_OpusPassthrough.load()) {
-    AppendOpusPassthroughPacket(&g_Instance->m_AudioTrackResources->track,
+    auto trackResources = std::atomic_load_explicit(
+      &g_Instance->m_AudioTrackResources, std::memory_order_acquire);
+    if (!trackResources) return;
+    AppendOpusPassthroughPacket(&trackResources->track,
       g_Instance->m_AudioSessionId.load(),
       reinterpret_cast<unsigned char*>(sampleData), sampleLength);
   } else {
