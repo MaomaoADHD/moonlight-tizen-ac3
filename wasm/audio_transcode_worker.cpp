@@ -94,7 +94,6 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
 
   const uint64_t token = input.completionToken;
   bool accepted = false;
-  bool droppedAge = false;
   std::vector<uint64_t> evictedTokens;
   Completion completion;
   const auto now = Clock::now();
@@ -106,7 +105,6 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
         !input.data.empty()) {
       if (now - input.arrivedAt >= state->limits.inputMaxAge) {
         ++state->statistics.inputDroppedAge;
-        droppedAge = true;
       } else {
         // Expire old pending Opus first. Never wait for FFmpeg or EMSS here.
         while (!state->inputQueue.empty() &&
@@ -140,7 +138,6 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
     if (!accepted && token != 0) completion(token, false);
   }
   if (accepted) state->changed.notify_one();
-  (void)droppedAge;
   return accepted;
 }
 
