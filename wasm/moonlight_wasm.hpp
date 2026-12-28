@@ -457,6 +457,7 @@ class MoonlightInstance {
   std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>> m_AudioTrackContextSlot {
     std::make_shared<std::shared_ptr<AudioEmssTrackContext>>()
   };
+  std::mutex m_AudioTrackContextMutex;
   VideoTrackListener m_VideoTrackListener;
   samsung::wasm::ElementaryMediaTrack m_VideoTrack;
   void RefreshAudioTrackContext();
