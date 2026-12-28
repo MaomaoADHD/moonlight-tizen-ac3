@@ -280,6 +280,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
       g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire);
 
     auto control = std::make_shared<OpusDolbyTranscodeControl>();
+    control->RequestUpmixEnabled(processorConfig.initialUpmixEnabled);
     std::atomic_store_explicit(
       &s_OpusDolbyControl, control, std::memory_order_release);
 
@@ -449,6 +450,8 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
       for (int channel = 0; channel < 8; ++channel) config.mapping[channel] = opusConfig->mapping[channel];
       config.outputLayout = outputLayout;
       auto control = std::make_shared<OpusPcmTranscodeControl>();
+      control->RequestUpmixEnabled(
+        g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire));
       std::atomic_store_explicit(&s_OpusPcmControl, control, std::memory_order_release);
       auto outputBytes = g_Instance->m_AudioBytesOutput;
       AudioTranscodeWorker::Limits limits;
