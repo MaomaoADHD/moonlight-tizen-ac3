@@ -2,6 +2,7 @@
 
 #include "audio_transcode_worker.hpp"
 #include "opus_eac3_transcoder.hpp"
+#include "Limelight.h"
 
 #include <algorithm>
 #include <atomic>
