@@ -32,9 +32,6 @@ extern void AudEsplus_SetAudioPlaybackMode(int mode);                 /* audio_o
 extern int AudEsplus_UsesPulseAudio(void);                              /* audio_opus.c */
 extern int AudEsplus_GetActiveAudioCodec(void);
 extern int AudEsplus_GetAudioProcessingRoute(void);
-extern int AudEsplus_GetSurroundUpmixStatus(void);
-extern int AudEsplus_GetSurroundUpmixFailureCode(void);
-extern int AudEsplus_GetSurroundUpmixFailureDiagnostic(int*, int*, int*);
 extern int AudEsplus_SetSurroundUpmixEnabled(int enabled, uint64_t request_id);
 extern uint32_t AudEsplus_TakeOpusSoftwareDecodeAverageUs(void);
 
@@ -395,18 +392,6 @@ int ml_engine_get_audio_processing_route(void) {
 }
 
 static ml_engine_surround_upmix_callback g_surround_upmix_callback;
-static ml_engine_surround_upmix_status_callback g_surround_upmix_status_callback;
-
-void ml_engine_set_surround_upmix_status_callback(
-    ml_engine_surround_upmix_status_callback callback) {
-  __atomic_store_n(&g_surround_upmix_status_callback, callback, __ATOMIC_RELEASE);
-}
-
-void ml_engine_notify_surround_upmix_status(int status) {
-  ml_engine_surround_upmix_status_callback callback =
-      __atomic_load_n(&g_surround_upmix_status_callback, __ATOMIC_ACQUIRE);
-  if (callback) callback(status);
-}
 
 void ml_engine_set_surround_upmix_callback(ml_engine_surround_upmix_callback callback) {
   __atomic_store_n(&g_surround_upmix_callback, callback, __ATOMIC_RELEASE);
@@ -417,20 +402,6 @@ void ml_engine_notify_surround_upmix_applied(uint64_t request_id, int enabled, i
       __atomic_load_n(&g_surround_upmix_callback, __ATOMIC_ACQUIRE);
   if (callback && request_id != 0)
     callback(request_id, enabled != 0, success != 0);
-}
-
-int ml_engine_get_surround_upmix_status(void) {
-  return AudEsplus_GetSurroundUpmixStatus();
-}
-
-int ml_engine_get_surround_upmix_failure_code(void) {
-  return AudEsplus_GetSurroundUpmixFailureCode();
-}
-
-int ml_engine_get_surround_upmix_failure_diagnostic(
-    int* failure_code, int* failure_stage, int* failure_av_error) {
-  return AudEsplus_GetSurroundUpmixFailureDiagnostic(
-      failure_code, failure_stage, failure_av_error);
 }
 
 int ml_engine_set_surround_upmix_enabled(int enabled, uint64_t request_id) {

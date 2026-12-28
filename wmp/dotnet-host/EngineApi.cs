@@ -240,16 +240,6 @@ namespace MoonlightWmpHost
         internal delegate int AudioProcessingRouteFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate int SurroundUpmixStatusFn();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate int SurroundUpmixFailureCodeFn();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate int SurroundUpmixFailureDiagnosticFn(
-            out int failureCode, out int failureStage, out int failureAvError);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int SetSurroundUpmixEnabledFn(int enabled, ulong requestId);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -257,12 +247,6 @@ namespace MoonlightWmpHost
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate void SetSurroundUpmixCallbackFn(SurroundUpmixCallbackFn callback);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate void SurroundUpmixStatusCallbackFn(int status);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate void SetSurroundUpmixStatusCallbackFn(SurroundUpmixStatusCallbackFn callback);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int AudioQualityFn();
@@ -403,9 +387,7 @@ namespace MoonlightWmpHost
         private static readonly LogCallbackFn NativeLogCallback = HostProtocol.NativeLogLine;
         private static readonly LogCallbackFn NativeDiagnosticCallback = HostProtocol.NativeDiagnosticMarkerLine;
         private static readonly SurroundUpmixCallbackFn NativeSurroundUpmixCallback = HostProtocol.NativeSurroundUpmixCompleted;
-        private static readonly SurroundUpmixStatusCallbackFn NativeSurroundUpmixStatusCallback = HostProtocol.NativeSurroundUpmixStatusChanged;
         private readonly SetSurroundUpmixCallbackFn _setSurroundUpmixCallback;
-        private readonly SetSurroundUpmixStatusCallbackFn _setSurroundUpmixStatusCallback;
         private readonly SetStageCallbackFn _setStageCallback;
         private readonly SetConnectionStatusCallbackFn _setConnectionStatusCallback;
         private readonly SetLogCallbackFn _setLogCallback;
@@ -418,7 +400,6 @@ namespace MoonlightWmpHost
             _setLogCallback(NativeLogCallback);
             _setDiagnosticCallback(NativeDiagnosticCallback);
             _setSurroundUpmixCallback(NativeSurroundUpmixCallback);
-            _setSurroundUpmixStatusCallback(NativeSurroundUpmixStatusCallback);
         }
 
         internal readonly RunningFn Running;
@@ -437,9 +418,6 @@ namespace MoonlightWmpHost
         internal readonly GamepadStateFn GamepadState;
         internal readonly ActiveAudioCodecFn GetActiveAudioCodec;
         internal readonly AudioProcessingRouteFn GetAudioProcessingRoute;
-        internal readonly SurroundUpmixStatusFn GetSurroundUpmixStatus;
-        internal readonly SurroundUpmixFailureCodeFn GetSurroundUpmixFailureCode;
-        internal readonly SurroundUpmixFailureDiagnosticFn GetSurroundUpmixFailureDiagnostic;
         internal readonly SetSurroundUpmixEnabledFn SetSurroundUpmixEnabled;
         internal readonly AudioQualityFn GetRequestedAudioQuality;
         internal readonly AudioQualityFn GetHostReportedAudioQuality;
@@ -525,12 +503,6 @@ namespace MoonlightWmpHost
                 resolve, "ml_engine_get_active_audio_codec");
             GetAudioProcessingRoute = Bind<AudioProcessingRouteFn>(
                 resolve, "ml_engine_get_audio_processing_route");
-            GetSurroundUpmixStatus = Bind<SurroundUpmixStatusFn>(
-                resolve, "ml_engine_get_surround_upmix_status");
-            GetSurroundUpmixFailureCode = BindOptional<SurroundUpmixFailureCodeFn>(
-                resolve, "ml_engine_get_surround_upmix_failure_code");
-            GetSurroundUpmixFailureDiagnostic = BindOptional<SurroundUpmixFailureDiagnosticFn>(
-                resolve, "ml_engine_get_surround_upmix_failure_diagnostic");
             SetSurroundUpmixEnabled = Bind<SetSurroundUpmixEnabledFn>(
                 resolve, "ml_engine_set_surround_upmix_enabled");
             _setSurroundUpmixCallback = Bind<SetSurroundUpmixCallbackFn>(
@@ -663,30 +635,6 @@ namespace MoonlightWmpHost
             int code = LastError(bytes, bytes.Length);
             diagnostic = ReadUtf8(bytes);
             return code;
-        }
-
-        // Newer native engines expose code, stage and the original FFmpeg error.
-        // Fall back to the legacy code-only getter for older packaged engines.
-        internal string GetSurroundUpmixFailureDetail()
-        {
-            int legacyCode = GetSurroundUpmixFailureCode != null
-                ? GetSurroundUpmixFailureCode() : 0;
-            if (legacyCode == 0)
-                return "0";
-
-            if (GetSurroundUpmixFailureDiagnostic != null)
-            {
-                int code, stage, avError;
-                if (GetSurroundUpmixFailureDiagnostic(
-                        out code, out stage, out avError) == 0 &&
-                    code == legacyCode && stage > 0)
-                {
-                    return code.ToString(CultureInfo.InvariantCulture) + ":" +
-                        stage.ToString(CultureInfo.InvariantCulture) + ":" +
-                        avError.ToString(CultureInfo.InvariantCulture);
-                }
-            }
-            return legacyCode.ToString(CultureInfo.InvariantCulture);
         }
 
         private static T Bind<T>(Func<string, IntPtr> resolve, string name)

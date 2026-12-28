@@ -177,9 +177,6 @@ for s in ml_engine_running ml_engine_wait ml_engine_stop \
          ml_engine_set_log_cb ml_engine_get_stats ml_engine_start_session_v2 ml_engine_last_error \
          ml_engine_start_session_config \
          ml_engine_video_ready ml_engine_video_start_completed ml_engine_video_sync_status ml_engine_low_latency_mode_active ml_engine_game_mode_active \
-         ml_engine_get_surround_upmix_status ml_engine_get_surround_upmix_failure_code \
-          ml_engine_get_surround_upmix_failure_diagnostic \
-         ml_engine_get_audio_transcode_buffer_utilization_percent \
          ml_engine_set_surround_upmix_enabled \
          ml_engine_set_surround_upmix_callback \
          ml_engine_gamepad_arrival ml_engine_gamepad_state \
