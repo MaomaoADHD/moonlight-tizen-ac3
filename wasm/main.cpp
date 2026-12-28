@@ -9,6 +9,7 @@
 
 #include <pairing.h>
 #include <iostream>
+#include <utility>
 
 extern char* g_UniqueId;
 extern "C" int NegotiatedVideoFormat;
