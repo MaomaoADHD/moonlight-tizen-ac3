@@ -76,9 +76,9 @@ int main() {
   // Processing and synchronous delivery must run on the same worker thread.
   auto state = std::make_shared<ThreadOwnership>();
   AudioTranscodeWorker::Limits limits;
-  limits.inputMaxAge = 100ms;
+  limits.inputMaxAge = 800ms;
   limits.inputPacketDuration = 20ms;
-  assert(limits.MaxPendingPackets() == 5);
+  assert(limits.MaxPendingPackets() == 40);
   std::atomic<int> completed{0}, completionFailures{0};
   std::mutex retirementMutex;
   AudioTranscodeWorker::Statistics retiredStatistics;
