@@ -118,6 +118,39 @@ int main() {
   assert(state->initialize == state->destroy);
   assert(!worker.Start());
 
+  // The latest delivered output age remains observable after Process() and
+  // delivery finish, rather than disappearing between overlay refreshes.
+  class MeasuredDelayProcessor final : public AudioTranscodeProcessor {
+  public:
+    bool Initialize() override { return true; }
+    bool Process(const AudioTranscodeInput& input,
+                 std::vector<AudioTranscodeOutput>& output) override {
+      std::this_thread::sleep_for(30ms);
+      AudioTranscodeOutput packet;
+      packet.data = input.data;
+      packet.durationUs = 20000;
+      output.push_back(std::move(packet));
+      return true;
+    }
+    void Cleanup() override {}
+  };
+  AudioTranscodeWorker::Limits measuredLimits;
+  measuredLimits.inputMaxAge = 100ms;
+  measuredLimits.inputPacketDuration = 20ms;
+  std::atomic<bool> measuredDelivered{false};
+  AudioTranscodeWorker measuredWorker(
+      std::make_unique<MeasuredDelayProcessor>(),
+      [&](AudioTranscodeOutput&&) {
+        measuredDelivered.store(true, std::memory_order_release);
+        return true;
+      }, measuredLimits);
+  assert(measuredWorker.Start());
+  assert(measuredWorker.Submit(MakeInput(50)));
+  assert(WaitUntil([&] { return measuredDelivered.load(std::memory_order_acquire); }));
+  assert(measuredWorker.GetBufferUtilizationPercent() >= 25);
+  measuredWorker.Stop();
+  measuredWorker.WaitForRetirement();
+
   // While synchronous EMSS delivery is blocked, Submit() continues to
   // accept input and evicts the oldest pending Opus packets at capacity.
   auto saturationState = std::make_shared<ThreadOwnership>();
