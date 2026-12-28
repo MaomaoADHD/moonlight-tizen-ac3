@@ -278,7 +278,7 @@ add_executable(moonlight-wasm
     wasm/auddec.cpp
     wasm/dolby_decoder.cpp
     wasm/opus_dolby_transcoder.cpp
-    wasm/audio_transcode_worker.cpp
+    common/audio_transcode_worker.cpp
     wasm/audio_emss_track_context.cpp
     wasm/opus_dolby_transcode_processor.cpp
     wasm/opus_pcm_transcode_processor.cpp
