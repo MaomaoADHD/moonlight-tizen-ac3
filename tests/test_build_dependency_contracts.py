@@ -16,6 +16,18 @@ passthrough_test = read("wmp/tests/wmp_audio_passthrough_test.c")
 wasm_ffmpeg = read("scripts/build-ffmpeg.sh")
 arm_ffmpeg = read("scripts/build-ffmpeg-arm.sh")
 
+emss_local_test = read("wasm/local_test_emss.cpp")
+media_generator = read("scripts/generate-local-test-media.py")
+video_index = read("res/LFE-SBR-video-index.json")
+assert 'root["codec_string"]' in emss_local_test
+assert 'video/mp4; codecs=' in emss_local_test and 'codecString' in emss_local_test
+assert 'root["codec_string"]' not in media_generator
+assert '"-profile:v", "high", "-level:v", "3.1"' in media_generator
+assert 'stream=profile,level' in media_generator
+assert 'codec_string = "avc1.64001f"' in media_generator
+assert '"codec_profile":"High","codec_level":31,"codec_string":"avc1.64001f"' in video_index
+assert 'description.mime = "video/mp4; codecs=\\\"" + codecString' in emss_local_test
+
 assert "h264bitstream" not in cmake
 assert "h264bitstream" not in dockerfile
 assert "h264bitstream" not in webapp_dockerfile
