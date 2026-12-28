@@ -4844,6 +4844,9 @@ function showSettings() {
   // Show the transition indicator and record its start time. Settings will be
   // revealed behind it after 250 ms, not after the 500 ms minimum has elapsed.
   var transitionStartedAt = Date.now();
+  // This opaque surface sits above the complete main layout. It is independent
+  // of the animated transition layer used when starting a streaming session.
+  $('#settings-transition-overlay').show();
   $('#wasmSpinner').css('display', 'inline-block');
   $('#wasmSpinnerLogo').hide();
   $('#wasmSpinnerMessage').text(t('Loading Settings...'));
@@ -4872,7 +4875,9 @@ function showSettings() {
     // Keep the indicator until fonts, dimensions, positions and DOM-driven
     // layout changes have settled, while always preserving the 500 ms minimum.
     waitForSettingsLayoutToSettle(transitionStartedAt).then(function() {
-      $('#wasmSpinner').hide();
+      // Hide the opaque surface and its spinner together, revealing the
+      // already-laid-out Settings UI underneath.
+      $('#settings-transition-overlay').hide();
     });
   }, 250);
 }

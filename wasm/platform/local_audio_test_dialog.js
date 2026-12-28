@@ -202,7 +202,8 @@
     back: close, press: function() {},
     switch: focusCurrentOrFirstAvailable,
     enter: function() {
-      this.view.index = 1;
+      // The dialog is re-entered when a popup menu closes. Preserve the
+      // previously focused control instead of resetting navigation to Play.
       focusCurrentOrFirstAvailable();
     },
     leave: function() { global.unmark(); }

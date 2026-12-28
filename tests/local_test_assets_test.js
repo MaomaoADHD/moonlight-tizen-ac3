@@ -5,6 +5,38 @@ const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
 
+const dialogHtml = fs.readFileSync('wasm/index.html', 'utf8');
+const dialogScript = fs.readFileSync('wasm/platform/local_audio_test_dialog.js', 'utf8');
+const dialogTitle = dialogHtml.indexOf('id="localAudioTestDialog"');
+const warningPosition = dialogHtml.indexOf('id="localAudioTestAudioWarning"');
+const errorPosition = dialogHtml.indexOf('id="localAudioTestError"');
+const videoPosition = dialogHtml.indexOf('id="localAudioTestVideoSlot"');
+const instructionsPosition = dialogHtml.indexOf('class="local-audio-test-instructions"');
+const codecPosition = dialogHtml.indexOf('class="local-audio-test-track"');
+
+const instructionText = "Select the audio format you want to test, then press Play to play it using your current Moonlight settings. Listen to check whether sound is reproduced through all the speakers connected to your TV. If some speakers are silent, adjust your audio settings and repeat the test until you get the correct surround sound output through your soundbar or other external audio device.";
+assert.ok(dialogHtml.includes('data-i18n="' + instructionText + '">' + instructionText + '</p>'),
+  'Sound-test instructions must explain format selection, Play, current settings and surround verification');
+const localeFiles = ['en-US', 'de-DE', 'es-ES', 'fr-FR', 'it-IT', 'pt-BR', 'ru-RU'];
+localeFiles.forEach(function(locale) {
+  const messages = JSON.parse(fs.readFileSync('wasm/static/locales/' + locale + '.json', 'utf8'));
+  assert.ok(messages[instructionText], 'Sound-test instructions must be translated in ' + locale);
+});
+const instructionCss = fs.readFileSync('wasm/static/css/style.css', 'utf8');
+assert.ok(/\.local-audio-test-instructions\s*\{[^}]*font-size:\s*1\.45rem;/.test(instructionCss),
+  'Sound-test instructions must use the slightly larger font size');
+assert.ok(/\.local-audio-test-dialog\s*>\s*\.mdl-dialog__content\s*\{[^}]*padding-top:\s*5px;/.test(instructionCss),
+  'Sound-test content must reduce the title-to-content spacing by at least 15px');
+assert.ok(/\.local-audio-test-instructions\s*\{[^}]*width:\s*640px;[^}]*max-width:\s*100%;[^}]*text-align:\s*left;/.test(instructionCss),
+  'Sound-test instructions must match the video width, remain responsive and align naturally to the left');
+
+assert.ok(dialogTitle < warningPosition && warningPosition < errorPosition &&
+  errorPosition < videoPosition && videoPosition < instructionsPosition &&
+  instructionsPosition < codecPosition,
+  'Sound-test warning and error messages must appear between the title and video, before instructions and codec selector');
+assert.match(dialogScript, /var rect = videoSlot\.getBoundingClientRect\(\);/,
+  'The native video presentation must use the video slot position after the message layout has been applied');
+
 const remoteControllerSource = fs.readFileSync('wasm/platform/remote_controller.js', 'utf8');
 const streamIndexSource = fs.readFileSync('wasm/platform/index.js', 'utf8');
 const streamMessagesSource = fs.readFileSync('wasm/platform/messages.js', 'utf8');

@@ -813,7 +813,7 @@
   "TV Audio output mode: %1$s": "Режим аудиовыхода телевизора: %1$s",
   "Local Sound Test": "Локальная проверка звука",
   "Sound Test": "Проверка звука",
-  "Select the sound format you want to test.": "Выберите формат звука, который хотите проверить.",
+  "Select the audio format you want to test, then press Play to play it using your current Moonlight settings. Listen to check whether sound is reproduced through all the speakers connected to your TV. If some speakers are silent, adjust your audio settings and repeat the test until you get the correct surround sound output through your soundbar or other external audio device.": "Выберите аудиоформат для проверки и нажмите Play, чтобы воспроизвести его с текущими настройками Moonlight. Убедитесь, что звук воспроизводится через все динамики, подключённые к телевизору. Если некоторые динамики не работают, измените настройки звука и повторяйте проверку, пока не добьётесь правильного окружающего звучания через саундбар или другое внешнее аудиоустройство.",
   "Dolby Digital (5.1)": "Dolby Digital (5.1)",
   "Opus (5.1)": "Opus (5.1)",
   "Audio track": "Аудиодорожка",

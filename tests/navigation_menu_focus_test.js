@@ -61,5 +61,34 @@ assert.match(
   /const menu = document\.querySelector\('\.mouseEmulationStickMenu'\);\s*return menu \? menu\.children : \[\];/,
   'The mouse-stick menu view must tolerate a missing menu element'
 );
+const dialogSource = fs.readFileSync(
+  path.join(__dirname, '../wasm/platform/local_audio_test_dialog.js'),
+  'utf8'
+);
+assert.match(
+  dialogSource,
+  /navigationView\.view\.index = 1;\s*Navigation\.push\(navigationView\);/,
+  'Opening the sound-test dialog must still initialize Play as its default focus'
+);
+const navigationViewStart = dialogSource.indexOf('var navigationView = {');
+const navigationViewEnd = dialogSource.indexOf('function prepareCodecMenuContainer()', navigationViewStart);
+assert.notStrictEqual(navigationViewStart, -1, 'The sound-test navigation view must exist');
+assert.notStrictEqual(navigationViewEnd, -1, 'The sound-test navigation view must end before menu setup');
+const navigationViewSource = dialogSource.slice(navigationViewStart, navigationViewEnd);
+const enterStart = navigationViewSource.indexOf('enter: function()');
+const enterEnd = navigationViewSource.indexOf('leave: function()', enterStart);
+assert.notStrictEqual(enterStart, -1, 'The sound-test navigation view must define enter()');
+const enterImplementation = navigationViewSource.slice(enterStart, enterEnd);
+assert.doesNotMatch(
+  enterImplementation,
+  /this\.view\.index\s*=/,
+  'Re-entering the dialog after popup dismissal must preserve the previously focused control'
+);
+assert.match(
+  enterImplementation,
+  /focusCurrentOrFirstAvailable\(\)/,
+  'Re-entering the dialog must restore focus to the preserved control'
+);
+
 
 console.log('Navigation popup dismissal and focus safety tests passed.');

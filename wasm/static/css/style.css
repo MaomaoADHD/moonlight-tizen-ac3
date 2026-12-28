@@ -205,6 +205,18 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     width: 100%;
     height: 100%;
 }
+#settings-transition-overlay {
+    display: none;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2147483647;
+    box-sizing: border-box;
+    background-color: var(--theme-background);
+    pointer-events: auto;
+}
 #stream-transition-layer {
     display: none;
     z-index: 20;
@@ -3773,12 +3785,18 @@ html:not(.streaming-active) body * {
 }
 
 
+.local-audio-test-dialog > .mdl-dialog__content {
+    padding-top: 5px;
+}
 .local-audio-test-instructions {
-    margin: 0 0 18px;
+    width: 640px;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0 auto 18px;
     color: var(--theme-text-primary);
-    font-size: 1.3rem;
+    font-size: 1.45rem;
     line-height: 1.45;
-    text-align: center;
+    text-align: left;
 }
 .local-audio-test-video-slot {
     margin-bottom: 18px;

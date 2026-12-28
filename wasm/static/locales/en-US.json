@@ -811,7 +811,7 @@
   "TV Audio output mode: %1$s": "TV Audio output mode: %1$s",
   "Local Sound Test": "Local Sound Test",
   "Sound Test": "Sound Test",
-  "Select the sound format you want to test.": "Select the sound format you want to test.",
+  "Select the audio format you want to test, then press Play to play it using your current Moonlight settings. Listen to check whether sound is reproduced through all the speakers connected to your TV. If some speakers are silent, adjust your audio settings and repeat the test until you get the correct surround sound output through your soundbar or other external audio device.": "Select the audio format you want to test, then press Play to play it using your current Moonlight settings. Listen to check whether sound is reproduced through all the speakers connected to your TV. If some speakers are silent, adjust your audio settings and repeat the test until you get the correct surround sound output through your soundbar or other external audio device.",
   "Dolby Digital (5.1)": "Dolby Digital (5.1)",
   "Opus (5.1)": "Opus (5.1)",
   "Audio track": "Audio track",
