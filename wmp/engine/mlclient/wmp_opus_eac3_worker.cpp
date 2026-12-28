@@ -221,7 +221,8 @@ extern "C" int wmp_opus_eac3_worker_submit(
   AudioTranscodeInput input;
   input.data.assign(data, data + size);
   input.collectStats = collectStats != 0;
-  return s_Worker->Submit(std::move(input)) ? 0 : -1;
+  (void)s_Worker->Submit(std::move(input));
+  return 0;
 }
 
 extern "C" void wmp_opus_eac3_worker_stop(void) {
