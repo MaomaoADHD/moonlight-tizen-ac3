@@ -157,6 +157,27 @@ async function run() {
   context.resetSurroundUpmixFailureState();
   assert.strictEqual(context.surroundUpmixFailed, false);
 
+  // A completion from an old stream must not clear a newer stream's pending
+  // request or display a stale success notification.
+  context.window._activeStreamingEngine = 'EMSS';
+  context.surroundUpmixLastStatus = 3;
+  const staleAction = findUpmixOption(3, '51Surround').action();
+  await Promise.resolve();
+  const staleIndex = requests.length - 1;
+  context.resetSurroundUpmixFailureState();
+  context.surroundUpmixLastStatus = 3;
+  const currentRequest = context.setSurroundUpmixEnabled(true);
+  await Promise.resolve();
+  const currentIndex = requests.length - 1;
+  assert.ok(currentIndex > staleIndex);
+  requests[staleIndex].resolve(true);
+  await staleAction;
+  assert.strictEqual(context.surroundUpmixRequestPending, true,
+    'a stale response cannot clear the current session request');
+  requests[currentIndex].resolve(true);
+  await currentRequest;
+  assert.strictEqual(context.surroundUpmixRequestPending, false);
+
   // The pending-request UI contract is scoped to WASM/EMSS. Native WMP keeps
   // its existing transport-owned request lifecycle.
   context.window._activeStreamingEngine = 'ESPLUSPLAYER';
