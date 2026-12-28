@@ -19,14 +19,24 @@ else
   exit 1
 fi
 
-for tool in em++ node pkg-config; do
+for tool in emcc node pkg-config; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "Required tool is not available after initializing Emscripten: $tool" >&2
     exit 1
   fi
 done
 
-mkdir -p "$WORK_DIR" "$PREFIX"
+mkdir -p "$WORK_DIR/bin" "$PREFIX"
+# Samsung's bundled Emscripten SDK exposes emcc but may omit the em++ launcher.
+# Emscripten selects C++ mode from argv[0], so an em++-named symlink is sufficient.
+if ! command -v em++ >/dev/null 2>&1; then
+  ln -sfn "$(command -v emcc)" "$WORK_DIR/bin/em++"
+fi
+export PATH="$WORK_DIR/bin:$PATH"
+command -v em++ >/dev/null 2>&1 || {
+  echo "Unable to provide the em++ C++ driver using the installed emcc." >&2
+  exit 1
+}
 
 echo "::group::Build production-configured WebAssembly FFmpeg"
 FFMPEG_WORK_DIR="$WORK_DIR" FFMPEG_ROOT="$PREFIX" bash "$ROOT/scripts/build-ffmpeg.sh"
