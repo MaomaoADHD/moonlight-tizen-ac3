@@ -616,7 +616,8 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       s_pktPts).count();
     input.sessionId = lease.SessionId();
     input.generation = lease.Generation();
-    input.completionToken = static_cast<uint64_t>(upmixCallbackId);
+    input.completionToken = upmixCallbackId > 0
+      ? static_cast<uint64_t>(upmixCallbackId) : 0;
     input.arrivedAt = AudioTranscodeWorker::Clock::now();
     s_pktPts += s_frameDuration;
 
