@@ -64,11 +64,16 @@ int main() {
   const auto fourth = coordinator.Open(1004);
   std::atomic<bool> deliveryEntered{false};
   std::atomic<bool> releaseDelivery{false};
+  std::atomic<bool> lateDeliveryAccepted{true};
   std::thread blockedDelivery([&] {
     deliveryEntered.store(true, std::memory_order_release);
     while (!releaseDelivery.load(std::memory_order_acquire)) {
       std::this_thread::yield();
     }
+    // The final generation check occurs after the callback's simulated wait,
+    // immediately before it would attempt the EMSS append.
+    lateDeliveryAccepted.store(coordinator.Accepts(fourth),
+                               std::memory_order_release);
   });
   while (!deliveryEntered.load(std::memory_order_acquire)) {
     std::this_thread::yield();
@@ -79,6 +84,7 @@ int main() {
   assert(closeTime < 100ms);
   releaseDelivery.store(true, std::memory_order_release);
   blockedDelivery.join();
+  assert(!lateDeliveryAccepted.load(std::memory_order_acquire));
 
   // A late worker completion is rejected after close/reopen.
   const auto fifth = coordinator.Open(1005);
