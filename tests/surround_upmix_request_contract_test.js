@@ -37,6 +37,10 @@ assert.match(pcmProcessor, /upmixRequestAccepted && upmixApplied/,
   'PCM success must require an accepted request and effective filter output');
 assert.match(dolbyTranscoder, /!upmixFailed && staging\.upmixSamples > 0/,
   'E-AC-3 activation must be confirmed only after filtered samples reach staging');
+assert.match(dolbyTranscoder, /m_UpmixRequestedEnabled/,
+  'requested enable state must remain distinct from the transcoder fallback state');
+assert.match(dolbyTranscoder, /upmixDesiredEnabled[\\s\\S]*?upmixRequested && !upmixFailed/,
+  'a bypass fallback must never be reported as successful activation');
 assert.match(pcmDecoder, /manualUpmixProcessed/,
   'PCM activation must be confirmed only after the filter emits samples');
 
