@@ -140,6 +140,7 @@ private:
     Statistics statistics;
     bool activeInput = false;
     Clock::time_point activeInputArrivedAt{};
+    uint64_t lastOutputAgeAtDeliveryStartUs = 0;
     bool started = false;
     bool accepting = false;
     bool stopRequested = false;
