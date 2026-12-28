@@ -8,6 +8,7 @@ on:
     paths:
       - "wasm/audio_transcode_worker.*"
       - "wasm/audio_transcode_session.*"
+      - "wasm/audio_emss_track_lifecycle.*"
       - "wasm/opus_dolby_transcode_processor.*"
       - "wasm/opus_dolby_transcoder.*"
       - "tests/audio_transcode_worker_ffmpeg_test.cpp"
@@ -16,6 +17,8 @@ on:
       - "opus/**"
       - "tests/audio_transcode_worker_test.cpp"
       - "tests/audio_transcode_session_test.cpp"
+      - "tests/audio_emss_track_lifecycle_test.cpp"
+      - "scripts/test-audio-emss-track-lifecycle.sh"
       - "scripts/test-audio-transcode-session.sh"
       - "scripts/test-audio-transcode-worker.sh"
       - ".github/workflows/test-audio-transcode-worker.yml"
@@ -38,6 +41,8 @@ jobs:
           persist-credentials: false
       - name: Compile and run audio session lifecycle tests
         run: bash scripts/test-audio-transcode-session.sh
+      - name: Compile and run EMSS audio-track lifecycle tests
+        run: bash scripts/test-audio-emss-track-lifecycle.sh
       - name: Compile and run isolated worker tests
         run: bash scripts/test-audio-transcode-worker.sh
       - name: Build pinned FFmpeg/libopus and test production transcoder on worker
