@@ -35,7 +35,8 @@ public:
     DolbyOpusOutputLayout outputLayout, uint16_t preSkipSamples = 0);
   bool Decode(const uint8_t* data, int size, std::vector<int16_t>& pcm,
     int& samplesPerChannel, uint32_t skipSamples = 0,
-    uint32_t discardPaddingSamples = 0, bool* upmixApplied = nullptr);
+    uint32_t discardPaddingSamples = 0, bool* upmixApplied = nullptr,
+    bool* upmixStateApplied = nullptr);
   void Cleanup();
 
 private:

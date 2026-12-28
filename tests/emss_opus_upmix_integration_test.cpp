@@ -113,8 +113,9 @@ OpusFixture MakeOpusFixture(int channels, int packetCount, bool stereoProgramme 
 }
 
 std::vector<int16_t> RunPcmDecode(const OpusFixture& fixture, bool upmixEnabled,
-    bool* sawUpmixApplied = nullptr) {
+    bool* sawUpmixApplied = nullptr, bool* sawUpmixStateApplied = nullptr) {
   if (sawUpmixApplied != nullptr) *sawUpmixApplied = false;
+  if (sawUpmixStateApplied != nullptr) *sawUpmixStateApplied = false;
   DolbySoftwareDecoder decoder;
   Check(decoder.InitializeOpus(
     kSampleRate, fixture.config.channelCount, fixture.config.channelCount,
@@ -138,14 +139,17 @@ std::vector<int16_t> RunPcmDecode(const OpusFixture& fixture, bool upmixEnabled,
     std::vector<int16_t> pcm;
     int samplesPerChannel = 0;
     bool upmixApplied = false;
+    bool upmixStateApplied = false;
     if (!decoder.Decode(packet.data(), static_cast<int>(packet.size()),
-        pcm, samplesPerChannel, 0, 0, &upmixApplied)) {
+        pcm, samplesPerChannel, 0, 0, &upmixApplied, &upmixStateApplied)) {
       std::fprintf(stderr,
         "EMSS PCM decode failed: channels=%d upmix=%d packet=%zu\n",
         fixture.config.channelCount, upmixEnabled ? 1 : 0, packetIndex);
       Check(false, "decode Opus packet through EMSS PCM route");
     }
     if (upmixApplied && sawUpmixApplied != nullptr) *sawUpmixApplied = true;
+    if (upmixStateApplied && sawUpmixStateApplied != nullptr)
+      *sawUpmixStateApplied = true;
     if (samplesPerChannel == 0) {
       Check(pcm.empty(), "PCM route returned samples without a sample count");
       continue;
@@ -660,10 +664,12 @@ bool SamePackets(
 void TestPcmRoute(int channels) {
   const OpusFixture fixture = MakeOpusFixture(channels, 12);
   bool bypassApplied = false;
+  bool bypassStateApplied = false;
   bool upmixApplied = false;
-  const auto bypass = RunPcmDecode(fixture, false, &bypassApplied);
+  const auto bypass = RunPcmDecode(fixture, false, &bypassApplied, &bypassStateApplied);
   const auto upmixed = RunPcmDecode(fixture, true, &upmixApplied);
   Check(!bypassApplied, "PCM bypass must not report manual upmix as applied");
+  Check(bypassStateApplied, "PCM bypass must confirm a pending disable request after processing a packet");
   Check(upmixApplied, "PCM route must report effective filtered samples");
   Check(!bypass.empty() && !upmixed.empty(), "PCM route comparison has no samples");
   const size_t compared = std::min(bypass.size(), upmixed.size());

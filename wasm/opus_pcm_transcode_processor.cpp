@@ -101,12 +101,13 @@ bool OpusPcmTranscodeProcessor::Process(
     m_HaveOutputPts = true;
   }
   bool upmixApplied = false;
+  bool upmixStateApplied = false;
   if (!m_Decoder->Decode(input.data.data(),
         static_cast<int>(input.data.size()), m_Pcm, m_SampleCount,
-        0, 0, &upmixApplied)) {
+        0, 0, &upmixApplied, &upmixStateApplied)) {
     return false;
   }
-  if (upmixRequestAccepted && upmixApplied && upmixRequestToken != 0 &&
+  if (upmixRequestAccepted && upmixStateApplied && upmixRequestToken != 0 &&
       m_Control->GetRequestToken() == upmixRequestToken) {
     AudDecCompleteSurroundUpmixRequest(upmixRequestToken, true);
     m_Control->ClearRequestToken(upmixRequestToken);

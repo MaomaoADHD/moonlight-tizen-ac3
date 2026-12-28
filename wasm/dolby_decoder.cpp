@@ -309,11 +309,13 @@ bool DolbySoftwareDecoder::Decode(
   int& samplesPerChannel,
   uint32_t skipSamples,
   uint32_t discardPaddingSamples,
-  bool* upmixApplied
+  bool* upmixApplied,
+  bool* upmixStateApplied
 ) {
   pcm.clear();
   samplesPerChannel = 0;
   if (upmixApplied != nullptr) *upmixApplied = false;
+  if (upmixStateApplied != nullptr) *upmixStateApplied = false;
   if (m_CodecContext == nullptr || m_Frame == nullptr || data == nullptr || size <= 0) {
     return false;
   }
@@ -437,9 +439,15 @@ bool DolbySoftwareDecoder::Decode(
     samplesPerChannel += convertedSamples;
   }
 
-  // A valid packet may produce no decoded samples yet. Confirm manual upmix
-  // only when the filter/matrix has actually emitted PCM samples.
-  if (upmixApplied != nullptr) *upmixApplied = upmixEnabled ? manualUpmixProcessed : (samplesPerChannel > 0);
+  // Report two distinct facts: whether the DSP filter actually processed
+  // samples, and whether the requested enabled/disabled state has taken effect.
+  // A decoded bypass packet confirms a disable request, but is not an upmix.
+  if (upmixApplied != nullptr)
+    *upmixApplied = upmixEnabled && manualUpmixProcessed;
+  if (upmixStateApplied != nullptr)
+    *upmixStateApplied = upmixEnabled
+      ? manualUpmixProcessed
+      : (samplesPerChannel > 0);
   return true;
 }
 
