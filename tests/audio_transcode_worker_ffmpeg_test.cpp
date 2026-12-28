@@ -230,5 +230,28 @@ int main() {
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
       std::make_pair(uint64_t{102}, true)) != g_UpmixCompletions.end());
   }
+  // A request bound to the previous EMSS track generation must be
+  // rejected rather than carried into the reopened track.
+  auto staleControl = std::make_shared<OpusDolbyTranscodeControl>();
+  staleControl->RequestUpmixEnabled(true, 103, kSessionId, 42);
+  AudioTranscodeWorker staleWorker(
+    std::make_unique<OpusDolbyTranscodeProcessor>(fixture.configuration, staleControl),
+    [](AudioTranscodeOutput&& packet) { return !packet.data.empty(); }, limits);
+  assert(staleWorker.Start());
+  AudioTranscodeInput reopenedInput;
+  reopenedInput.data = fixture.packets[0];
+  reopenedInput.ptsUs = 0;
+  reopenedInput.sessionId = kSessionId + 1;
+  reopenedInput.generation = 43;
+  reopenedInput.arrivedAt = AudioTranscodeWorker::Clock::now();
+  assert(staleWorker.Submit(std::move(reopenedInput)));
+  std::this_thread::sleep_for(100ms);
+  staleWorker.Stop();
+  staleWorker.WaitForRetirement();
+  {
+    std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
+    assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
+      std::make_pair(uint64_t{103}, false)) != g_UpmixCompletions.end());
+  }
   return 0;
 }
