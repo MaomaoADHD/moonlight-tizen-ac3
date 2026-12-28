@@ -10,7 +10,7 @@ int wmp_opus_eac3_worker_start(const void* opus_configuration,
                                int output_channels,
                                uint32_t input_max_age_us);
 int wmp_opus_eac3_worker_submit(const uint8_t* data, int size,
-                                int collect_stats);
+                                int collect_stats, uint64_t generation);
 void wmp_opus_eac3_worker_stop(void);
 int wmp_opus_eac3_worker_buffer_utilization_percent(void);
 int wmp_opus_eac3_worker_set_upmix_enabled(int enabled);
