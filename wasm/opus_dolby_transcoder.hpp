@@ -2,8 +2,11 @@
 
 #include <atomic>
 #include "surround_upmix.hpp"
+#include "opus_dolby_transcode_diagnostics.hpp"
 #include "surround_upmix_matrix.h"
 #include <cstdint>
+#include <memory>
+#include <utility>
 #include <vector>
 
 struct AVCodecContext;
@@ -29,6 +32,9 @@ public:
     bool* upmixStateApplied = nullptr);
   void Cleanup();
   int GetOutputFrameSamples() const;
+  void SetDiagnostics(std::shared_ptr<OpusDolbyTranscodeDiagnostics> diagnostics) {
+    m_Diagnostics = std::move(diagnostics);
+  }
 #if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
   const SurroundUpmixFilter::Diagnostics& GetUpmixFilterDiagnosticsForTest() const {
     return m_UpmixFilter.GetDiagnostics();
@@ -43,6 +49,7 @@ private:
   bool EnsureMatrixFrame();
   bool EnsureInputFormatConverter(const AVFrame* input);
 
+  std::shared_ptr<OpusDolbyTranscodeDiagnostics> m_Diagnostics;
   SurroundUpmixFilter m_UpmixFilter;
   SurroundUpmixMatrixState m_MatrixState{};
   std::atomic<bool> m_MatrixResetRequested{false};
