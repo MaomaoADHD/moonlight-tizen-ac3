@@ -1,6 +1,9 @@
 #pragma once
 
 #include "audio_transcode_worker.hpp"
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+#include "surround_upmix.hpp"
+#endif
 #include "Limelight.h"
 
 #include <atomic>
