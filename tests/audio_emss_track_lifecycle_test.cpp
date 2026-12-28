@@ -37,6 +37,16 @@ int main() {
   assert(lifecycle.IsReady(second));
   assert(lifecycle.IsCurrent(*secondSession));
 
+  // A changed EMSS session ID within the same registration retires the old
+  // token and requires the caller to obtain a replacement generation.
+  assert(lifecycle.OnSessionIdChanged(second, 4202));
+  assert(!lifecycle.IsCurrent(*secondSession));
+  auto changedSession = lifecycle.TakeReadySession();
+  assert(changedSession);
+  assert(changedSession->emssSessionId == 4202);
+  assert(changedSession->generation > secondSession->generation);
+  assert(lifecycle.IsCurrent(*changedSession));
+
   // Close/reopen invalidates old generation; a new registration must collect
   // both signals again before it can admit audio.
   assert(lifecycle.OnTrackClosed(second));
