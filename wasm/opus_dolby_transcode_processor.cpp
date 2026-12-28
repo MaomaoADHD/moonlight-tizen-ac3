@@ -41,7 +41,9 @@ bool OpusDolbyTranscodeProcessor::Initialize() {
   }
 
   m_Transcoder->transcoder.SetUpmixEnabled(m_Configuration.initialUpmixEnabled);
+  m_FirstInputPtsUs = 0;
   m_NextOutputPtsUs = 0;
+  m_HaveInputPts = false;
   m_HaveOutputPts = false;
   m_Initialized = true;
   return true;
@@ -70,13 +72,20 @@ bool OpusDolbyTranscodeProcessor::Process(
         input.data.data(), static_cast<int>(input.data.size()), encodedPackets)) {
     return false;
   }
+  // The encoder may buffer PCM across several Opus inputs before emitting its
+  // first access unit. Timestamp that output from the first input accepted by
+  // FFmpeg, not from the later packet that happened to release the encoder.
+  if (!m_HaveInputPts) {
+    m_FirstInputPtsUs = input.ptsUs;
+    m_HaveInputPts = true;
+  }
 
   const int64_t durationUs =
       (static_cast<int64_t>(m_OutputFrameSamples) * 1000000LL) / 48000LL;
   if (durationUs <= 0) return false;
 
   if (!m_HaveOutputPts) {
-    m_NextOutputPtsUs = input.ptsUs;
+    m_NextOutputPtsUs = m_FirstInputPtsUs;
     m_HaveOutputPts = true;
   }
 
@@ -102,5 +111,9 @@ void OpusDolbyTranscodeProcessor::Cleanup() {
     m_Transcoder.reset();
   }
   m_OutputFrameSamples = 0;
+  m_FirstInputPtsUs = 0;
+  m_NextOutputPtsUs = 0;
+  m_HaveInputPts = false;
+  m_HaveOutputPts = false;
   m_Initialized = false;
 }
