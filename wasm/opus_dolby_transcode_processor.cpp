@@ -45,13 +45,15 @@ bool OpusDolbyTranscodeProcessor::Initialize() {
 
   // Reinitialization after a track-generation change must preserve the latest
   // requested upmix state, not revert to the construction-time preference.
-  m_Control->m_UpmixChangePending.exchange(false, std::memory_order_acq_rel);
   const uint64_t initialRequestToken = m_Control->GetRequestToken();
-  const bool initialRequestAccepted = m_Transcoder->transcoder.SetUpmixEnabled(
-      m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
-  if (initialRequestToken != 0 &&
-      initialRequestToken == m_Control->GetRequestToken()) {
-    m_Control->SetRequestAccepted(initialRequestAccepted);
+  if (initialRequestToken != 0) {
+    // A live request belongs to the track generation captured at request time.
+    // Leave it pending until Process() sees an input from that exact generation.
+    m_Control->m_UpmixChangePending.store(true, std::memory_order_release);
+  } else {
+    m_Control->m_UpmixChangePending.exchange(false, std::memory_order_acq_rel);
+    m_Transcoder->transcoder.SetUpmixEnabled(
+        m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   }
   m_FirstInputPtsUs = 0;
   m_NextOutputPtsUs = 0;
@@ -75,7 +77,24 @@ bool OpusDolbyTranscodeProcessor::Process(
 
   // SetUpmixEnabled touches transcoder-owned staging state. Apply requests only
   // here, on the same thread that owns and processes the FFmpeg contexts.
-  if (m_Control->m_UpmixChangePending.exchange(
+  bool deferUpmixRequest = false;
+  const uint64_t pendingRequestToken = m_Control->GetRequestToken();
+  if (pendingRequestToken != 0) {
+    const uint64_t requestGeneration = m_Control->GetRequestGeneration();
+    const int32_t requestSessionId = m_Control->GetRequestSessionId();
+    if (input.generation < requestGeneration) {
+      // Older queued packets must not consume a request issued for a newer
+      // track generation. Keep the operation pending for its matching input.
+      deferUpmixRequest = true;
+    } else if (input.generation > requestGeneration ||
+               input.sessionId != requestSessionId) {
+      // A newer track generation/session superseded this operation.
+      AudDecCompleteSurroundUpmixRequest(pendingRequestToken, false);
+      m_Control->ClearRequestToken(pendingRequestToken);
+    }
+  }
+
+  if (!deferUpmixRequest && m_Control->m_UpmixChangePending.exchange(
           false, std::memory_order_acq_rel)) {
     const uint64_t requestedToken = m_Control->GetRequestToken();
     const bool requestedEnabled =
@@ -92,8 +111,10 @@ bool OpusDolbyTranscodeProcessor::Process(
       m_Control->m_UpmixChangePending.store(true, std::memory_order_release);
     }
   }
-  const uint64_t upmixRequestToken = m_Control->GetRequestToken();
-  const bool upmixRequestAccepted = m_Control->IsRequestAccepted();
+  const uint64_t upmixRequestToken =
+    deferUpmixRequest ? 0 : m_Control->GetRequestToken();
+  const bool upmixRequestAccepted =
+    !deferUpmixRequest && m_Control->IsRequestAccepted();
 
   if (!m_HaveSourceArrival) {
     m_SourceArrivedAt = input.arrivedAt;
