@@ -2000,7 +2000,7 @@ namespace MoonlightWmpHost
                     lock (SurroundUpmixRequestGate)
                     {
                         // Lookup and removal are one atomic ownership transfer. A
-                        // second completion or FAILED poll cannot claim this request.
+                        // duplicate native completion cannot claim this request.
                         if (!SurroundUpmixRequests.TryGetValue(completion.RequestId, out request))
                             return;
 
@@ -2018,7 +2018,7 @@ namespace MoonlightWmpHost
                     }
 
                     // MessagePort delivery is outside the gate; it cannot stall
-                    // ownership transfer for other requests or the FAILED poll.
+                    // ownership transfer for other pending requests.
                     responseAttempted = true;
                     Respond(request.AppId, request.RemotePort, request.MessageId,
                         responseStatus, responsePayload);

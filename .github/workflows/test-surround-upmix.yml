@@ -39,7 +39,7 @@ jobs:
         run: dotnet run --project wmp/dotnet-host/tests/SurroundUpmixFailureTests.csproj --configuration Release
 
   test-wmp-transport-and-locales:
-    name: Test WMP transport event and locale coverage
+    name: Test WMP transport request/response and locale coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
