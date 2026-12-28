@@ -1,4 +1,5 @@
 name: Test audio transcode worker
+# Validates worker, lifecycle, context, and real FFmpeg paths without building a WGT.
 
 on:
   workflow_dispatch:
