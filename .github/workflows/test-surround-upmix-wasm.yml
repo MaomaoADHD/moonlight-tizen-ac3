@@ -2,11 +2,6 @@ name: Test Surround Upmix WebAssembly timing
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - experiment/shared-av-scheduler
-    paths:
-      - .github/workflows/trigger-surround-upmix-wasm
 
 permissions:
   contents: read
