@@ -191,6 +191,7 @@ int ml_engine_video_start_completed(void);
 int ml_engine_get_active_audio_codec(void);
 /* Audio processing route: 0=unknown, 1=hardware/direct, 2=software processing. */
 int ml_engine_get_audio_processing_route(void);
+int ml_engine_get_audio_transcode_buffer_utilization_percent(void);
 /* Surround upmix status bits: 1=visible, 2=available, 4=enabled,
  * 8=request pending, 16=persistent FAILED state. */
 int ml_engine_get_surround_upmix_status(void);
