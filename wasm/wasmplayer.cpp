@@ -525,11 +525,12 @@ MoonlightInstance::AudioTrackListener::AudioTrackListener(
 void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   ClLogMessage("AUDIO ElementaryMediaTrack::OnTrackOpen\n");
   const auto resources = m_Instance->m_AudioTrackResources;
-  const auto activeMode = resources
-    ? resources->track.GetActiveDecodingMode()
-    : std::optional<samsung::wasm::ElementaryMediaTrack::ActiveDecodingMode>{};
-  const int activeDecodingMode = !activeMode ? 0 :
-    (*activeMode == samsung::wasm::ElementaryMediaTrack::ActiveDecodingMode::kHardware ? 1 : 2);
+  int activeDecodingMode = 0;
+  if (resources) {
+    const auto activeMode = resources->track.GetActiveDecodingMode();
+    activeDecodingMode = !activeMode ? 0 :
+      (*activeMode == samsung::wasm::ElementaryMediaTrack::ActiveDecodingMode::kHardware ? 1 : 2);
+  }
   m_Instance->m_AudioTrackDecodingMode.store(activeDecodingMode);
   const bool emssHardwareActive = activeDecodingMode == 1;
   if (m_Instance->m_OpusToDolbyTranscode.load()) {
