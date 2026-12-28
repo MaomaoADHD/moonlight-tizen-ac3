@@ -3353,8 +3353,13 @@ namespace MoonlightWmpHost
 
                     var streamInfo = new EngineApi.StreamInfo();
                     streamInfo.StructSize = Marshal.SizeOf(typeof(EngineApi.StreamInfo));
+
+                    streamInfo.AudioTranscodeBufferUtilizationPercent = -1;
                     if (_engine.GetStreamInfo(ref streamInfo) != 0)
+                    {
                         streamInfo = new EngineApi.StreamInfo();
+                        streamInfo.AudioTranscodeBufferUtilizationPercent = -1;
+                    }
                     lock (Gate) collectStats = _statsEnabled;
                     if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
 
@@ -3680,6 +3685,8 @@ namespace MoonlightWmpHost
                             // The registered codec and input codec cannot change later.
                             var audioStreamInfo = new EngineApi.StreamInfo();
                             audioStreamInfo.StructSize = Marshal.SizeOf(typeof(EngineApi.StreamInfo));
+
+                            audioStreamInfo.AudioTranscodeBufferUtilizationPercent = -1;
                             if (_engine.GetStreamInfo(ref audioStreamInfo) == 0 &&
                                 audioStreamInfo.AudioCodec != 0)
                             {
@@ -3737,6 +3744,8 @@ namespace MoonlightWmpHost
                         // requested HDR toggle alone is not sufficient to select the PQ path.
                         var ambilightStreamInfo = new EngineApi.StreamInfo();
                         ambilightStreamInfo.StructSize = Marshal.SizeOf(typeof(EngineApi.StreamInfo));
+
+                        ambilightStreamInfo.AudioTranscodeBufferUtilizationPercent = -1;
                         if (_engine.GetStreamInfo(ref ambilightStreamInfo) == 0)
                         {
                             bool ambilightHdr = ambilightStreamInfo.VideoHdrActive != 0;
@@ -3766,6 +3775,8 @@ namespace MoonlightWmpHost
                     {
                         var layoutStreamInfo = new EngineApi.StreamInfo();
                         layoutStreamInfo.StructSize = Marshal.SizeOf(typeof(EngineApi.StreamInfo));
+
+                        layoutStreamInfo.AudioTranscodeBufferUtilizationPercent = -1;
                         if (_engine.GetStreamInfo(ref layoutStreamInfo) == 0 &&
                             layoutStreamInfo.VideoFormat != 0 &&
                             (request.AudioEnabled == 0 || layoutStreamInfo.AudioCodec != 0))

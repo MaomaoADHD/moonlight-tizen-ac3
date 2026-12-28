@@ -342,6 +342,7 @@ assert.ok(engineApiHeader.includes('int32_t audio_transcode_buffer_utilization_p
   engineApi.includes('wmp_opus_eac3_worker_buffer_utilization_percent()') &&
   engineApiCs.includes('public int AudioTranscodeBufferUtilizationPercent;') &&
   hostProtocol.includes('stream.AudioTranscodeBufferUtilizationPercent >= 0') &&
+  hostProtocol.includes('streamInfo.AudioTranscodeBufferUtilizationPercent = -1;') &&
   !engineApiHeader.includes('ml_engine_get_audio_transcode_buffer_utilization_percent') &&
   !engineApi.includes('ml_engine_get_audio_transcode_buffer_utilization_percent') &&
   !engineApiCs.includes('GetAudioTranscodeBufferUtilizationPercent') &&
