@@ -622,6 +622,9 @@ void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::Se
 
 void MoonlightInstance::InvalidateAudioTrackContext() {
   std::lock_guard<std::mutex> contextLock(m_AudioTrackContextMutex);
+  // A pending EMSS upmix operation belongs to the track generation being
+  // invalidated. Resolve it before releasing the leaseable context.
+  AudDecCompleteSurroundUpmixRequest(false);
   auto slot = m_AudioTrackContextSlot;
   if (!slot) return;
   auto context = std::atomic_exchange_explicit(
@@ -632,6 +635,9 @@ void MoonlightInstance::InvalidateAudioTrackContext() {
 
 void MoonlightInstance::RefreshAudioTrackContext() {
   std::lock_guard<std::mutex> contextLock(m_AudioTrackContextMutex);
+  // Refresh always creates a new generation; never carry an in-flight upmix
+  // operation across that boundary.
+  AudDecCompleteSurroundUpmixRequest(false);
   auto slot = m_AudioTrackContextSlot;
   if (!slot || m_SourceCloseRequested.load(std::memory_order_acquire)) return;
 
