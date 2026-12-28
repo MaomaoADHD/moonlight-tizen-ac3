@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
-BINARY="$(mktemp "\${TMPDIR:-/tmp}/audio-transcode-worker-test.XXXXXX")"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BINARY="$(mktemp /tmp/audio-transcode-worker-test.XXXXXX)"
 trap 'rm -f "$BINARY"' EXIT
 c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
   -I"$ROOT/wasm" \
