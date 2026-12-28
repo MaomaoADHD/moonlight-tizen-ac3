@@ -1076,6 +1076,7 @@ static std::atomic<bool> g_SurroundUpmixRequested{false};
 static std::atomic<bool> g_SurroundUpmixPreviousEnabled{false};
 static std::atomic<uint64_t> g_SurroundUpmixRequestToken{0};
 static std::atomic<uint64_t> g_NextSurroundUpmixRequestToken{1};
+static std::mutex g_SurroundUpmixRequestMutex;
 
 struct SurroundUpmixTimeoutContext {
   uint64_t requestToken;
@@ -1103,6 +1104,7 @@ int getSurroundUpmixStatus() {
 
 void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
   if (requestToken == 0) return;
+  std::lock_guard<std::mutex> requestLock(g_SurroundUpmixRequestMutex);
   uint64_t expectedToken = requestToken;
   if (!g_SurroundUpmixRequestToken.compare_exchange_strong(
         expectedToken, 0, std::memory_order_acq_rel)) return;
@@ -1136,6 +1138,7 @@ void AudDecCompleteSurroundUpmixRequest(bool success) {
 
 void setSurroundUpmixEnabled(int enabled, int callbackId) {
   if (callbackId <= 0) return;
+  std::unique_lock<std::mutex> requestLock(g_SurroundUpmixRequestMutex);
   if (g_Instance == nullptr || !(getSurroundUpmixStatus() & 2)) {
     PostPromiseMessageAsync(callbackId, "reject", "upmix_unavailable");
     return;
@@ -1158,15 +1161,18 @@ void setSurroundUpmixEnabled(int enabled, int callbackId) {
   g_SurroundUpmixCallbackId.store(callbackId, std::memory_order_release);
 
   if (!AudDecSetSurroundUpmixEnabled(active, requestToken)) {
+    requestLock.unlock();
     AudDecCompleteSurroundUpmixRequest(requestToken, false);
     return;
   }
 
   auto* timeout = new (std::nothrow) SurroundUpmixTimeoutContext{requestToken};
   if (timeout == nullptr) {
+    requestLock.unlock();
     AudDecCompleteSurroundUpmixRequest(requestToken, false);
     return;
   }
+  requestLock.unlock();
   // Browser event-loop timer: independent of the FFmpeg worker and any
   // synchronous EMSS AppendPacket call it may currently be blocked in.
   emscripten_async_call(SurroundUpmixRequestTimeout, timeout, 2000);
