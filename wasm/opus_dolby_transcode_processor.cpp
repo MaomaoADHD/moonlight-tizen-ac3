@@ -123,11 +123,17 @@ bool OpusDolbyTranscodeProcessor::Process(
 
   std::vector<std::vector<uint8_t>> encodedPackets;
   bool upmixStateApplied = false;
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+  m_LastUpmixStateApplied = false;
+#endif
   if (!m_Transcoder->transcoder.Transcode(
         input.data.data(), static_cast<int>(input.data.size()), encodedPackets,
         0, 0, &upmixStateApplied)) {
     return false;
   }
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+  m_LastUpmixStateApplied = upmixStateApplied;
+#endif
   // The request is session-scoped, not packet-scoped. Confirm only after the
   // transcoder reports that decoded samples actually traversed the requested
   // processing path. A timeout or newer request invalidates this token.
@@ -174,6 +180,20 @@ bool OpusDolbyTranscodeProcessor::Process(
   }
   return true;
 }
+
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+const SurroundUpmixFilter::Diagnostics&
+OpusDolbyTranscodeProcessor::GetUpmixFilterDiagnosticsForTest() const {
+  static const SurroundUpmixFilter::Diagnostics empty{};
+  return m_Transcoder != nullptr
+    ? m_Transcoder->transcoder.GetUpmixFilterDiagnosticsForTest() : empty;
+}
+
+bool OpusDolbyTranscodeProcessor::IsUpmixEffectivelyEnabledForTest() const {
+  return m_Transcoder != nullptr &&
+    m_Transcoder->transcoder.IsUpmixEffectivelyEnabledForTest();
+}
+#endif
 
 void OpusDolbyTranscodeProcessor::Cleanup() {
   if (m_Transcoder != nullptr) {
