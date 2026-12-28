@@ -1,6 +1,5 @@
 #include "audio_transcode_worker.hpp"
 
-#include <algorithm>
 #include <utility>
 
 AudioTranscodeWorker::AudioTranscodeWorker(
@@ -9,235 +8,190 @@ AudioTranscodeWorker::AudioTranscodeWorker(
 
 AudioTranscodeWorker::AudioTranscodeWorker(
     std::unique_ptr<AudioTranscodeProcessor> processor, Delivery delivery,
-    Limits limits)
-    : m_Processor(std::move(processor)), m_Limits(limits),
-      m_Statistics(std::make_shared<StatisticsState>()) {
-  if (m_Limits.inputMaxPackets == 0) m_Limits.inputMaxPackets = 1;
-  if (m_Limits.outputMaxPackets == 0) m_Limits.outputMaxPackets = 1;
-  if (m_Limits.inputMaxAge.count() < 0) m_Limits.inputMaxAge = std::chrono::microseconds::zero();
-  if (m_Limits.outputMaxAge.count() < 0) m_Limits.outputMaxAge = std::chrono::microseconds::zero();
-  if (m_Limits.outputMaxDuration.count() < 0) {
-    m_Limits.outputMaxDuration = std::chrono::microseconds::zero();
+    Limits limits) {
+  if (limits.inputMaxPackets == 0) limits.inputMaxPackets = 1;
+  if (limits.inputMaxAge.count() < 0) {
+    limits.inputMaxAge = std::chrono::microseconds::zero();
   }
-  m_DeliveryState = std::make_shared<DeliveryState>(
-      std::move(delivery), m_Limits, m_Statistics);
+  m_State = std::make_shared<State>(
+      std::move(processor), std::move(delivery), limits);
 }
 
-AudioTranscodeWorker::~AudioTranscodeWorker() { Stop(); }
+AudioTranscodeWorker::~AudioTranscodeWorker() {
+  Stop();
+}
 
 bool AudioTranscodeWorker::Start() {
+  auto state = m_State;
   {
-    std::lock_guard<std::mutex> lock(m_StateMutex);
-    if (m_EverStarted || !m_Processor || !m_DeliveryState->delivery) return false;
-    m_EverStarted = true;
-    m_InitializationComplete = false;
-    m_InitializationSucceeded = false;
-  }
-  {
-    std::lock_guard<std::mutex> lock(m_InputMutex);
-    m_Accepting = true;
-    m_StopRequested = false;
-  }
-  {
-    std::lock_guard<std::mutex> lock(m_DeliveryState->mutex);
-    m_DeliveryState->invalidated = false;
-    m_DeliveryState->processingFinished = false;
-    m_DeliveryState->deliveryExited = false;
+    std::lock_guard<std::mutex> lock(state->mutex);
+    if (state->started || !state->processor || !state->delivery) return false;
+    state->started = true;
+    state->accepting = true;
+    state->deliveryValid = true;
   }
 
-  // The detached thread owns all data it touches through DeliveryState. It
-  // never dereferences this worker, so worker destruction cannot invalidate
-  // an in-flight callback's queue, callback closure, limits, or counters.
-  auto deliveryState = m_DeliveryState;
-  std::thread([deliveryState] {
-    DeliveryThread(deliveryState);
-  }).detach();
-  m_ProcessingThread = std::thread(&AudioTranscodeWorker::ProcessingThread, this);
+  // The thread captures all state it needs. It does not dereference this
+  // worker object, so Stop()/destruction can return during an active call.
+  std::thread([state] { ProcessingThread(state); }).detach();
 
-  std::unique_lock<std::mutex> lock(m_StateMutex);
-  m_StateChanged.wait(lock, [this] { return m_InitializationComplete; });
-  const bool initialized = m_InitializationSucceeded;
+  std::unique_lock<std::mutex> lock(state->mutex);
+  state->changed.wait(lock, [&] { return state->initializationComplete; });
+  const bool initialized = state->initializationSucceeded;
   lock.unlock();
   if (!initialized) Stop();
   return initialized;
 }
 
-void AudioTranscodeWorker::WaitForDeliveryRetirement() {
-  auto state = m_DeliveryState;
+void AudioTranscodeWorker::Stop() {
+  auto state = m_State;
   if (!state) return;
-  std::unique_lock<std::mutex> lock(state->mutex);
-  state->changed.wait(lock, [&] { return state->deliveryExited; });
+  {
+    std::lock_guard<std::mutex> lock(state->mutex);
+    state->accepting = false;
+    state->stopRequested = true;
+    state->deliveryValid = false;
+    state->inputQueue.clear();
+  }
+  state->changed.notify_all();
 }
 
-void AudioTranscodeWorker::Stop() {
-  {
-    std::lock_guard<std::mutex> lock(m_InputMutex);
-    m_Accepting = false;
-    m_StopRequested.store(true, std::memory_order_release);
-    m_InputQueue.clear();
-  }
-  m_InputChanged.notify_all();
-
-  // Logical delivery shutdown is independent of callback completion. A
-  // callback already entered is allowed to finish; queued callbacks are lost.
-  {
-    std::lock_guard<std::mutex> lock(m_DeliveryState->mutex);
-    m_DeliveryState->invalidated = true;
-    m_DeliveryState->queue.clear();
-    m_DeliveryState->queuedDurationUs = 0;
-    m_DeliveryState->processingFinished = true;
-  }
-  m_DeliveryState->changed.notify_all();
-
-  // This join is intentional: it guarantees Process has stopped and Cleanup
-  // plus processor destruction have run on the FFmpeg owner thread.
-  if (m_ProcessingThread.joinable()) m_ProcessingThread.join();
+void AudioTranscodeWorker::WaitForRetirement() {
+  auto state = m_State;
+  if (!state) return;
+  std::unique_lock<std::mutex> lock(state->mutex);
+  state->changed.wait(lock, [&] { return state->workerExited; });
 }
 
 bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
   if (input.data.empty()) return false;
-  if (input.arrivedAt.time_since_epoch().count() == 0) input.arrivedAt = Clock::now();
-  const auto now = Clock::now();
-  std::lock_guard<std::mutex> lock(m_InputMutex);
-  if (!m_Accepting || m_StopRequested.load(std::memory_order_acquire)) return false;
+  if (input.arrivedAt.time_since_epoch().count() == 0) {
+    input.arrivedAt = Clock::now();
+  }
 
-  while (!m_InputQueue.empty() &&
-         now - m_InputQueue.front().arrivedAt > m_Limits.inputMaxAge) {
-    m_InputQueue.pop_front();
-    std::lock_guard<std::mutex> statsLock(m_Statistics->mutex);
-    ++m_Statistics->value.inputDroppedAge;
+  auto state = m_State;
+  const auto now = Clock::now();
+  std::lock_guard<std::mutex> lock(state->mutex);
+  if (!state->accepting || state->stopRequested) return false;
+
+  if (now - input.arrivedAt > state->limits.inputMaxAge) {
+    ++state->statistics.inputDroppedAge;
+    return false;
   }
-  while (m_InputQueue.size() >= m_Limits.inputMaxPackets) {
-    m_InputQueue.pop_front();
-    std::lock_guard<std::mutex> statsLock(m_Statistics->mutex);
-    ++m_Statistics->value.inputDroppedCapacity;
+
+  // Expire old pending Opus first. Never wait for FFmpeg or EMSS here.
+  while (!state->inputQueue.empty() &&
+         now - state->inputQueue.front().arrivedAt > state->limits.inputMaxAge) {
+    state->inputQueue.pop_front();
+    ++state->statistics.inputDroppedAge;
   }
-  m_InputQueue.push_back(std::move(input));
-  {
-    std::lock_guard<std::mutex> statsLock(m_Statistics->mutex);
-    ++m_Statistics->value.inputAccepted;
+
+  // A hard count cap is only a memory-safety backstop. Under normal packet
+  // rates the age policy is expected to govern queue turnover first.
+  while (state->inputQueue.size() >= state->limits.inputMaxPackets) {
+    state->inputQueue.pop_front();
+    ++state->statistics.inputDroppedCapacity;
   }
-  m_InputChanged.notify_one();
+
+  state->inputQueue.push_back(std::move(input));
+  ++state->statistics.inputAccepted;
+  state->changed.notify_one();
   return true;
 }
 
 AudioTranscodeWorker::Statistics AudioTranscodeWorker::GetStatistics() const {
-  std::lock_guard<std::mutex> lock(m_Statistics->mutex);
-  return m_Statistics->value;
+  auto state = m_State;
+  std::lock_guard<std::mutex> lock(state->mutex);
+  return state->statistics;
 }
 
-void AudioTranscodeWorker::ProcessingThread() {
-  const bool initialized = m_Processor->Initialize();
+void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
+  // Transfer processor ownership to this thread before any FFmpeg operation.
+  auto processor = std::move(state->processor);
+  const bool initialized = processor && processor->Initialize();
   {
-    std::lock_guard<std::mutex> lock(m_StateMutex);
-    m_InitializationSucceeded = initialized;
-    m_InitializationComplete = true;
+    std::lock_guard<std::mutex> lock(state->mutex);
+    state->initializationSucceeded = initialized;
+    state->initializationComplete = true;
   }
-  m_StateChanged.notify_all();
+  state->changed.notify_all();
 
   if (initialized) {
     for (;;) {
       AudioTranscodeInput input;
       {
-        std::unique_lock<std::mutex> lock(m_InputMutex);
-        m_InputChanged.wait(lock, [this] {
-          return m_StopRequested.load(std::memory_order_acquire) || !m_InputQueue.empty();
+        std::unique_lock<std::mutex> lock(state->mutex);
+        state->changed.wait(lock, [&] {
+          return state->stopRequested || !state->inputQueue.empty();
         });
-        if (m_StopRequested.load(std::memory_order_acquire)) break;
-        input = std::move(m_InputQueue.front());
-        m_InputQueue.pop_front();
+        if (state->stopRequested) break;
+        input = std::move(state->inputQueue.front());
+        state->inputQueue.pop_front();
       }
-      if (Clock::now() - input.arrivedAt > m_Limits.inputMaxAge) {
-        std::lock_guard<std::mutex> lock(m_Statistics->mutex);
-        ++m_Statistics->value.inputDroppedAge;
+
+      // Recheck age at dequeue: a packet can become stale while waiting for
+      // the previous FFmpeg operation or synchronous EMSS AppendPacket().
+      if (Clock::now() - input.arrivedAt > state->limits.inputMaxAge) {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        ++state->statistics.inputDroppedAge;
         continue;
       }
+
       std::vector<AudioTranscodeOutput> output;
-      if (!m_Processor->Process(input, output)) {
-        std::lock_guard<std::mutex> lock(m_Statistics->mutex);
-        ++m_Statistics->value.processingFailures;
+      if (!processor->Process(input, output)) {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        ++state->statistics.processingFailures;
         continue;
       }
-      for (auto& packet : output) PublishOutput(std::move(packet));
-    }
-  }
 
-  // Initialize, Process, Cleanup and destruction all remain on this thread.
-  m_Processor->Cleanup();
-  m_Processor.reset();
-  {
-    std::lock_guard<std::mutex> lock(m_DeliveryState->mutex);
-    m_DeliveryState->processingFinished = true;
-  }
-  m_DeliveryState->changed.notify_all();
-}
+      // No output queue and no delivery thread: deliver every access unit
+      // synchronously on the FFmpeg-owner thread.
+      for (auto& packet : output) {
+        if (packet.data.empty() || packet.durationUs <= 0) continue;
+        if (packet.producedAt.time_since_epoch().count() == 0) {
+          packet.producedAt = Clock::now();
+        }
 
-void AudioTranscodeWorker::PublishOutput(AudioTranscodeOutput&& output) {
-  if (output.data.empty() || output.durationUs <= 0) return;
-  if (output.producedAt.time_since_epoch().count() == 0) output.producedAt = Clock::now();
-  const auto now = Clock::now();
-  auto& state = *m_DeliveryState;
-  std::lock_guard<std::mutex> lock(state.mutex);
-  if (state.invalidated) return;
-  if (now - output.producedAt > m_Limits.outputMaxAge) {
-    std::lock_guard<std::mutex> statsLock(m_Statistics->mutex);
-    ++m_Statistics->value.outputDroppedAge;
-    return;
-  }
-  if (output.durationUs > m_Limits.outputMaxDuration.count()) {
-    std::lock_guard<std::mutex> statsLock(m_Statistics->mutex);
-    ++m_Statistics->value.outputDroppedCapacity;
-    return;
-  }
-  while (!state.queue.empty() &&
-         (state.queue.size() >= m_Limits.outputMaxPackets ||
-          state.queuedDurationUs + output.durationUs > m_Limits.outputMaxDuration.count())) {
-    state.queuedDurationUs -= state.queue.front().durationUs;
-    state.queue.pop_front();
-    std::lock_guard<std::mutex> statsLock(m_Statistics->mutex);
-    ++m_Statistics->value.outputDroppedCapacity;
-  }
-  state.queuedDurationUs += output.durationUs;
-  state.queue.push_back(std::move(output));
-  {
-    std::lock_guard<std::mutex> statsLock(m_Statistics->mutex);
-    ++m_Statistics->value.outputProduced;
-  }
-  state.changed.notify_one();
-}
+        Delivery delivery;
+        {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          ++state->statistics.outputProduced;
+          if (!state->deliveryValid || state->stopRequested) break;
 
-void AudioTranscodeWorker::DeliveryThread(std::shared_ptr<DeliveryState> state) {
-  for (;;) {
-    AudioTranscodeOutput output;
-    {
-      std::unique_lock<std::mutex> lock(state->mutex);
-      state->changed.wait(lock, [&] {
-        return state->invalidated || !state->queue.empty() || state->processingFinished;
-      });
-      if (state->invalidated || (state->queue.empty() && state->processingFinished)) {
-        state->deliveryExited = true;
-        lock.unlock();
+          // This is the delivery admission point. If Stop() wins the mutex
+          // first, no new callback starts. Otherwise this call is in flight.
+          state->deliveryActive = true;
+          delivery = state->delivery;
+        }
+
+        const bool delivered = delivery(std::move(packet));
+        {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          state->deliveryActive = false;
+          if (delivered) {
+            ++state->statistics.outputDelivered;
+          } else {
+            ++state->statistics.deliveryFailures;
+          }
+        }
         state->changed.notify_all();
-        return;
       }
-      output = std::move(state->queue.front());
-      state->queuedDurationUs -= output.durationUs;
-      state->queue.pop_front();
-      // Removing an item while holding this lock is the callback-entry
-      // linearization point. Stop either invalidates before this point or
-      // treats this callback as already in flight.
-    }
-    if (Clock::now() - output.producedAt > state->limits.outputMaxAge) {
-      std::lock_guard<std::mutex> lock(state->statistics->mutex);
-      ++state->statistics->value.outputDroppedAge;
-      continue;
-    }
-    if (state->delivery(std::move(output))) {
-      std::lock_guard<std::mutex> lock(state->statistics->mutex);
-      ++state->statistics->value.outputDelivered;
-    } else {
-      std::lock_guard<std::mutex> lock(state->statistics->mutex);
-      ++state->statistics->value.deliveryFailures;
     }
   }
+
+  // Cleanup and processor destruction are exclusively performed here,
+  // on the same thread that initialized and processed FFmpeg.
+  if (processor) {
+    processor->Cleanup();
+    processor.reset();
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(state->mutex);
+    state->accepting = false;
+    state->deliveryValid = false;
+    state->delivery = {};
+    state->workerExited = true;
+  }
+  state->changed.notify_all();
 }
