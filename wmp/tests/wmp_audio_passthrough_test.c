@@ -10,6 +10,7 @@
 #include <libavutil/frame.h>
 #include <libavutil/mem.h>
 #include <libavutil/samplefmt.h>
+#include "opus_multistream.h"
 #endif
 
 #include "Limelight.h"
@@ -20,8 +21,6 @@ int esplus_low_latency_mode_active(void) { return 0; }
 int esplus_legacy_mode_active(void) { return 0; }
 
 #include "../engine/mlclient/audio_opus.c"
-#include "opus_multistream.h"
-
 esplus_stats_t esplus_stats;
 volatile int esplus_performance_stats_enabled;
 

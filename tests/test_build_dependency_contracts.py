@@ -9,10 +9,16 @@ cmake = read("CMakeLists.txt")
 wasm_player = read("wasm/wasmplayer.cpp")
 local_test = read("wmp/engine/mlclient/local_test_esplus.c")
 native_build = read("wmp/engine/mlclient/build-engine-so.sh")
+lifecycle_test = read("wmp/tests/audio_lifecycle_barrier_test.sh")
+dockerfile = read("Dockerfile")
+webapp_dockerfile = read("Dockerfile.webapp")
+passthrough_test = read("wmp/tests/wmp_audio_passthrough_test.c")
 wasm_ffmpeg = read("scripts/build-ffmpeg.sh")
 arm_ffmpeg = read("scripts/build-ffmpeg-arm.sh")
 
 assert "h264bitstream" not in cmake
+assert "h264bitstream" not in dockerfile
+assert "h264bitstream" not in webapp_dockerfile
 assert "#include <h264_stream.h>" not in wasm_player
 assert "h264_stream_t *parser" in local_test
 assert "h264_new()" in local_test and "read_nal_unit(" in local_test
@@ -33,6 +39,8 @@ assert '"$FFMPEG_PREFIX/lib/libopus.a"' in native_build
 assert "OPUS_OBJECTS" not in native_build
 assert "MLT/opus/" not in native_build
 assert '#include "opus_multistream.h"' not in read("wmp/engine/mlclient/audio_opus.c")
+assert "ROOT/opus/" not in lifecycle_test
+assert passthrough_test.index("#ifdef MOONLIGHT_REAL_DECODER") < passthrough_test.index('#include "opus_multistream.h"')
 assert "ml_engine_get_surround_upmix_status" not in local_test
 
 print("Build dependency reuse contracts passed.")
