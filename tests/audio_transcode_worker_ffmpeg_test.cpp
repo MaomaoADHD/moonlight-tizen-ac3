@@ -34,7 +34,7 @@ void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
   // has reached the processing path. The next worker iteration must apply
   // the rollback before a later retry is issued.
   if (requestToken == 101 && success && g_FirstAttemptControl) {
-    g_FirstAttemptControl->RequestUpmixEnabled(false, 102, kSessionId, 42);
+    g_FirstAttemptControl->RequestUpmixEnabled(false, 102, 0x12345678, 42);
     g_UpmixTestPhase.store(1, std::memory_order_release);
     success = false;
   }
@@ -519,7 +519,7 @@ int main() {
       "graph-build=%llu graph-config=%llu frame-setup=%llu source=%llu drain=%llu "
       "frames=%llu samples=%llu source-result=%d sink-result=%d), "
       "max wall=%lld cpu=%lld; timeout-2s=%d; "
-      "session-filter-initializations=%llu failures=%llu; same-session-initializations=%llu failures=%llu; request-to-process-start=%lld request-to-filter-applied=%lld)\n",
+      "session-filter-initializations=%llu failures=%llu; same-session-initializations=%llu failures=%llu; request-to-process-start=%lld request-to-filter-applied=%lld; retry-upmix(process-calls=%zu output-packets=%zu))\n",
       static_cast<long long>(maxBeforeWall),
       static_cast<long long>(maxBeforeCpu),
       static_cast<long long>(firstUpmixWall),
@@ -548,7 +548,8 @@ int main() {
       static_cast<unsigned long long>(sameSessionFilterInitializeCalls),
       static_cast<unsigned long long>(sameSessionFilterInitializeFailures),
       static_cast<long long>(audit->request101ProcessStartDelayUs.load(std::memory_order_acquire)),
-      static_cast<long long>(audit->request101AppliedDelayUs.load(std::memory_order_acquire)));
+      static_cast<long long>(audit->request101AppliedDelayUs.load(std::memory_order_acquire)),
+      retryUpmixProcessCalls, retryUpmixOutputPackets);
   }
 
   const auto stats = worker.GetStatistics();
@@ -563,8 +564,6 @@ int main() {
     std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
       std::make_pair(uint64_t{101}, false)) != g_UpmixCompletions.end());
-    assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
-      std::make_pair(uint64_t{102}, true)) != g_UpmixCompletions.end());
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
       std::make_pair(uint64_t{102}, true)) != g_UpmixCompletions.end());
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
