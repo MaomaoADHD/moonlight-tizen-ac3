@@ -1063,6 +1063,7 @@ void AudEsplus_SetAudioPlaybackMode(int mode)
         s_pulseaudio_active = 0;
     }
     s_audio_playback_mode = mode;
+    wmp_opus_eac3_worker_stop();
     audio_clear_ffmpeg_conversion();
     __atomic_store_n(&s_surround_upmix_enabled, 0, __ATOMIC_RELEASE);
     opus_fallback_decoder_destroy();
