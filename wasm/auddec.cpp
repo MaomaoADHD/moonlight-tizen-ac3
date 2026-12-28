@@ -623,7 +623,6 @@ void MoonlightInstance::AudDecCleanup(void) {
 }
 
 void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLength) {
-  const auto sampleArrivedAt = AudioTranscodeWorker::Clock::now();
   const int upmixCallbackId = AudDecCaptureSurroundUpmixRequest();
   // Count compressed payload bytes for a measured incoming audio bitrate in the stats overlay.
   if (g_Instance != nullptr && sampleLength > 0 &&
@@ -691,6 +690,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   // If native Dolby was not negotiated, keep the Dolby output requirement by
   // decoding incoming Opus and encoding AC-3/E-AC-3 locally with FFmpeg.
   if (g_Instance->m_OpusToDolbyTranscode.load()) {
+    const auto sampleArrivedAt = AudioTranscodeWorker::Clock::now();
     if (s_AudioBackend != AudioBackend::Emss || !g_Instance->m_AudioStarted ||
         sampleData == nullptr || sampleLength <= 0) {
       AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
@@ -739,6 +739,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   }
 
   if (s_OpusPcmDecoderInitialized) {
+    const auto sampleArrivedAt = AudioTranscodeWorker::Clock::now();
     if (!g_Instance->m_AudioStarted || !g_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire) ||
         sampleData == nullptr || sampleLength <= 0) {
       AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
