@@ -177,5 +177,27 @@ int main() {
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
       std::make_pair(uint64_t{102}, true)) != g_UpmixCompletions.end());
   }
+  // A PCM upmix request must not survive an EMSS track reopen.
+  auto staleControl = std::make_shared<OpusPcmTranscodeControl>();
+  staleControl->RequestUpmixEnabled(true, 103, 0x1234, 9);
+  AudioTranscodeWorker staleWorker(
+    std::make_unique<OpusPcmTranscodeProcessor>(fixture.config, staleControl),
+    [](AudioTranscodeOutput&& packet) { return !packet.data.empty(); }, limits);
+  assert(staleWorker.Start());
+  AudioTranscodeInput reopenedInput;
+  reopenedInput.data = fixture.packets[0];
+  reopenedInput.ptsUs = 0;
+  reopenedInput.sessionId = 0x1235;
+  reopenedInput.generation = 10;
+  reopenedInput.arrivedAt = AudioTranscodeWorker::Clock::now();
+  assert(staleWorker.Submit(std::move(reopenedInput)));
+  std::this_thread::sleep_for(100ms);
+  staleWorker.Stop();
+  staleWorker.WaitForRetirement();
+  {
+    std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
+    assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
+      std::make_pair(uint64_t{103}, false)) != g_UpmixCompletions.end());
+  }
   return 0;
 }
