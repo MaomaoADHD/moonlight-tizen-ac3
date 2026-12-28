@@ -332,7 +332,8 @@ void MoonlightInstance::CloseMediaSource() {
     m_AudioSessionId = 0;
     m_AudioSessionIdKnown.store(false, std::memory_order_release);
     m_VideoSessionId = 0;
-    m_AudioTrackResources.reset();
+    std::atomic_store_explicit(&m_AudioTrackResources,
+      std::shared_ptr<AudioTrackResources>{}, std::memory_order_release);
     m_SourceAttached = false;
     return;
   }
@@ -350,7 +351,10 @@ void MoonlightInstance::CloseMediaSource() {
     std::shared_ptr<MoonlightInstance::AudioTrackResources> retiredAudioTrack;
     {
       std::unique_lock<std::mutex> lock(g_Instance->m_Mutex);
-      retiredAudioTrack = std::move(g_Instance->m_AudioTrackResources);
+      retiredAudioTrack = std::atomic_exchange_explicit(
+        &g_Instance->m_AudioTrackResources,
+        std::shared_ptr<MoonlightInstance::AudioTrackResources>{},
+        std::memory_order_acq_rel);
       g_Instance->m_VideoTrack = samsung::wasm::ElementaryMediaTrack();
       // The operation callback alone is not proof that the source reached
       // ReadyState::kClosed. SourceListener::OnSourceClosed owns that barrier.
@@ -383,7 +387,8 @@ void MoonlightInstance::CloseMediaSource() {
   m_AudioSessionId = 0;
   m_AudioSessionIdKnown.store(false, std::memory_order_release);
   m_VideoSessionId = 0;
-  m_AudioTrackResources.reset();
+  std::atomic_store_explicit(&m_AudioTrackResources,
+    std::shared_ptr<AudioTrackResources>{}, std::memory_order_release);
   m_SourceAttached = false;
 }
 
