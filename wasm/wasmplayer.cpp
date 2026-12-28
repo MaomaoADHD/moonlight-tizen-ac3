@@ -597,6 +597,7 @@ void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::Se
   {
     std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
     m_Instance->m_AudioSessionId.store(new_session_id);
+    m_Instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
   }
   if (m_Instance->m_AudioStarted.load(std::memory_order_acquire)) {
     m_Instance->RefreshAudioTrackContext();
@@ -620,11 +621,13 @@ void MoonlightInstance::RefreshAudioTrackContext() {
 
   std::shared_ptr<AudioTrackResources> resources;
   samsung::wasm::SessionId sessionId = 0;
+  bool sessionIdKnown = false;
   bool trackOpen = false;
   {
     std::lock_guard<std::mutex> lock(m_Mutex);
     resources = m_AudioTrackResources;
     sessionId = m_AudioSessionId.load(std::memory_order_acquire);
+    sessionIdKnown = m_AudioSessionIdKnown.load(std::memory_order_acquire);
     trackOpen = m_AudioStarted.load(std::memory_order_acquire);
   }
 
@@ -632,7 +635,7 @@ void MoonlightInstance::RefreshAudioTrackContext() {
     slot.get(), std::shared_ptr<AudioEmssTrackContext>{},
     std::memory_order_acq_rel);
   if (previous) previous->Invalidate();
-  if (!trackOpen || !resources ||
+  if (!trackOpen || !resources || !sessionIdKnown ||
       m_SourceCloseRequested.load(std::memory_order_acquire)) return;
 
   const uint64_t generation =
