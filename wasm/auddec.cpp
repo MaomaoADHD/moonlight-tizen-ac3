@@ -92,7 +92,7 @@ static void ClearFfmpegAudioConversion() {
   s_FfmpegAudioOutputChannels.store(0, std::memory_order_relaxed);
 }
 
-#if !defined(NDEBUG)
+#if MOONLIGHT_DEBUG_MODE
 static void LogAudioTranscodeDiagnostics(
     const OpusDolbyTranscodeDiagnostics& d) {
   emscripten_log(EM_LOG_CONSOLE,
@@ -355,7 +355,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     processorConfig.eac3 = kOpusDolbyTranscodeEac3;
     processorConfig.initialUpmixEnabled =
       g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire);
-#if !defined(NDEBUG)
+#if MOONLIGHT_DEBUG_MODE
     auto transcoderDiagnostics = std::make_shared<OpusDolbyTranscodeDiagnostics>();
     processorConfig.diagnostics = transcoderDiagnostics;
 #endif
@@ -409,7 +409,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
       },
       workerLimits,
       AudioTranscodeWorker::Completion{},
-#if !defined(NDEBUG)
+#if MOONLIGHT_DEBUG_MODE
       [transcoderDiagnostics](const AudioTranscodeWorker::Statistics& stats) {
         LogAudioTranscodeWorkerStatistics("Opus->E-AC-3", stats);
         LogAudioTranscodeDiagnostics(*transcoderDiagnostics);
