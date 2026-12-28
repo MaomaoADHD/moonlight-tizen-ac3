@@ -76,8 +76,8 @@ int main() {
     [&](AudioTranscodeOutput&& packet) {
       if (workerThread == std::thread::id{}) workerThread = std::this_thread::get_id();
       assert(workerThread == std::this_thread::get_id());
-      assert(packet.sessionId == 0x1234);
-      assert(packet.generation == 9);
+      assert((packet.sessionId == 0x1234 && packet.generation == 9) ||
+             (packet.sessionId == 0x1235 && packet.generation == 10));
       assert(packet.durationUs > 0);
       assert(!packet.data.empty());
       assert(packet.data.size() % (6 * sizeof(int16_t)) == 0);
@@ -90,9 +90,9 @@ int main() {
   for (size_t i = 0; i < fixture.packets.size(); ++i) {
     AudioTranscodeInput input;
     input.data = fixture.packets[i];
-    input.ptsUs = static_cast<int64_t>(i) * 20000;
-    input.sessionId = 0x1234;
-    input.generation = 9;
+    input.ptsUs = static_cast<int64_t>(i % 15) * 20000;
+    input.sessionId = i < 15 ? 0x1234 : 0x1235;
+    input.generation = i < 15 ? 9 : 10;
     input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
     if (i == 8) control->RequestUpmixEnabled(true);
@@ -105,6 +105,8 @@ int main() {
   assert(!delivered.empty());
   const auto stats = worker.GetStatistics();
   assert(stats.processingFailures == 0);
+  assert(stats.generationResets == 1);
+  assert(stats.generationResetFailures == 0);
   assert(stats.outputDelivered == delivered.size());
   assert(stats.outputProduced == delivered.size());
   return 0;
