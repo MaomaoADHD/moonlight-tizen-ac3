@@ -402,7 +402,7 @@ int main() {
     assert(sawUpmix);
     std::printf(
       "PROCESS-TIMING us: bypass(max wall=%lld cpu=%lld); "
-      "upmix(first wall=%lld cpu=%lld, max wall=%lld cpu=%lld)\n",
+      "upmix(first wall=%lld cpu=%lld success=%d output-packets=%zu, max wall=%lld cpu=%lld)\n",
       static_cast<long long>(maxBeforeWall),
       static_cast<long long>(maxBeforeCpu),
       static_cast<long long>(firstUpmixWall),
