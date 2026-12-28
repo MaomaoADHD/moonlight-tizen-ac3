@@ -447,8 +447,13 @@ int main() {
     }
     assert(sawUpmix);
     std::printf(
-      "PROCESS-TIMING us: bypass(max wall=%lld cpu=%lld; timeout-2s=%d; session-filter-initializations=%llu failures=%llu); "
-      "upmix(first wall=%lld cpu=%lld success=%d output-packets=%zu filter(applied=%d effective=%d init=%llu failures=%llu init-error=%d graph-build=%llu graph-config=%llu frame-setup=%llu source=%llu drain=%llu frames=%llu samples=%llu source-result=%d sink-result=%d), max wall=%lld cpu=%lld)\n",
+      "PROCESS-TIMING us: bypass(max wall=%lld cpu=%lld); "
+      "upmix(first wall=%lld cpu=%lld success=%d output-packets=%zu "
+      "filter(applied=%d effective=%d init=%llu failures=%llu init-error=%d "
+      "graph-build=%llu graph-config=%llu frame-setup=%llu source=%llu drain=%llu "
+      "frames=%llu samples=%llu source-result=%d sink-result=%d), "
+      "max wall=%lld cpu=%lld; timeout-2s=%d; "
+      "session-filter-initializations=%llu failures=%llu)\\n",
       static_cast<long long>(maxBeforeWall),
       static_cast<long long>(maxBeforeCpu),
       static_cast<long long>(firstUpmixWall),
