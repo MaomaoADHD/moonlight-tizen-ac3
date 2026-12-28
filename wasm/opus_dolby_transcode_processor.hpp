@@ -11,15 +11,20 @@ class OpusDolbyTranscodeProcessor;
 
 class OpusDolbyTranscodeControl {
 public:
-  void RequestUpmixEnabled(bool enabled) {
+  void RequestUpmixEnabled(bool enabled, uint64_t requestToken = 0) {
     m_UpmixEnabled.store(enabled, std::memory_order_release);
+    m_RequestToken.store(requestToken, std::memory_order_release);
     m_UpmixChangePending.store(true, std::memory_order_release);
+  }
+  uint64_t GetRequestToken() const {
+    return m_RequestToken.load(std::memory_order_acquire);
   }
 
 private:
   friend class OpusDolbyTranscodeProcessor;
   std::atomic<bool> m_UpmixEnabled{false};
   std::atomic<bool> m_UpmixChangePending{false};
+  std::atomic<uint64_t> m_RequestToken{0};
 };
 
 // Owns the production transcoder and may only be called by AudioTranscodeWorker.
