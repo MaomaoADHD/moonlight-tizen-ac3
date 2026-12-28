@@ -549,7 +549,8 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   // Native AC-3/E-AC-3 frames remain compressed and are submitted to EMSS.
   // The selected EMSS DecodingMode controls how the TV processes the track.
   if (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated()) {
-    if (s_AudioBackend != AudioBackend::Emss || !g_Instance->m_AudioStarted) {
+    if (s_AudioBackend != AudioBackend::Emss || !g_Instance->m_AudioStarted ||
+        !g_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire)) {
       return;
     }
 
@@ -638,7 +639,9 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   }
 
   if (s_OpusPcmDecoderInitialized) {
-    if (!g_Instance->m_AudioStarted || sampleData == nullptr || sampleLength <= 0) return;
+    if (!g_Instance->m_AudioStarted ||
+        !g_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire) ||
+        sampleData == nullptr || sampleLength <= 0) return;
     if (!s_hasFirstFrame) {
       s_firstAppend = std::chrono::steady_clock::now();
       s_hasFirstFrame = true;
@@ -686,7 +689,8 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   }
 
   // Check if audio playback has not started
-  if (!g_Instance->m_AudioStarted) {
+  if (!g_Instance->m_AudioStarted ||
+      !g_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire)) {
     return;
   }
 
