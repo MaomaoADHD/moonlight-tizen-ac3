@@ -4,6 +4,7 @@
 #include "dolby_decoder.hpp"
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
 
 class OpusPcmTranscodeControl {
