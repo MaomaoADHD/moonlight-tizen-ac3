@@ -88,6 +88,7 @@ bool OpusDolbyTranscodeProcessor::Process(
     packet.ptsUs = m_NextOutputPtsUs;
     packet.durationUs = durationUs;
     packet.sessionId = input.sessionId;
+    packet.generation = input.generation;
     packet.producedAt = AudioTranscodeWorker::Clock::now();
     m_NextOutputPtsUs += durationUs;
     output.push_back(std::move(packet));
