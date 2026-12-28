@@ -24,7 +24,7 @@ struct AudioTranscodeOutput {
   std::vector<uint8_t> data;
   int64_t ptsUs = 0;
   int64_t durationUs = 0;
-  uint64_t sessionId = 0;
+  int32_t sessionId = 0;
   uint64_t generation = 0;
   std::chrono::steady_clock::time_point producedAt{};
 };
