@@ -119,6 +119,9 @@ int opus_eac3_transcoder_get_upmix_failure_diagnostic(
 }
 
 
+#endif /* !MOONLIGHT_REAL_TRANSCODER */
+
+#if !defined(MOONLIGHT_REAL_TRANSCODER) || defined(MOONLIGHT_TEST_WORKER_STUBS)
 /* This isolated routing harness does not link the production worker thread.
  * Provide a synchronous worker double backed by the fake transcoder above so
  * the routing assertions still exercise real packet conversion and delivery. */
