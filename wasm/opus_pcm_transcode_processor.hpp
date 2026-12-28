@@ -1,0 +1,52 @@
+#pragma once
+
+#include "audio_transcode_worker.hpp"
+#include "dolby_decoder.hpp"
+
+#include <atomic>
+#include <memory>
+
+class OpusPcmTranscodeControl {
+public:
+  void RequestUpmixEnabled(bool enabled) {
+    m_UpmixEnabled.store(enabled, std::memory_order_release);
+    m_UpmixChangePending.store(true, std::memory_order_release);
+  }
+private:
+  friend class OpusPcmTranscodeProcessor;
+  std::atomic<bool> m_UpmixEnabled{false};
+  std::atomic<bool> m_UpmixChangePending{false};
+};
+
+class OpusPcmTranscodeProcessor final : public AudioTranscodeProcessor {
+public:
+  struct Configuration {
+    int sampleRate = 48000;
+    int inputChannels = 2;
+    int outputChannels = 2;
+    int streams = 1;
+    int coupledStreams = 1;
+    uint8_t mapping[8]{};
+    DolbyOpusOutputLayout outputLayout = DolbyOpusOutputLayout::Discrete;
+  };
+
+  OpusPcmTranscodeProcessor(
+      Configuration configuration,
+      std::shared_ptr<OpusPcmTranscodeControl> control);
+  ~OpusPcmTranscodeProcessor() override;
+
+  bool Initialize() override;
+  bool Process(const AudioTranscodeInput& input,
+               std::vector<AudioTranscodeOutput>& output) override;
+  void Cleanup() override;
+
+private:
+  Configuration m_Configuration;
+  std::shared_ptr<OpusPcmTranscodeControl> m_Control;
+  std::unique_ptr<DolbySoftwareDecoder> m_Decoder;
+  std::vector<int16_t> m_Pcm;
+  int m_SampleCount = 0;
+  int64_t m_NextOutputPtsUs = 0;
+  bool m_HaveOutputPts = false;
+  bool m_Initialized = false;
+};
