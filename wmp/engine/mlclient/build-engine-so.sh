@@ -111,6 +111,12 @@ done
 "$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti $INC $FFMPEG_INC \
   -c "$HERE/opus_eac3_transcoder.cpp" -o "$OUT/opus_eac3_transcoder.o"
 
+# Shared asynchronous Opus -> E-AC-3 worker and the WMP-owned processor.
+"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti -pthread $INC $FFMPEG_INC \
+  -c "$MLT/common/audio_transcode_worker.cpp" -o "$OUT/audio_transcode_worker.o"
+"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti -pthread $INC $FFMPEG_INC \
+  -c "$HERE/wmp_opus_eac3_worker.cpp" -o "$OUT/wmp_opus_eac3_worker.o"
+
 # Build the vendored libopus sources for the native ARM engine. Reuse the
 # authoritative source list from the top-level CMake target.
 mkdir -p "$OUT/opus"
@@ -150,12 +156,13 @@ done
   "$OUT"/wmp_esplus_abi.o "$OUT"/wmp_esplus_adapter.o \
   "$OUT"/dolby_pcm_decoder.o \
   "$OUT"/opus_eac3_transcoder.o \
+  "$OUT"/audio_transcode_worker.o "$OUT"/wmp_opus_eac3_worker.o \
   "$DEPSBUILD"/obj/*.o "$DEPSBUILD"/gs/*.o \
   -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-in-shared-libs \
   -Wl,--exclude-libs,ALL -L"$CRYPTO_PREFIX/lib" \
   -L"$FFMPEG_PREFIX/lib" -lavfilter -lavcodec -lswresample -lavutil \
   "$OUT"/libopus.a \
-  -lcurl -lssl -lcrypto -ldl -lpthread -lm -lstdc++ $DBGLIB
+  -lcurl -lssl -lcrypto -ldl -pthread -lpthread -lm -lstdc++ $DBGLIB
 
 # The managed WMP ServiceApplication loads this shared engine image through
 # ManualLoader. No native C ServiceApp executable is built or packaged.
@@ -172,6 +179,7 @@ for s in ml_engine_running ml_engine_wait ml_engine_stop \
          ml_engine_video_ready ml_engine_video_start_completed ml_engine_video_sync_status ml_engine_low_latency_mode_active ml_engine_game_mode_active \
          ml_engine_get_surround_upmix_status ml_engine_get_surround_upmix_failure_code \
           ml_engine_get_surround_upmix_failure_diagnostic \
+         ml_engine_get_audio_transcode_buffer_utilization_percent \
          ml_engine_set_surround_upmix_enabled \
          ml_engine_set_surround_upmix_callback \
          ml_engine_gamepad_arrival ml_engine_gamepad_state \
