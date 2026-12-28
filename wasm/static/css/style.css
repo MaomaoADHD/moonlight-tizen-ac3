@@ -3796,7 +3796,7 @@ html:not(.streaming-active) body * {
     color: var(--theme-text-primary);
     font-size: 1.45rem;
     line-height: 1.45;
-    text-align: justify;
+    text-align: left;
 }
 .local-audio-test-video-slot {
     margin-bottom: 18px;
