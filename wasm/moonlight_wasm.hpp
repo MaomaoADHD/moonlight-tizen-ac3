@@ -476,7 +476,6 @@ extern MoonlightInstance* g_Instance;
 
 void PostToJs(std::string msg);
 void PostToJsAsync(std::string msg);
-void PublishSurroundUpmixStatus();
 void PostPromiseMessage(int callbackId, const std::string& type, const std::string& response);
 // Preserve numeric native error codes as JavaScript numbers, not decimal strings.
 void PostPromiseMessage(int callbackId, const std::string& type, int response);
@@ -496,7 +495,6 @@ MessageResult cancelRequest();
 
 void toggleStats();
 bool AudDecSetSurroundUpmixEnabled(bool enabled, uint64_t requestToken);
-bool AudDecHasMultichannelInput();
 bool AudDecIsSurroundUpmixAvailable();
 void AudDecCompleteSurroundUpmixRequest(bool success);
 void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success);

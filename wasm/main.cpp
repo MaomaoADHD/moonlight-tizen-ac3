@@ -1091,22 +1091,6 @@ static void SurroundUpmixRequestTimeout(void* context) {
   }
 }
 
-int getSurroundUpmixStatus() {
-  if (g_Instance == nullptr) return 0;
-  const bool visible = AudDecHasMultichannelInput();
-  const bool available = AudDecIsSurroundUpmixAvailable();
-  int status = visible ? 1 : 0;
-  if (available) status |= 2;
-  if (g_Instance->IsSurroundUpmixEnabled()) status |= 4;
-  if (g_SurroundUpmixRequestToken.load(std::memory_order_acquire) != 0 ||
-      g_SurroundUpmixCallbackId.load(std::memory_order_acquire) != -1) status |= 8;
-  return status;
-}
-
-void PublishSurroundUpmixStatus() {
-  PostToJsAsync("SurroundUpmixStatus: " + std::to_string(getSurroundUpmixStatus()));
-}
-
 void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
   if (requestToken == 0) return;
   std::lock_guard<std::mutex> requestLock(g_SurroundUpmixRequestMutex);
@@ -1133,7 +1117,6 @@ void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
     PostPromiseMessageAsync(callbackId, "reject", "audio_processing_rejected");
   }
   g_SurroundUpmixCallbackId.store(-1, std::memory_order_release);
-  PublishSurroundUpmixStatus();
 }
 
 void AudDecCompleteSurroundUpmixRequest(bool success) {
@@ -1145,7 +1128,7 @@ void AudDecCompleteSurroundUpmixRequest(bool success) {
 void setSurroundUpmixEnabled(int enabled, int callbackId) {
   if (callbackId <= 0) return;
   std::unique_lock<std::mutex> requestLock(g_SurroundUpmixRequestMutex);
-  if (g_Instance == nullptr || !(getSurroundUpmixStatus() & 2)) {
+  if (g_Instance == nullptr || !AudDecIsSurroundUpmixAvailable()) {
     PostPromiseMessageAsync(callbackId, "reject", "upmix_unavailable");
     return;
   }
@@ -1165,7 +1148,6 @@ void setSurroundUpmixEnabled(int enabled, int callbackId) {
   g_SurroundUpmixRequested.store(active, std::memory_order_release);
   g_SurroundUpmixRequestToken.store(requestToken, std::memory_order_release);
   g_SurroundUpmixCallbackId.store(callbackId, std::memory_order_release);
-  PublishSurroundUpmixStatus();
 
   if (!AudDecSetSurroundUpmixEnabled(active, requestToken)) {
     requestLock.unlock();
@@ -1285,7 +1267,6 @@ EMSCRIPTEN_BINDINGS(handle_message) {
   emscripten::function("stopStream", &stopStream);
   emscripten::function("cancelRequest", &cancelRequest);
   emscripten::function("toggleStats", &toggleStats);
-  emscripten::function("getSurroundUpmixStatus", &getSurroundUpmixStatus);
   emscripten::function("setSurroundUpmixEnabled", &setSurroundUpmixEnabled);
   emscripten::function("stun", &stun);
   emscripten::function("pair", &pair);

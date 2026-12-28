@@ -192,11 +192,6 @@ const SyncFunctions = {
   'makeCert': (...args) => Module.makeCert(...args),
   // cert, privateKey, myUniqueid
   'httpInit': (...args) => Module.httpInit(...args),
-  // no parameters; return the native status through the synchronous message contract
-  'getSurroundUpmixStatus': (...args) => ({
-    type: 'resolve',
-    ret: Module.getSurroundUpmixStatus(...args)
-  }),
   /* host, httpPort, width, height, fps, bitrate, rikey, rikeyid, appversion, gfeversion, rtspurl, serverCodecModeSupport,
   EMSS framePacing, optimizeGames, rumbleFeedback, mouseEmulation, flipABfaceButtons, flipXYfaceButtons, audioBackend,
   audioConfig, opticalOutputEnabled, audioSync, audioJitter, playHostAudio, decryptHostAudio, videoCodec, hdrMode,
@@ -2845,11 +2840,6 @@ var handlePromiseMessage = function(callbackId, type, msg) {
  * @return {void}
  */
 function handleMessage(msg) {
-  if (msg.indexOf('SurroundUpmixStatus: ') === 0) {
-    if (typeof window.handleSurroundUpmixStatus === 'function')
-      window.handleSurroundUpmixStatus(msg.substring('SurroundUpmixStatus: '.length));
-    return;
-  }
   if (msg.indexOf('NetworkTestProgressMsg: ') === 0) {
     var networkTestMessage = msg.substring('NetworkTestProgressMsg: '.length);
     var networkTestSeparator = networkTestMessage.indexOf('|');

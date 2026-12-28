@@ -89,14 +89,12 @@ static void PublishFfmpegAudioConversion(
   s_FfmpegAudioInputChannels.store(inputChannels, std::memory_order_relaxed);
   s_FfmpegAudioOutputChannels.store(outputChannels, std::memory_order_relaxed);
   s_FfmpegUpmixSetter.store(upmixSetter, std::memory_order_release);
-  PublishSurroundUpmixStatus();
 }
 
 static void ClearFfmpegAudioConversion() {
   s_FfmpegUpmixSetter.store(nullptr, std::memory_order_release);
   s_FfmpegAudioInputChannels.store(0, std::memory_order_relaxed);
   s_FfmpegAudioOutputChannels.store(0, std::memory_order_relaxed);
-  PublishSurroundUpmixStatus();
 }
 
 int AudDecGetTranscodeBufferUsagePercent() {
@@ -184,10 +182,6 @@ static void LogAudioTranscodeWorkerStatistics(
     static_cast<unsigned long long>(stats.maxOutputAgeAtDeliveryStartUs),
     static_cast<unsigned long long>(stats.maxDeliveryDurationUs),
     static_cast<unsigned long long>(stats.maxInputToDeliveryCompleteUs));
-}
-
-bool AudDecHasMultichannelInput() {
-  return s_HostAudioInputChannels.load(std::memory_order_acquire) >= 6;
 }
 
 bool AudDecIsSurroundUpmixAvailable() {
@@ -344,7 +338,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
   // Skip initializing audio decoders when the audio output is disabled, as every audio packet is discarded
   if (s_AudioBackend == AudioBackend::Disabled) {
-    PublishSurroundUpmixStatus();
     ClLogMessage("Audio output is disabled, so the audio stream will be discarded\n");
     g_Instance->m_StatsLayoutAudioReady.store(true, std::memory_order_release);
     g_Instance->TryPublishPerformanceStatsLayout();
@@ -659,7 +652,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
   g_Instance->m_StatsLayoutAudioReady.store(true, std::memory_order_release);
   g_Instance->TryPublishPerformanceStatsLayout();
-  PublishSurroundUpmixStatus();
   return 0;
 }
 
@@ -694,7 +686,6 @@ void MoonlightInstance::AudDecCleanup(void) {
   if (g_Instance != nullptr) {
     g_Instance->m_DolbySoftwareDecode.store(false);
   }
-  PublishSurroundUpmixStatus();
 
   // Stop the audio scheduler so it does not keep playing frames that were decoded
   // before the streaming session ended
