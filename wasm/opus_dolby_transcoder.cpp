@@ -67,7 +67,7 @@ OpusDolbyTranscoder::~OpusDolbyTranscoder() {
   Cleanup();
 }
 
-void OpusDolbyTranscoder::SetUpmixEnabled(bool enabled) {
+bool OpusDolbyTranscoder::SetUpmixEnabled(bool enabled) {
   const bool wasEnabled = m_UpmixEnabled.load(std::memory_order_acquire);
   if (enabled && !wasEnabled) {
     // Publish the reset before enabling so AudioRecv observes both atomics in order.
@@ -76,8 +76,10 @@ void OpusDolbyTranscoder::SetUpmixEnabled(bool enabled) {
   const EmssAudioStagingState* staging = FindAudioStaging(this);
   const bool stagingReady = m_Channels <= 2 ||
     (m_MatrixFrame != nullptr && staging != nullptr && staging->bypassFrame != nullptr);
-  m_UpmixEnabled.store(enabled && m_InputChannels >= 6 && m_Channels >= 6 &&
-    stagingReady, std::memory_order_release);
+  const bool accepted = !enabled ||
+    (m_InputChannels >= 6 && m_Channels >= 6 && stagingReady);
+  m_UpmixEnabled.store(enabled && accepted, std::memory_order_release);
+  return accepted;
 }
 
 bool OpusDolbyTranscoder::Initialize(
