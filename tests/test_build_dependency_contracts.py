@@ -27,6 +27,16 @@ assert "h264_new()" not in local_test and "read_nal_unit(" not in local_test
 assert "parse_video_description" not in local_test
 assert "h264bitstream" not in native_build
 assert "h264_nal.o" not in native_build
+engine_api = read("wmp/engine/mlclient/engine_api.c")
+engine_header = read("wmp/engine/mlclient/mlengine.h")
+engine_host_api = read("wmp/dotnet-host/EngineApi.cs")
+assert "int ml_engine_local_esplus_test_start_v2(" in engine_api
+assert "return -101;" in engine_api
+assert "int ml_engine_local_esplus_test_start_v2(" in engine_header
+assert 'resolve, "ml_engine_local_esplus_test_start_v2"' in engine_host_api
+assert "ml_engine_local_esplus_test_start_v2" in native_build
+assert "int audio_sample_rate, int surround_upmix_enabled," in engine_header
+assert "int audio_sample_rate, int video_source_width, int video_source_height," in engine_header
 assert "video_source_width" in local_test and "video_source_height" in local_test
 assert "videoIndex.Width" in read("wmp/dotnet-host/HostProtocol.cs")
 assert 'Name = "width"' in read("wmp/dotnet-host/HostProtocol.cs")
