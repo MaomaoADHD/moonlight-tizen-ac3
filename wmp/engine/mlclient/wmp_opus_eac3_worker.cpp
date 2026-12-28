@@ -48,8 +48,15 @@ public:
       m_Initialized = false;
     }
     if (m_Initialized) {
-      m_Transcoder.SetUpmixEnabled(
-          m_Control->upmixEnabled.load(std::memory_order_acquire));
+      try {
+        m_Transcoder.SetUpmixEnabled(
+            m_Control->upmixEnabled.load(std::memory_order_acquire));
+      } catch (...) {
+        m_Transcoder.Cleanup();
+        m_Initialized = false;
+      }
+    }
+    if (m_Initialized) {
       m_HasInitializedBefore = true;
     } else {
       m_Transcoder.Cleanup();
@@ -80,8 +87,14 @@ public:
     const uint64_t requestId = applyUpmix
         ? m_Control->upmixRequestId.load(std::memory_order_acquire) : 0;
     if (applyUpmix) {
-      m_Transcoder.SetUpmixEnabled(
-          m_Control->upmixEnabled.load(std::memory_order_acquire));
+      try {
+        m_Transcoder.SetUpmixEnabled(
+            m_Control->upmixEnabled.load(std::memory_order_acquire));
+      } catch (...) {
+        if (requestId != 0) CompleteRequest(requestId, false);
+        wmp_audio_transcode_failed();
+        return false;
+      }
     }
 
     std::vector<std::vector<uint8_t>> encodedPackets;
