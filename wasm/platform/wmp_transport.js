@@ -1562,7 +1562,8 @@
     if (command === 'make_cert' || command === 'http_init' || command === 'open_url')
       return 'persistent-or-session';
     if (command === 'start_session' || command === 'stop_session' ||
-        command === 'toggle_stats' || command === 'set_surround_upmix_enabled') return 'session';
+        command === 'toggle_stats' || command === 'reveal_video_window' ||
+        command === 'set_surround_upmix_enabled') return 'session';
     if (command === 'release_session' || command === 'cancel_request' ||
         command === 'cancel_network_test') return 'cleanup';
     if (command === 'network_test') return 'persistent-or-session';
@@ -2980,6 +2981,7 @@
     getStatus: function() { return request('get_status'); },
     getLogs: function() { return request('get_new_logs'); },
     toggleStats: function() { return request('toggle_stats'); },
+    revealVideoWindow: function() { return request('reveal_video_window'); },
     getTvAudioDiagnostics: function(expectedChannels) {
       return request('get_tv_audio_diagnostics', {expectedChannels: expectedChannels});
     },
