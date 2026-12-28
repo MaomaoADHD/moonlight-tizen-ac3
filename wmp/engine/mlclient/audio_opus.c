@@ -1187,7 +1187,6 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         ALOG("audio renderer init rejected while previous producers remain active\n");
         return -1;
     }
-    wmp_opus_eac3_worker_stop();
     s_audio_accepting = 0;
     s_audio_rebuilding = 0;
     s_audio_closing = 1;
