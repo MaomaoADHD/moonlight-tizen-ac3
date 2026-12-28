@@ -49,10 +49,17 @@ public:
   using Completion = std::function<void(uint64_t, bool)>;
 
   struct Limits {
-    // Age is the primary latency bound. Packet count is an emergency
-    // memory bound and should not normally be reached within inputMaxAge.
-    size_t inputMaxPackets = 64;
+    // The session age budget is the sole capacity policy. The packet cap is
+    // derived from the negotiated input packet duration for this session.
     std::chrono::microseconds inputMaxAge{};
+    std::chrono::microseconds inputPacketDuration{};
+
+    size_t MaxPendingPackets() const {
+      const auto ageUs = inputMaxAge.count();
+      const auto packetUs = inputPacketDuration.count();
+      if (ageUs <= 0 || packetUs <= 0) return 1;
+      return static_cast<size_t>((ageUs + packetUs - 1) / packetUs);
+    }
   };
 
   struct Statistics {
@@ -108,6 +115,9 @@ public:
   // processing fails, output expires, delivery fails, or the worker stops.
   bool Submit(AudioTranscodeInput input);
   Statistics GetStatistics() const;
+  // Percentage of the session age budget occupied by the oldest outstanding
+  // input, including the packet currently inside FFmpeg and queued inputs.
+  int GetBufferUtilizationPercent() const;
 
 private:
   struct State {
@@ -128,6 +138,8 @@ private:
     Completion completion;
     Retirement retirement;
     Statistics statistics;
+    bool activeInput = false;
+    Clock::time_point activeInputArrivedAt{};
     bool started = false;
     bool accepting = false;
     bool stopRequested = false;
