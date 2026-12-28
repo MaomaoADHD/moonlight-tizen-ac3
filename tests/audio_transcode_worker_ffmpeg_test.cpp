@@ -348,7 +348,7 @@ int DecodeEac3(const std::vector<std::vector<uint8_t>>& packets) {
 int main() {
   MeasureStandaloneSurroundFilter(false);
   MeasureStandaloneSurroundFilter(true);
-  Fixture fixture = MakeFixture(30);
+  Fixture fixture = MakeFixture(35);
   auto audit = std::make_shared<Audit>();
   auto control = std::make_shared<OpusDolbyTranscodeControl>();
   auto processor = std::make_unique<OpusDolbyTranscodeProcessor>(
@@ -379,8 +379,8 @@ int main() {
     AudioTranscodeInput input;
     input.data = fixture.packets[i];
     input.ptsUs = static_cast<int64_t>(i % 15) * 20000;
-    input.sessionId = i < 15 ? kSessionId : kSessionId + 1;
-    input.generation = i < 15 ? 42 : 43;
+    input.sessionId = i < 30 ? kSessionId : kSessionId + 1;
+    input.generation = i < 30 ? 42 : 43;
     input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
     std::this_thread::sleep_for(20ms);
@@ -389,8 +389,12 @@ int main() {
       control->RequestUpmixEnabled(true, 101, kSessionId, 42);
     }
     if (i == 19) {
-      control->upmixRequested.store(false, std::memory_order_release);
-      control->RequestUpmixEnabled(false, 102, kSessionId + 1, 43);
+      audit->upmixRequested.store(false, std::memory_order_release);
+      control->RequestUpmixEnabled(false, 102, kSessionId, 42);
+    }
+    if (i == 24) {
+      audit->upmixRequested.store(true, std::memory_order_release);
+      control->RequestUpmixEnabled(true, 104, kSessionId, 42);
     }
   }
   std::this_thread::sleep_for(100ms);
@@ -417,7 +421,11 @@ int main() {
     size_t firstUpmixOutputPackets = 0;
     ProcessTiming firstUpmixTiming{};
     bool sawUpmix = false;
+    uint64_t finalFilterInitializeCalls = 0;
+    uint64_t finalFilterInitializeFailures = 0;
     for (const auto& timing : audit->timings) {
+      finalFilterInitializeCalls = timing.filterInitializeCalls;
+      finalFilterInitializeFailures = timing.filterInitializeFailures;
       if (!timing.upmixRequested) {
         maxBeforeWall = std::max(maxBeforeWall, timing.wallUs);
         maxBeforeCpu = std::max(maxBeforeCpu, timing.threadCpuUs);
@@ -459,7 +467,10 @@ int main() {
       firstUpmixTiming.filterSourceResult,
       firstUpmixTiming.filterSinkResult,
       static_cast<long long>(maxUpmixWall),
-      static_cast<long long>(maxUpmixCpu));
+      static_cast<long long>(maxUpmixCpu),
+      firstUpmixWall >= 2000000 ? 1 : 0,
+      static_cast<unsigned long long>(finalFilterInitializeCalls),
+      static_cast<unsigned long long>(finalFilterInitializeFailures));
   }
 
   const auto stats = worker.GetStatistics();
@@ -476,6 +487,8 @@ int main() {
       std::make_pair(uint64_t{101}, true)) != g_UpmixCompletions.end());
     assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
       std::make_pair(uint64_t{102}, true)) != g_UpmixCompletions.end());
+    assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
+      std::make_pair(uint64_t{104}, true)) != g_UpmixCompletions.end());
   }
   // A request bound to the previous EMSS track generation must be
   // rejected rather than carried into the reopened track.
