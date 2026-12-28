@@ -122,6 +122,15 @@ static int s_audio_accepting;
 static int s_audio_rebuilding;
 static int s_audio_closing;
 static unsigned s_audio_active_producers;
+static uint32_t s_audio_transcode_generation;
+
+static void audio_transcode_advance_generation(void)
+{
+    uint32_t generation = __atomic_add_fetch(
+        &s_audio_transcode_generation, 1u, __ATOMIC_ACQ_REL);
+    if (generation == 0)
+        __atomic_add_fetch(&s_audio_transcode_generation, 1u, __ATOMIC_ACQ_REL);
+}
 static unsigned s_audio_rebuild_target_generation;
 static int s_audio_seek_paused;
 static int s_audio_seek_was_accepting;
@@ -938,7 +947,8 @@ int AudEsplus_BeginAudioRebuild(void)
         s_audio_rebuilding = 0;
         s_audio_rebuild_target_generation = 0;
         pthread_cond_broadcast(&s_audio_lifecycle_cond);
-        pthread_mutex_unlock(&s_audio_lifecycle_lock);
+        audio_transcode_advance_generation();
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
         return 0;
     }
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
@@ -1003,6 +1013,7 @@ int AudEsplus_BeginCatchupSeek(void)
         pthread_mutex_unlock(&s_audio_lifecycle_lock);
         return 0;
     }
+    audio_transcode_advance_generation();
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
 
     /* Retire old-epoch packets and rebase the FIFO to the shared stream clock
@@ -1196,6 +1207,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     pthread_cond_broadcast(&s_audio_lifecycle_cond);
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     wmp_opus_eac3_worker_stop();
+    __atomic_store_n(&s_audio_transcode_generation, 1u, __ATOMIC_RELEASE);
     audio_pending_clear("renderer_init", 0);
     audio_diag_reset_session();
     pthread_mutex_lock(&s_audio_lifecycle_lock);
@@ -1524,10 +1536,14 @@ static void ar_cleanup(void)
 
 int wmp_audio_submit_transcoded_packet(const uint8_t *data,
                                        uint32_t size,
-                                       uint64_t duration_ns)
+                                       uint64_t duration_ns,
+                                       uint64_t generation)
 {
     wmp_esplus_packet_t packet;
     if (!data || size == 0 || duration_ns == 0) return -1;
+    if (generation != __atomic_load_n(
+            &s_audio_transcode_generation, __ATOMIC_ACQUIRE))
+        return 0;
     memset(&packet, 0, sizeof(packet));
     packet.type = WMP_ESPLUS_STREAM_AUDIO;
     packet.data = data;
@@ -1673,7 +1689,8 @@ static void ar_decodePlay(char *data, int len)
             __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
         if (__atomic_load_n(&s_opus_eac3_failed, __ATOMIC_ACQUIRE)) goto producer_done;
         if (wmp_opus_eac3_worker_submit((const uint8_t *)data, len,
-                collect_transcode_stats, esplus_player_generation()) != 0) {
+                collect_transcode_stats,
+                __atomic_load_n(&s_audio_transcode_generation, __ATOMIC_ACQUIRE)) != 0) {
             audio_surround_upmix_complete(upmix_request_id, 0);
             audio_clear_ffmpeg_conversion();
             __atomic_store_n(&s_opus_eac3_failed, 1, __ATOMIC_RELEASE);
