@@ -22,7 +22,7 @@ DolbySoftwareDecoder::~DolbySoftwareDecoder() {
   Cleanup();
 }
 
-void DolbySoftwareDecoder::SetUpmixEnabled(bool enabled) {
+bool DolbySoftwareDecoder::SetUpmixEnabled(bool enabled) {
   const bool available = m_InputChannels >= 6 && m_OutputChannels >= 6;
   const bool nextEnabled = enabled && available;
   const bool wasEnabled = m_UpmixEnabled.load(std::memory_order_acquire);
@@ -31,6 +31,7 @@ void DolbySoftwareDecoder::SetUpmixEnabled(bool enabled) {
     m_MatrixResetRequested.store(true, std::memory_order_release);
   }
   m_UpmixEnabled.store(nextEnabled, std::memory_order_release);
+  return !enabled || available;
 }
 
 bool DolbySoftwareDecoder::InitializeOpus(
