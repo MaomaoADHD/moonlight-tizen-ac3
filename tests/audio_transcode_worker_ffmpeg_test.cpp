@@ -443,6 +443,9 @@ int main() {
   assert(audit->delivery != std::thread::id{});
   assert(audit->delivery == audit->initialize);
   assert(audit->processCalls > 0);
+  assert(audit->request101ProcessStartDelayUs.load(std::memory_order_acquire) >= 0);
+  assert(audit->request101AppliedDelayUs.load(std::memory_order_acquire) >=
+    audit->request101ProcessStartDelayUs.load(std::memory_order_acquire));
 
   {
     std::lock_guard<std::mutex> lock(audit->timingMutex);
