@@ -123,6 +123,8 @@ constexpr const char* kCanvasName = "#wasm_module";
 // EMSS explicitly rejected the selected audio-track configuration as unsupported.
 #define ERROR_AUDIO_TRACK_NOT_SUPPORTED -202
 
+class AudioEmssTrackContext;
+
 class MoonlightInstance {
   public:
   explicit MoonlightInstance();
@@ -330,7 +332,9 @@ class MoonlightInstance {
   int m_AudioConfig;
   std::string m_DolbyChannelLayout {"Stereo"};
   std::atomic<uint32_t> m_AudioBytesReceived {0};
-  std::atomic<uint32_t> m_AudioBytesOutput {0};
+  std::shared_ptr<std::atomic<uint32_t>> m_AudioBytesOutput {
+    std::make_shared<std::atomic<uint32_t>>(0)
+  };
   bool m_AudioSyncEnabled;
   int m_AudioJitterMs;
   bool m_PlayHostAudioEnabled;
@@ -437,12 +441,25 @@ class MoonlightInstance {
   std::atomic<samsung::wasm::SessionId> m_VideoSessionId;
   MediaElementListener m_MediaElementListener;
   samsung::html::HTMLMediaElement m_MediaElement;
-  std::unique_ptr<samsung::wasm::ElementaryMediaStreamSource> m_Source;
+  std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> m_Source;
   SourceListener m_SourceListener;
-  AudioTrackListener m_AudioTrackListener;
+  struct AudioTrackResources {
+    AudioTrackResources(MoonlightInstance* instance,
+        std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> sourceValue)
+      : source(std::move(sourceValue)), listener(instance) {}
+    // Destruction order is track, listener, then source.
+    std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> source;
+    AudioTrackListener listener;
+    samsung::wasm::ElementaryMediaTrack track;
+  };
+  std::shared_ptr<AudioTrackResources> m_AudioTrackResources;
+  std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>> m_AudioTrackContextSlot {
+    std::make_shared<std::shared_ptr<AudioEmssTrackContext>>()
+  };
   VideoTrackListener m_VideoTrackListener;
-  samsung::wasm::ElementaryMediaTrack m_AudioTrack;
   samsung::wasm::ElementaryMediaTrack m_VideoTrack;
+  void RefreshAudioTrackContext();
+  void InvalidateAudioTrackContext();
   std::atomic<bool> m_SourceClosed;
   std::atomic<bool> m_SourceCloseCallbackCompleted{false};
   std::condition_variable m_SourceClosedCV;
