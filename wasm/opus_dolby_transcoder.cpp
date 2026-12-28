@@ -737,10 +737,17 @@ bool OpusDolbyTranscoder::Transcode(
       return false;
     m_EncodeFrame->nb_samples = m_EncoderContext->frame_size;
     m_EncodeFrame->pts = m_NextEncoderPts;
-    if (av_frame_get_buffer(m_EncodeFrame, 0) < 0 ||
-        av_audio_fifo_read(m_AudioFifo,
-          reinterpret_cast<void**>(m_EncodeFrame->extended_data),
-          m_EncodeFrame->nb_samples) != m_EncodeFrame->nb_samples) return false;
+    if (av_frame_get_buffer(m_EncodeFrame, 0) < 0) return false;
+    const auto encoderFifoReadStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const int fifoReadSamples = av_audio_fifo_read(m_AudioFifo,
+      reinterpret_cast<void**>(m_EncodeFrame->extended_data),
+      m_EncodeFrame->nb_samples);
+    if (m_Diagnostics) {
+      m_Diagnostics->encoderFifoRead.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - encoderFifoReadStart).count()));
+    }
+    if (fifoReadSamples != m_EncodeFrame->nb_samples) return false;
     const auto encoderSendStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const int encodeResult = avcodec_send_frame(m_EncoderContext, m_EncodeFrame);
     if (m_Diagnostics) {
