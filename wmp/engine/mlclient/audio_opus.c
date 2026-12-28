@@ -1673,7 +1673,7 @@ static void ar_decodePlay(char *data, int len)
             __atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE);
         if (__atomic_load_n(&s_opus_eac3_failed, __ATOMIC_ACQUIRE)) goto producer_done;
         if (wmp_opus_eac3_worker_submit((const uint8_t *)data, len,
-                collect_transcode_stats) != 0) {
+                collect_transcode_stats, esplus_player_generation()) != 0) {
             audio_surround_upmix_complete(upmix_request_id, 0);
             audio_clear_ffmpeg_conversion();
             __atomic_store_n(&s_opus_eac3_failed, 1, __ATOMIC_RELEASE);
