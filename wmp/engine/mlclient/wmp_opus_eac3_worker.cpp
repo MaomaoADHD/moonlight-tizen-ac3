@@ -76,22 +76,25 @@ public:
         encodedPackets, input.collectStats, 0, 0);
     PublishDiagnostics();
 
+    if (!processed) {
+      if (requestId != 0) CompletePendingUpmix(false);
+      wmp_audio_transcode_failed();
+      return false;
+    }
+
+    const int frameSamples = m_Transcoder.GetOutputFrameSamples();
+    if (frameSamples <= 0) {
+      if (requestId != 0) CompletePendingUpmix(false);
+      wmp_audio_transcode_failed();
+      return false;
+    }
     if (requestId != 0) {
-      const bool success = processed &&
-          m_Control->failureCode.load(std::memory_order_acquire) == 0;
+      const bool success = m_Control->failureCode.load(std::memory_order_acquire) == 0;
       uint64_t expected = requestId;
       if (m_Control->upmixRequestId.compare_exchange_strong(
               expected, 0, std::memory_order_acq_rel)) {
         wmp_audio_transcode_upmix_complete(requestId, success ? 1 : 0);
       }
-    }
-
-    if (!processed) return false;
-
-    const int frameSamples = m_Transcoder.GetOutputFrameSamples();
-    if (frameSamples <= 0) {
-      wmp_audio_transcode_failed();
-      return false;
     }
     const int64_t durationUs =
         (static_cast<int64_t>(frameSamples) * 1000000LL) / 48000LL;
