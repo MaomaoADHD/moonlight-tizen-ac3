@@ -196,10 +196,10 @@ def main() -> int:
 
     for path, setter_signature, next_signature in (
         ("wasm/dolby_decoder.cpp",
-         "void DolbySoftwareDecoder::SetUpmixEnabled(",
+         "bool DolbySoftwareDecoder::SetUpmixEnabled(",
          "bool DolbySoftwareDecoder::InitializeOpus("),
         ("wasm/opus_dolby_transcoder.cpp",
-         "void OpusDolbyTranscoder::SetUpmixEnabled(",
+         "bool OpusDolbyTranscoder::SetUpmixEnabled(",
          "bool OpusDolbyTranscoder::Initialize("),
     ):
         source = (ROOT / path).read_text()
