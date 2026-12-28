@@ -1069,12 +1069,18 @@ void AudEsplus_SetAudioPlaybackMode(int mode)
 {
     if (mode < ML_ENGINE_AUDIO_PLAYBACK_DIRECT || mode > ML_ENGINE_AUDIO_PLAYBACK_PULSEAUDIO)
         mode = ML_ENGINE_AUDIO_PLAYBACK_DIRECT;
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    s_audio_accepting = 0;
+    while (s_audio_active_producers != 0)
+        pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    wmp_opus_eac3_worker_stop();
+    audio_pending_clear("playback_mode_change", 1);
     if (s_pulseaudio_active) {
         pulseaudio_backend_close();
         s_pulseaudio_active = 0;
     }
     s_audio_playback_mode = mode;
-    wmp_opus_eac3_worker_stop();
     audio_clear_ffmpeg_conversion();
     __atomic_store_n(&s_surround_upmix_enabled, 0, __ATOMIC_RELEASE);
     opus_fallback_decoder_destroy();
@@ -1108,6 +1114,11 @@ static void pulseaudio_renderer_error(int error_code, void *userdata)
 
 void AudEsplus_SetDolbyPassthroughEnabled(int enabled)
 {
+    pthread_mutex_lock(&s_audio_lifecycle_lock);
+    s_audio_accepting = 0;
+    while (s_audio_active_producers != 0)
+        pthread_cond_wait(&s_audio_lifecycle_cond, &s_audio_lifecycle_lock);
+    pthread_mutex_unlock(&s_audio_lifecycle_lock);
     wmp_opus_eac3_worker_stop();
     audio_pending_clear("passthrough_setting_change", 1);
     s_dolby_passthrough_enabled = enabled != 0;
