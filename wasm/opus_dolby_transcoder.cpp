@@ -622,6 +622,11 @@ bool OpusDolbyTranscoder::Transcode(
           return false;
         }
       } else {
+        const auto upmixProcessingStart = std::chrono::steady_clock::now();
+        if (m_Diagnostics) {
+          ++m_Diagnostics->upmixProcessCalls;
+          m_Diagnostics->upmixInputSamples += static_cast<uint64_t>(decodedAudioFrame->nb_samples);
+        }
 #if MOONLIGHT_SURROUND_UPMIX_USE_MATRIX
         if (m_MatrixResetRequested.exchange(false, std::memory_order_acq_rel))
           surround_matrix_init(&m_MatrixState, 48000);
@@ -631,14 +636,10 @@ bool OpusDolbyTranscoder::Transcode(
           upmixFailed = true;
         } else {
           staging.upmixSamples += decodedAudioFrame->nb_samples;
+          if (m_Diagnostics) m_Diagnostics->upmixOutputSamples += static_cast<uint64_t>(decodedAudioFrame->nb_samples);
         }
 #else
         m_UpmixFilter.SetOutputLayout(m_ChannelLayout);
-        const auto upmixFilterStart = std::chrono::steady_clock::now();
-        if (m_Diagnostics) {
-          ++m_Diagnostics->upmixProcessCalls;
-          m_Diagnostics->upmixInputSamples += static_cast<uint64_t>(decodedAudioFrame->nb_samples);
-        }
         const bool filterSucceeded = m_UpmixFilter.Process(decodedAudioFrame,
               [&](AVFrame* upmixed, int validSamples) {
                 if (validSamples < 0 || validSamples > 8192 - staging.upmixSamples)
@@ -653,14 +654,14 @@ bool OpusDolbyTranscoder::Transcode(
                 if (m_Diagnostics) m_Diagnostics->upmixOutputSamples += static_cast<uint64_t>(validSamples);
                 return true;
               });
-        if (m_Diagnostics) {
-          m_Diagnostics->upmixFilter.Record(static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(
-              std::chrono::steady_clock::now() - upmixFilterStart).count()));
-          if (!filterSucceeded) ++m_Diagnostics->upmixFailures;
-        }
         if (!filterSucceeded) upmixFailed = true;
 #endif
+        if (m_Diagnostics) {
+          m_Diagnostics->upmixProcessing.Record(static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now() - upmixProcessingStart).count()));
+          if (upmixFailed) ++m_Diagnostics->upmixFailures;
+        }
       }
       if (upmixFailed) {
         m_UpmixEnabled.store(false, std::memory_order_release);
