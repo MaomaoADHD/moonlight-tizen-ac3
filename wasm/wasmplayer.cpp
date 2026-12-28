@@ -590,11 +590,11 @@ void MoonlightInstance::AudioTrackListener::OnTrackClosed(EmssTrackCloseReason r
   }
   ClLogMessage("AUDIO ElementaryMediaTrack::OnTrackClosed (reason=%s, value=%d)\n",
     reasonName, static_cast<int>(reason));
+  const bool trackWasStarted =
+    m_Instance->m_AudioStarted.exchange(false, std::memory_order_acq_rel);
   m_Instance->InvalidateAudioTrackContext();
-  bool trackWasStarted = false;
   {
     std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
-    trackWasStarted = m_Instance->m_AudioStarted.exchange(false, std::memory_order_acq_rel);
     m_Instance->m_OpusHardwareActive.store(false);
     m_Instance->m_DolbyHardwareActive.store(false);
     m_Instance->m_DolbySoftwareDecode.store(false);
