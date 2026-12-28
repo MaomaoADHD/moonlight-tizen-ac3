@@ -125,14 +125,19 @@ int main() {
   assert(state->initialize == state->destroy);
   assert(!worker.Start());
 
-  // The latest delivered output age remains observable after Process() and
-  // delivery finish, rather than disappearing between overlay refreshes.
+  // Utilization measures only outstanding work: while Process() is active,
+  // the timestamp is visible without taking the worker mutex; once processing
+  // finishes and delivery completes, the worker reports idle.
+  std::atomic<bool> measuredProcessEntered{false}, releaseMeasuredProcess{false};
   class MeasuredDelayProcessor final : public AudioTranscodeProcessor {
   public:
+    MeasuredDelayProcessor(std::atomic<bool>& entered, std::atomic<bool>& release)
+        : entered_(entered), release_(release) {}
     bool Initialize() override { return true; }
     bool Process(const AudioTranscodeInput& input,
                  std::vector<AudioTranscodeOutput>& output) override {
-      std::this_thread::sleep_for(30ms);
+      entered_.store(true, std::memory_order_release);
+      while (!release_.load(std::memory_order_acquire)) std::this_thread::yield();
       AudioTranscodeOutput packet;
       packet.data = input.data;
       packet.durationUs = 20000;
@@ -140,21 +145,28 @@ int main() {
       return true;
     }
     void Cleanup() override {}
+  private:
+    std::atomic<bool>& entered_;
+    std::atomic<bool>& release_;
   };
   AudioTranscodeWorker::Limits measuredLimits;
   measuredLimits.inputMaxAge = 100ms;
   measuredLimits.inputPacketDuration = 20ms;
   std::atomic<bool> measuredDelivered{false};
   AudioTranscodeWorker measuredWorker(
-      std::make_unique<MeasuredDelayProcessor>(),
+      std::make_unique<MeasuredDelayProcessor>(measuredProcessEntered, releaseMeasuredProcess),
       [&](AudioTranscodeOutput&&) {
         measuredDelivered.store(true, std::memory_order_release);
         return true;
       }, measuredLimits);
   assert(measuredWorker.Start());
   assert(measuredWorker.Submit(MakeInput(50)));
+  assert(WaitUntil([&] { return measuredProcessEntered.load(std::memory_order_acquire); }));
+  const int activeUtilization = measuredWorker.GetBufferUtilizationPercent();
+  assert(activeUtilization > 0 && activeUtilization < 100);
+  releaseMeasuredProcess.store(true, std::memory_order_release);
   assert(WaitUntil([&] { return measuredDelivered.load(std::memory_order_acquire); }));
-  assert(measuredWorker.GetBufferUtilizationPercent() >= 25);
+  assert(measuredWorker.GetBufferUtilizationPercent() == 0);
   measuredWorker.Stop();
   measuredWorker.WaitForRetirement();
 
@@ -195,9 +207,8 @@ int main() {
   assert(saturationWorker.Start());
   assert(saturationWorker.Submit(MakeInput(0)));
   assert(WaitUntil([&] { return deliveryEntered.load(std::memory_order_acquire); }));
-  // The in-flight FFmpeg/EMSS packet contributes to utilization even when
-  // the waiting queue is empty.
-  assert(saturationWorker.GetBufferUtilizationPercent() > 0);
+  // A packet held only in synchronous EMSS delivery is no longer FFmpeg work.
+  assert(saturationWorker.GetBufferUtilizationPercent() == 0);
   for (int i = 1; i <= 8; ++i) {
     assert(saturationWorker.Submit(MakeInput(i)));
   }
