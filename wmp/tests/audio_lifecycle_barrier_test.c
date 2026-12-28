@@ -416,6 +416,27 @@ static bool run_smoke_check(void)
 }
 
 
+/* The lifecycle harness does not link the native transcode worker. */
+int wmp_opus_eac3_worker_submit(const uint8_t *data, int size,
+                                int collect_stats, uint64_t generation)
+{
+    (void)data;
+    (void)size;
+    (void)collect_stats;
+    (void)generation;
+    return -1;
+}
+void wmp_opus_eac3_worker_stop(void) {}
+int wmp_opus_eac3_worker_get_upmix_failure_diagnostic(
+    int *failure_code, int *failure_stage, int *failure_av_error)
+{
+    (void)failure_code;
+    (void)failure_stage;
+    (void)failure_av_error;
+    return -1;
+}
+uint32_t wmp_opus_eac3_worker_average_latency_us(void) { return 0; }
+
 /* External dependencies are deliberately stubbed at the test boundary. */
 /* Upmix failure getters are healthy-session stubs for this lifecycle-only harness. */
 int opus_eac3_transcoder_process(const uint8_t *data, int size, int collect_stats,
