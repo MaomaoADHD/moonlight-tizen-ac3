@@ -11,7 +11,6 @@
 
 #include "samsung/wasm/elementary_media_packet.h"
 #include "dolby_decoder.hpp"
-#include "opus_dolby_transcoder.hpp"
 #include "../moonlight-common-c/src/SurroundUpmixAvailability.h"
 
 using std::chrono_literals::operator""s;
@@ -246,6 +245,11 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
   if (g_Instance->m_OpusToDolbyTranscode.load() &&
       s_AudioBackend == AudioBackend::Emss) {
+    if (opusConfig == nullptr || !g_Instance->m_AudioTrackResources ||
+        !g_Instance->m_AudioTrackContextSlot) {
+      ClLogMessage("Cannot start Opus-to-Dolby worker without negotiated Opus config and EMSS track resources\n");
+      return -1;
+    }
     const int requestedOutputChannels =
       CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(audioConfiguration);
     // E-AC-3 is limited to 5.1. Keep the Opus decoder's input channel count
@@ -256,11 +260,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     s_sampleRate = 48000;
     s_samplesPerFrame = opusConfig->samplesPerFrame;
     s_frameDuration = FrameDuration(opusConfig->samplesPerFrame, opusConfig->sampleRate);
-    if (opusConfig == nullptr || !g_Instance->m_AudioTrackResources ||
-        !g_Instance->m_AudioTrackContextSlot) {
-      ClLogMessage("Cannot start Opus-to-Dolby worker without negotiated Opus config and EMSS track resources\n");
-      return -1;
-    }
 
     OpusDolbyTranscodeProcessor::Configuration processorConfig;
     processorConfig.opus = *opusConfig;
@@ -346,13 +345,13 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     const double inputPacketDurationMs =
       1000.0 * opusConfig->samplesPerFrame / opusConfig->sampleRate;
     const double outputFrameDurationMs =
-      1000.0 * outputFrameSamples / s_sampleRate;
+      kDolbyFrameDuration.count() * 1000.0;
     ClLogMessage("Initialized FFmpeg Opus decoder (%d input channels) + %s encoder "
       "(%d output channels, 48 kHz); Opus input: %d samples / %.2f ms, "
       "Dolby output: %d samples / %.2f ms\n",
       opusConfig->channelCount, kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3",
       outputChannels, opusConfig->samplesPerFrame, inputPacketDurationMs,
-      outputFrameSamples, outputFrameDurationMs);
+      1536, outputFrameDurationMs);
     g_Instance->m_StatsLayoutAudioReady.store(true, std::memory_order_release);
     g_Instance->TryPublishPerformanceStatsLayout();
     return 0;
