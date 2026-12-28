@@ -51,6 +51,7 @@ static AudioTranscodeInput MakeInput(int value) {
   AudioTranscodeInput input;
   input.data = {static_cast<uint8_t>(value)};
   input.ptsUs = value * 20000LL;
+  input.completionToken = static_cast<uint64_t>(value + 1);
   input.arrivedAt = AudioTranscodeWorker::Clock::now();
   return input;
 }
@@ -69,17 +70,24 @@ int main() {
   AudioTranscodeWorker::Limits limits;
   limits.inputMaxPackets = 64;
   limits.inputMaxAge = 100ms;
+  std::atomic<int> completed{0}, completionFailures{0};
   AudioTranscodeWorker worker(
       std::make_unique<FakeProcessor>(state),
       [state](AudioTranscodeOutput&&) {
         state->delivery = std::this_thread::get_id();
         ++state->delivered;
         return true;
-      }, limits);
+      }, limits,
+      [&](uint64_t token, bool success) {
+        assert(token > 0);
+        if (!success) ++completionFailures;
+        ++completed;
+      });
 
   assert(worker.Start());
   for (int i = 0; i < 40; ++i) assert(worker.Submit(MakeInput(i)));
   assert(WaitUntil([&] { return state->delivered.load() == 40; }));
+  assert(WaitUntil([&] { return completed.load() == 40; }));
   worker.Stop();
   worker.WaitForRetirement();
 
@@ -87,6 +95,7 @@ int main() {
   assert(normalStats.inputAccepted == 40);
   assert(normalStats.outputProduced == 40);
   assert(normalStats.outputDelivered == 40);
+  assert(completionFailures.load() == 0);
   assert(state->initialize == state->process);
   assert(state->initialize == state->delivery);
   assert(state->initialize == state->cleanup);
