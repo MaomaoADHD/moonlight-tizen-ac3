@@ -16,6 +16,14 @@ extern "C" {
 
 using namespace std::chrono_literals;
 
+static std::mutex g_UpmixCompletionMutex;
+static std::vector<std::pair<uint64_t, bool>> g_UpmixCompletions;
+
+void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
+  std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
+  g_UpmixCompletions.emplace_back(requestToken, success);
+}
+
 namespace {
 constexpr int kRate = 48000;
 constexpr int kSamples = 960;
@@ -95,8 +103,8 @@ int main() {
     input.generation = i < 15 ? 9 : 10;
     input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
-    if (i == 8) control->RequestUpmixEnabled(true);
-    if (i == 20) control->RequestUpmixEnabled(false);
+    if (i == 8) control->RequestUpmixEnabled(true, 101);
+    if (i == 20) control->RequestUpmixEnabled(false, 102);
   }
   std::this_thread::sleep_for(100ms);
   worker.Stop();
@@ -159,5 +167,12 @@ int main() {
   blockedWorker.Stop();
   blockedWorker.WaitForRetirement();
   assert(blockedWorker.GetStatistics().outputDroppedAge == 0);
+  {
+    std::lock_guard<std::mutex> lock(g_UpmixCompletionMutex);
+    assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
+      std::make_pair<uint64_t, bool>(101, true)) != g_UpmixCompletions.end());
+    assert(std::find(g_UpmixCompletions.begin(), g_UpmixCompletions.end(),
+      std::make_pair<uint64_t, bool>(102, true)) != g_UpmixCompletions.end());
+  }
   return 0;
 }
