@@ -19,6 +19,7 @@ public:
     explicit operator bool() const { return static_cast<bool>(m_State); }
     uint64_t Generation() const;
     int32_t SessionId() const;
+    bool OwnsResource(const void* resource) const;
 
   private:
     friend class AudioEmssTrackContext;
