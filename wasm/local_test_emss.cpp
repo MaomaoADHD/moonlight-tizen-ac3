@@ -299,7 +299,7 @@ static bool parseVideoDescription(const char* indexJson,
     description.height = static_cast<int>(height);
     description.fps = static_cast<int>(std::llround(1000000.0 /
         static_cast<double>(packets[0].duration_us)));
-    description.mime = "video/mp4; codecs=\\\"" + codecString + "\\\"";
+    description.mime = "video/mp4; codecs=\\"" + codecString + "\\"";
     return description.fps > 0;
 }
 
