@@ -55,25 +55,27 @@ static int s_DolbyDecodeErrors = 0;
 static std::atomic<int> s_HostAudioInputChannels{0};
 static std::atomic<int> s_FfmpegAudioInputChannels{0};
 static std::atomic<int> s_FfmpegAudioOutputChannels{0};
-using FfmpegUpmixSetter = bool (*)(bool, uint64_t);
+using FfmpegUpmixSetter = bool (*)(bool, uint64_t, int32_t, uint64_t);
 static std::atomic<FfmpegUpmixSetter> s_FfmpegUpmixSetter{nullptr};
 
 // Audio backend rendering the stream, latched when the audio stream is initialized so that
 // the decoding callbacks cannot observe a backend change made while a stream is running
 static AudioBackend s_AudioBackend = AudioBackend::Emss;
 
-static bool SetOpusPcmTranscodeUpmixEnabled(bool enabled, uint64_t requestToken) {
+static bool SetOpusPcmTranscodeUpmixEnabled(bool enabled, uint64_t requestToken,
+    int32_t sessionId, uint64_t generation) {
   auto control = std::atomic_load_explicit(&s_OpusPcmControl, std::memory_order_acquire);
   if (!control) return false;
-  control->RequestUpmixEnabled(enabled, requestToken);
+  control->RequestUpmixEnabled(enabled, requestToken, sessionId, generation);
   return true;
 }
 
-static bool SetOpusDolbyTranscoderUpmixEnabled(bool enabled, uint64_t requestToken) {
+static bool SetOpusDolbyTranscoderUpmixEnabled(bool enabled, uint64_t requestToken,
+    int32_t sessionId, uint64_t generation) {
   auto control = std::atomic_load_explicit(
     &s_OpusDolbyControl, std::memory_order_acquire);
   if (!control) return false;
-  control->RequestUpmixEnabled(enabled, requestToken);
+  control->RequestUpmixEnabled(enabled, requestToken, sessionId, generation);
   return true;
 }
 
@@ -137,8 +139,18 @@ bool AudDecIsSurroundUpmixAvailable() {
 bool AudDecSetSurroundUpmixEnabled(bool enabled, uint64_t requestToken) {
   const FfmpegUpmixSetter setter =
     s_FfmpegUpmixSetter.load(std::memory_order_acquire);
-  return AudDecIsSurroundUpmixAvailable() && setter != nullptr &&
-    setter(enabled, requestToken);
+  if (!AudDecIsSurroundUpmixAvailable() || setter == nullptr ||
+      g_Instance == nullptr || !g_Instance->m_AudioTrackContextSlot) {
+    return false;
+  }
+
+  auto context = std::atomic_load_explicit(
+    g_Instance->m_AudioTrackContextSlot.get(), std::memory_order_acquire);
+  if (!context) return false;
+  auto lease = context->AcquireDelivery();
+  if (!lease) return false;
+
+  return setter(enabled, requestToken, lease.SessionId(), lease.Generation());
 }
 
 static TimeStamp s_frameDuration;
