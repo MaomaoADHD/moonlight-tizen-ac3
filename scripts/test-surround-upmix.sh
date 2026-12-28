@@ -219,18 +219,18 @@ echo "PASS: real FFmpeg Opus -> E-AC-3 processor runs exclusively on the worker 
 # Exercise the production EMSS Opus->PCM decoder through the same bounded,
 # single-owner worker used by the Opus->E-AC-3 route.
 PCM_WORKER_TEST_BINARY="$WORK_DIR/audio_transcode_worker_pcm_ffmpeg_test"
-c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \\
-    -I"$ROOT/wasm" \\
-    -I"$ROOT/moonlight-common-c/src" \\
-    -I"$OPUS_PREFIX/include" \\
-    -I"$PREFIX/include" \\
-    "$ROOT/tests/audio_transcode_worker_pcm_ffmpeg_test.cpp" \\
-    "$ROOT/wasm/audio_transcode_worker.cpp" \\
-    "$ROOT/wasm/opus_pcm_transcode_processor.cpp" \\
-    "$ROOT/wasm/dolby_decoder.cpp" \\
-    -o "$PCM_WORKER_TEST_BINARY" \\
-    $(pkg-config --static --cflags --libs libavfilter libavcodec libavutil libswresample) \\
-    $(pkg-config --static --cflags --libs opus) \\
+c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
+    -I"$ROOT/wasm" \
+    -I"$ROOT/moonlight-common-c/src" \
+    -I"$OPUS_PREFIX/include" \
+    -I"$PREFIX/include" \
+    "$ROOT/tests/audio_transcode_worker_pcm_ffmpeg_test.cpp" \
+    "$ROOT/wasm/audio_transcode_worker.cpp" \
+    "$ROOT/wasm/opus_pcm_transcode_processor.cpp" \
+    "$ROOT/wasm/dolby_decoder.cpp" \
+    -o "$PCM_WORKER_TEST_BINARY" \
+    $(pkg-config --static --cflags --libs libavfilter libavcodec libavutil libswresample) \
+    $(pkg-config --static --cflags --libs opus) \
     -lm -pthread
 
 "$PCM_WORKER_TEST_BINARY"
