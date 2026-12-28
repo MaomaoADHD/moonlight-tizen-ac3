@@ -233,8 +233,17 @@ extern "C" int wmp_opus_eac3_worker_buffer_utilization_percent(void) {
 extern "C" int wmp_opus_eac3_worker_set_upmix_enabled(int enabled) {
   std::lock_guard<std::mutex> lock(s_WorkerMutex);
   if (!s_Worker || !s_Control) return -1;
-  const uint64_t requestId = 0; // The renderer associates the active request on completion.
+  const uint64_t requestId = 0;
   s_Control->RequestUpmixEnabled(enabled != 0, requestId);
+  return 0;
+}
+
+extern "C" int wmp_opus_eac3_worker_set_upmix_request_id(uint64_t requestId) {
+  std::lock_guard<std::mutex> lock(s_WorkerMutex);
+  if (!s_Worker || !s_Control || requestId == 0 || requestId == UINT64_MAX)
+    return -1;
+  const bool enabled = s_Control->upmixEnabled.load(std::memory_order_acquire);
+  s_Control->RequestUpmixEnabled(enabled, requestId);
   return 0;
 }
 
