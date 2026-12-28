@@ -16,11 +16,6 @@ CC="${CC:-cc}"
   -I"$ROOT/wmp/engine/mlclient" \
   -I"$ROOT/wmp/service/src" \
   -I"$ROOT/libgamestream" \
-  -I"$ROOT/opus/include" \
-  -I"$ROOT/opus/src" \
-  -I"$ROOT/opus/silk" \
-  -I"$ROOT/opus/celt" \
-  -I"$ROOT/opus/silk/fixed" \
   "$ROOT/wmp/tests/audio_lifecycle_barrier_test.c" \
   -Wl,--gc-sections \
   -Wl,--wrap=pthread_mutex_lock \
