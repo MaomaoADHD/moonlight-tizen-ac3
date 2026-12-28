@@ -27,6 +27,15 @@ bool AudioEmssTrackLifecycle::OnSessionIdChanged(
       registration.generation != m_State.registration.generation) {
     return false;
   }
+  if (m_State.sessionIdKnown && m_State.sessionId != sessionId &&
+      m_State.token) {
+    // EMSS changed the external track identity without changing the
+    // registration. Retire the old transcode generation before publishing
+    // the replacement identity.
+    m_Sessions.Close(*m_State.token);
+    m_State.token.reset();
+    m_State.tokenIssued = false;
+  }
   m_State.sessionId = sessionId;
   m_State.sessionIdKnown = true;
   return true;
