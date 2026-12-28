@@ -19,6 +19,8 @@ arm_ffmpeg = read("scripts/build-ffmpeg-arm.sh")
 assert "h264bitstream" not in cmake
 assert "h264bitstream" not in dockerfile
 assert "h264bitstream" not in webapp_dockerfile
+assert "COPY --chown=moonlight opus" not in dockerfile
+assert "COPY --chown=moonlight opus" not in webapp_dockerfile
 assert "#include <h264_stream.h>" not in wasm_player
 assert "h264_stream_t *parser" in local_test
 assert "h264_new()" in local_test and "read_nal_unit(" in local_test
