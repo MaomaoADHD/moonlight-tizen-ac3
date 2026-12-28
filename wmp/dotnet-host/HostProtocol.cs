@@ -2004,8 +2004,8 @@ namespace MoonlightWmpHost
                         if (!SurroundUpmixRequests.TryGetValue(completion.RequestId, out request))
                             return;
 
-                        bool finalSuccess = completion.Success != 0 &&
-                            request.Enabled == (completion.Enabled != 0);
+                        bool finalSuccess = SurroundUpmixRequestResult.IsSuccessful(
+                            completion.Success, request.Enabled ? 1 : 0, completion.Enabled);
                         SurroundUpmixRequests.Remove(completion.RequestId);
                         requestRemoved = true;
 
