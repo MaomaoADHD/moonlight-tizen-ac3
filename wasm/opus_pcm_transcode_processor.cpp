@@ -1,5 +1,7 @@
 #include "opus_pcm_transcode_processor.hpp"
-#include "moonlight_wasm.hpp"
+
+void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success);
+
 
 #include <cstring>
 #include <limits>
