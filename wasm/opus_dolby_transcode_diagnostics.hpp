@@ -23,7 +23,7 @@ struct OpusDolbyTranscodeDiagnostics {
   AudioTranscodeStageMetrics formatConversion;
   AudioTranscodeStageMetrics shadowResamplerInit;
   AudioTranscodeStageMetrics upmixFilter;
-  AudioTranscodeStageMetrics fifoWrite;
+  AudioTranscodeStageMetrics upmixFifoWrite;
   AudioTranscodeStageMetrics encoderSend;
   AudioTranscodeStageMetrics encoderReceive;
 
@@ -34,9 +34,9 @@ struct OpusDolbyTranscodeDiagnostics {
   uint64_t upmixInputSamples = 0;
   uint64_t upmixOutputSamples = 0;
   uint64_t upmixFailures = 0;
-  uint64_t fifoSamplesRequested = 0;
-  uint64_t fifoSamplesWritten = 0;
-  uint64_t fifoWriteFailures = 0;
+  uint64_t upmixFifoSamplesRequested = 0;
+  uint64_t upmixFifoSamplesWritten = 0;
+  uint64_t upmixFifoWriteFailures = 0;
   uint64_t fifoMaxSamples = 0;
   uint64_t encoderFramesSent = 0;
   uint64_t encoderPacketsReceived = 0;
