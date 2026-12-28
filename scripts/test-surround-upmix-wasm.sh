@@ -105,31 +105,59 @@ cat > "$WORK_BASE/index.html" <<'HTML'
 <head><meta charset="utf-8"><title>Surround Upmix WASM harness</title></head>
 <body>
 <pre id="output"></pre>
-<script>
-var output = document.getElementById("output");
+<script type="module">
+const output = document.getElementById("output");
 if (!crossOriginIsolated || typeof SharedArrayBuffer === "undefined") {
   document.body.setAttribute("data-isolation-error", "SharedArrayBuffer requires cross-origin isolation");
   throw new Error("WebAssembly pthreads require cross-origin isolation");
 }
 document.body.setAttribute("data-isolated", "true");
-var Module = {
+
+let resolveExit;
+let rejectExit;
+const exitPromise = new Promise((resolve, reject) => {
+  resolveExit = resolve;
+  rejectExit = reject;
+});
+window.Module = {
   print: function (value) {
-    output.textContent += String(value) + "\n";
+    output.textContent += String(value) + "\\n";
   },
   printErr: function (value) {
-    output.textContent += "STDERR: " + String(value) + "\n";
+    output.textContent += "STDERR: " + String(value) + "\\n";
+  },
+  onRuntimeInitialized: function () {
+    document.body.setAttribute("data-runtime-initialized", "true");
   },
   onExit: function (status) {
     document.body.setAttribute("data-exit-code", String(status));
+    resolveExit(status);
   },
   onAbort: function (reason) {
     document.body.setAttribute("data-abort", String(reason));
+    rejectExit(new Error(String(reason)));
   }
 };
+
+const scriptLoaded = new Promise((resolve, reject) => {
+  const script = document.createElement("script");
+  script.src = "audio_transcode_worker_ffmpeg_test.js";
+  script.onload = resolve;
+  script.onerror = () => reject(new Error("Failed to load the WebAssembly harness script"));
+  document.body.appendChild(script);
+});
+await scriptLoaded;
+const exitCode = await Promise.race([
+  exitPromise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error("WebAssembly harness timed out")), 110000))
+]);
+if (exitCode !== 0) {
+  throw new Error("WebAssembly harness exited with status " + exitCode);
+}
+document.body.setAttribute("data-harness-complete", "true");
 </script>
-<script src="audio_transcode_worker_ffmpeg_test.js"></script>
 </body>
 </html>
-HTML
+HTMLHTML
 
 echo "WASM browser harness generated: $WORK_BASE/index.html"
