@@ -173,8 +173,8 @@ int main() {
       std::move(audited),
       [&](AudioTranscodeOutput&& packet) {
         audit->delivery = std::this_thread::get_id();
-        assert(packet.sessionId == kSessionId);
-        assert(packet.generation == 42);
+        assert((packet.generation == 42 && packet.sessionId == kSessionId) ||
+               (packet.generation == 43 && packet.sessionId == kSessionId + 1));
         assert(packet.durationUs == 32000);
         std::lock_guard<std::mutex> lock(outputMutex);
         delivered.push_back(std::move(packet.data));
@@ -185,9 +185,9 @@ int main() {
   for (size_t i = 0; i < fixture.packets.size(); ++i) {
     AudioTranscodeInput input;
     input.data = fixture.packets[i];
-    input.ptsUs = static_cast<int64_t>(i) * 20000;
-    input.sessionId = kSessionId;
-    input.generation = 42;
+    input.ptsUs = static_cast<int64_t>(i % 15) * 20000;
+    input.sessionId = i < 15 ? kSessionId : kSessionId + 1;
+    input.generation = i < 15 ? 42 : 43;
     input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
     std::this_thread::sleep_for(20ms);
@@ -208,6 +208,8 @@ int main() {
 
   const auto stats = worker.GetStatistics();
   assert(stats.processingFailures == 0);
+  assert(stats.generationResets == 1);
+  assert(stats.generationResetFailures == 0);
   assert(stats.outputProduced > 0);
   assert(stats.outputDelivered == delivered.size());
   assert(!delivered.empty());
