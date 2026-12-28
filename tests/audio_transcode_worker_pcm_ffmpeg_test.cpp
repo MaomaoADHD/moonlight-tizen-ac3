@@ -109,5 +109,55 @@ int main() {
   assert(stats.generationResetFailures == 0);
   assert(stats.outputDelivered == delivered.size());
   assert(stats.outputProduced == delivered.size());
+
+  // A blocked EMSS append must not make the next, newly received PCM packet
+  // inherit the previous packet's age after its samples were already emitted.
+  std::atomic<bool> appendEntered{false}, releaseAppend{false};
+  std::atomic<int> appendCount{0};
+  AudioTranscodeWorker blockedWorker(
+    std::make_unique<OpusPcmTranscodeProcessor>(fixture.config,
+      std::make_shared<OpusPcmTranscodeControl>()),
+    [&](AudioTranscodeOutput&& packet) {
+      assert(!packet.data.empty());
+      if (!appendEntered.exchange(true, std::memory_order_acq_rel)) {
+        while (!releaseAppend.load(std::memory_order_acquire)) {
+          std::this_thread::yield();
+        }
+      }
+      ++appendCount;
+      return true;
+    }, limits);
+  assert(blockedWorker.Start());
+  AudioTranscodeInput first;
+  first.data = fixture.packets[0];
+  first.ptsUs = 0;
+  first.sessionId = 0x2234;
+  first.generation = 19;
+  first.arrivedAt = AudioTranscodeWorker::Clock::now();
+  assert(blockedWorker.Submit(std::move(first)));
+  const auto appendDeadline = AudioTranscodeWorker::Clock::now() + 2s;
+  while (!appendEntered.load(std::memory_order_acquire) &&
+         AudioTranscodeWorker::Clock::now() < appendDeadline) {
+    std::this_thread::yield();
+  }
+  assert(appendEntered.load(std::memory_order_acquire));
+  std::this_thread::sleep_for(120ms);
+  AudioTranscodeInput second;
+  second.data = fixture.packets[1];
+  second.ptsUs = 20000;
+  second.sessionId = 0x2234;
+  second.generation = 19;
+  second.arrivedAt = AudioTranscodeWorker::Clock::now();
+  assert(blockedWorker.Submit(std::move(second)));
+  releaseAppend.store(true, std::memory_order_release);
+  const auto deliveryDeadline = AudioTranscodeWorker::Clock::now() + 2s;
+  while (appendCount.load() < 2 &&
+         AudioTranscodeWorker::Clock::now() < deliveryDeadline) {
+    std::this_thread::yield();
+  }
+  assert(appendCount.load() == 2);
+  blockedWorker.Stop();
+  blockedWorker.WaitForRetirement();
+  assert(blockedWorker.GetStatistics().outputDroppedAge == 0);
   return 0;
 }
