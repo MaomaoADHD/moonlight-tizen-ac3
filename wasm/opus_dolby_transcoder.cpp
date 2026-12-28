@@ -16,6 +16,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <limits>
 #include <map>
@@ -342,6 +343,7 @@ bool OpusDolbyTranscoder::Transcode(
     av_packet_free(&inputPacket);
     return false;
   }
+  if (m_Diagnostics) ++m_Diagnostics->inputPackets;
   std::memcpy(inputPacket->data, data, static_cast<size_t>(size));
   if (skipSamples != 0 || discardPaddingSamples != 0) {
     uint8_t* trim = av_packet_new_side_data(inputPacket, AV_PKT_DATA_SKIP_SAMPLES, 10);
@@ -356,8 +358,14 @@ bool OpusDolbyTranscoder::Transcode(
     trim[8] = 0;
     trim[9] = 0;
   }
+  const auto decoderSendStart = std::chrono::steady_clock::now();
   const int sendResult = avcodec_send_packet(m_DecoderContext, inputPacket);
   av_packet_free(&inputPacket);
+  if (m_Diagnostics) {
+    m_Diagnostics->decoderSend.Record(static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - decoderSendStart).count()));
+  }
   if (sendResult < 0) return false;
 
   const bool upmixDesiredEnabled = m_UpmixRequestedEnabled;
@@ -385,7 +393,16 @@ bool OpusDolbyTranscoder::Transcode(
     }
 #endif
     if (staging.upmixSamples > 0) {
-      const int written = WriteAudioFifoFrame(m_AudioFifo, m_MatrixFrame, staging.upmixSamples);
+      const auto fifoWriteStart = std::chrono::steady_clock::now();
+    const int written = WriteAudioFifoFrame(m_AudioFifo, m_MatrixFrame, staging.upmixSamples);
+    if (m_Diagnostics) {
+      m_Diagnostics->fifoWrite.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - fifoWriteStart).count()));
+      m_Diagnostics->fifoSamplesRequested += static_cast<uint64_t>(staging.upmixSamples);
+      m_Diagnostics->fifoSamplesWritten += static_cast<uint64_t>(std::max(written, 0));
+      if (written != staging.upmixSamples) ++m_Diagnostics->fifoWriteFailures;
+    }
       const int consumed = std::min(written, staging.bypassSamples);
       if (consumed > 0) {
         const int remaining = staging.bypassSamples - consumed;
@@ -412,6 +429,7 @@ bool OpusDolbyTranscoder::Transcode(
   // A shadow converter preserves the original-channel stream without advancing
   // the normal bypass converter while an upmix transaction is in progress.
   if (upmixRequested && !staging.shadowPrepared) {
+    const auto shadowInitStart = std::chrono::steady_clock::now();
     bool shadowReady = true;
     if (m_Resampler != nullptr) {
       shadowReady = swr_get_delay(m_Resampler, 48000) == 0;
@@ -448,6 +466,11 @@ bool OpusDolbyTranscoder::Transcode(
       upmixRequested = false;
       m_UpmixEnabled.store(false, std::memory_order_release);
       m_UpmixFilter.Cleanup();
+    }
+    if (m_Diagnostics) {
+      m_Diagnostics->shadowResamplerInit.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - shadowInitStart).count()));
     }
   }
 
@@ -525,7 +548,13 @@ bool OpusDolbyTranscoder::Transcode(
   bool upmixFailed = false;
   bool decodedFrameProcessed = false;
   while (true) {
+    const auto decoderReceiveStart = std::chrono::steady_clock::now();
     const int receiveResult = avcodec_receive_frame(m_DecoderContext, m_DecodedFrame);
+    if (m_Diagnostics) {
+      m_Diagnostics->decoderReceive.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - decoderReceiveStart).count()));
+    }
     if (receiveResult == AVERROR(EAGAIN) || receiveResult == AVERROR_EOF) break;
     if (receiveResult < 0 ||
         av_get_bytes_per_sample(static_cast<AVSampleFormat>(m_DecodedFrame->format)) <= 0 ||
@@ -537,6 +566,10 @@ bool OpusDolbyTranscoder::Transcode(
     }
 
     decodedFrameProcessed = true;
+    if (m_Diagnostics) {
+      ++m_Diagnostics->decodedFrames;
+      m_Diagnostics->decodedSamples += static_cast<uint64_t>(m_DecodedFrame->nb_samples);
+    }
     av_channel_layout_uninit(&m_DecodedFrame->ch_layout);
     if (av_channel_layout_from_mask(&m_DecodedFrame->ch_layout, m_InputChannelLayout) < 0) {
       av_frame_unref(m_DecodedFrame);
@@ -546,6 +579,7 @@ bool OpusDolbyTranscoder::Transcode(
     av_frame_unref(m_NormalizedFrame);
     AVFrame* decodedAudioFrame = m_DecodedFrame;
     if (m_DecodedFrame->format != AV_SAMPLE_FMT_FLTP) {
+      const auto formatConversionStart = std::chrono::steady_clock::now();
       if (!EnsureInputFormatConverter(m_DecodedFrame)) {
         av_frame_unref(m_DecodedFrame);
         return false;
@@ -572,6 +606,11 @@ bool OpusDolbyTranscoder::Transcode(
       }
       m_NormalizedFrame->nb_samples = normalizedSamples;
       decodedAudioFrame = m_NormalizedFrame;
+      if (m_Diagnostics) {
+        m_Diagnostics->formatConversion.Record(static_cast<uint64_t>(
+          std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - formatConversionStart).count()));
+      }
     }
 
     if (upmixRequested && !upmixFailed) {
@@ -595,7 +634,12 @@ bool OpusDolbyTranscoder::Transcode(
         }
 #else
         m_UpmixFilter.SetOutputLayout(m_ChannelLayout);
-        if (!m_UpmixFilter.Process(decodedAudioFrame,
+        const auto upmixFilterStart = std::chrono::steady_clock::now();
+        if (m_Diagnostics) {
+          ++m_Diagnostics->upmixProcessCalls;
+          m_Diagnostics->upmixInputSamples += static_cast<uint64_t>(decodedAudioFrame->nb_samples);
+        }
+        const bool filterSucceeded = m_UpmixFilter.Process(decodedAudioFrame,
               [&](AVFrame* upmixed, int validSamples) {
                 if (validSamples < 0 || validSamples > 8192 - staging.upmixSamples)
                   return false;
@@ -606,8 +650,16 @@ bool OpusDolbyTranscoder::Transcode(
                     static_cast<size_t>(validSamples) * sizeof(float));
                 }
                 staging.upmixSamples += validSamples;
+                if (m_Diagnostics) m_Diagnostics->upmixOutputSamples += static_cast<uint64_t>(validSamples);
                 return true;
-              })) upmixFailed = true;
+              });
+        if (m_Diagnostics) {
+          m_Diagnostics->upmixFilter.Record(static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now() - upmixFilterStart).count()));
+          if (!filterSucceeded) ++m_Diagnostics->upmixFailures;
+        }
+        if (!filterSucceeded) upmixFailed = true;
 #endif
       }
       if (upmixFailed) {
@@ -665,6 +717,10 @@ bool OpusDolbyTranscoder::Transcode(
       : decodedFrameProcessed;
   }
 
+  if (m_Diagnostics) {
+    const uint64_t fifoSamples = static_cast<uint64_t>(av_audio_fifo_size(m_AudioFifo));
+    if (fifoSamples > m_Diagnostics->fifoMaxSamples) m_Diagnostics->fifoMaxSamples = fifoSamples;
+  }
   while (av_audio_fifo_size(m_AudioFifo) >= m_EncoderContext->frame_size) {
     av_frame_unref(m_EncodeFrame);
     m_EncodeFrame->format = m_EncoderContext->sample_fmt;
@@ -677,8 +733,17 @@ bool OpusDolbyTranscoder::Transcode(
         av_audio_fifo_read(m_AudioFifo,
           reinterpret_cast<void**>(m_EncodeFrame->extended_data),
           m_EncodeFrame->nb_samples) != m_EncodeFrame->nb_samples) return false;
+    const auto encoderSendStart = std::chrono::steady_clock::now();
     const int encodeResult = avcodec_send_frame(m_EncoderContext, m_EncodeFrame);
+    if (m_Diagnostics) {
+      m_Diagnostics->encoderSend.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - encoderSendStart).count()));
+    }
     if (encodeResult < 0) return false;
+    if (m_Diagnostics) {
+      ++m_Diagnostics->encoderFramesSent;
+    }
     m_NextEncoderPts += m_EncodeFrame->nb_samples;
     if (!DrainEncoder(encodedPackets)) return false;
   }
@@ -692,7 +757,13 @@ bool OpusDolbyTranscoder::DrainEncoder(
   std::vector<std::vector<uint8_t>>& encodedPackets
 ) {
   while (true) {
+    const auto encoderReceiveStart = std::chrono::steady_clock::now();
     const int result = avcodec_receive_packet(m_EncoderContext, m_EncodedPacket);
+    if (m_Diagnostics) {
+      m_Diagnostics->encoderReceive.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - encoderReceiveStart).count()));
+    }
     if (result == AVERROR(EAGAIN) || result == AVERROR_EOF) {
       return true;
     }
@@ -704,6 +775,10 @@ bool OpusDolbyTranscoder::DrainEncoder(
     encodedPackets.emplace_back(
       m_EncodedPacket->data,
       m_EncodedPacket->data + m_EncodedPacket->size);
+    if (m_Diagnostics) {
+      ++m_Diagnostics->encoderPacketsReceived;
+      m_Diagnostics->encoderBytesReceived += static_cast<uint64_t>(m_EncodedPacket->size);
+    }
     av_packet_unref(m_EncodedPacket);
   }
 }
