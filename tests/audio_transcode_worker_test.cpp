@@ -344,7 +344,7 @@ int main() {
         assert(packet.generation == (packet.data.front() == 1 ? 10u : 11u));
         ++resetAudit->delivered;
         return true;
-      });
+      }, bounded);
   assert(resetWorker.Start());
   auto generationOne = MakeInput(1);
   generationOne.sessionId = 100;
