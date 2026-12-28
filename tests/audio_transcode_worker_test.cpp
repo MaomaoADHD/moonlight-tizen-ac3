@@ -391,6 +391,45 @@ int main() {
   assert(slowWorker.GetStatistics().maxProcessDurationUs >= 100000);
   assert(slowWorker.GetStatistics().maxOutputAgeAtDeliveryStartUs >= 100000);
 
+  // Output may represent older buffered samples than the input that caused
+  // FFmpeg to emit them. Enforce the budget against the processor's source age.
+  class OldBufferedOutputProcessor final : public AudioTranscodeProcessor {
+  public:
+    bool Initialize() override { return true; }
+    bool Process(const AudioTranscodeInput& input,
+                 std::vector<AudioTranscodeOutput>& output) override {
+      AudioTranscodeOutput packet;
+      packet.data = input.data;
+      packet.durationUs = 20000;
+      packet.sessionId = input.sessionId;
+      packet.generation = input.generation;
+      packet.sourceArrivedAt = input.arrivedAt - 150ms;
+      output.push_back(std::move(packet));
+      return true;
+    }
+    void Cleanup() override {}
+  };
+  std::atomic<int> oldSourceDeliveries{0};
+  std::atomic<int> oldSourceCompletions{0};
+  AudioTranscodeWorker oldSourceWorker(
+      std::make_unique<OldBufferedOutputProcessor>(),
+      [&](AudioTranscodeOutput&&) { ++oldSourceDeliveries; return true; },
+      ageLimits,
+      [&](uint64_t token, bool success) {
+        assert(token == 13);
+        assert(!success);
+        ++oldSourceCompletions;
+      });
+  assert(oldSourceWorker.Start());
+  auto oldSourceInput = MakeInput(12);
+  oldSourceInput.completionToken = 13;
+  assert(oldSourceWorker.Submit(std::move(oldSourceInput)));
+  assert(WaitUntil([&] { return oldSourceCompletions.load() == 1; }));
+  oldSourceWorker.Stop();
+  oldSourceWorker.WaitForRetirement();
+  assert(oldSourceDeliveries.load() == 0);
+  assert(oldSourceWorker.GetStatistics().outputDroppedAge == 1);
+
   // A processor may consume an input without producing output because the
   // decoder/encoder is buffering. That is successful processing, not a lost
   // completion request.
