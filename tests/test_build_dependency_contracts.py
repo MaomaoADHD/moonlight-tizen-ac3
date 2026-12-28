@@ -30,6 +30,7 @@ assert "h264_nal.o" not in native_build
 engine_api = read("wmp/engine/mlclient/engine_api.c")
 engine_header = read("wmp/engine/mlclient/mlengine.h")
 engine_host_api = read("wmp/dotnet-host/EngineApi.cs")
+package_script = read("scripts/package-hybrid-wgt.sh")
 assert "int ml_engine_local_esplus_test_start_v2(" not in engine_api
 assert "return -101;" not in engine_api
 assert "int ml_engine_local_esplus_test_start_v2(" not in engine_header
@@ -66,5 +67,6 @@ assert '#include "opus_multistream.h"' not in read("wmp/engine/mlclient/audio_op
 assert "ROOT/opus/" not in lifecycle_test
 assert passthrough_test.index("#ifdef MOONLIGHT_REAL_DECODER") < passthrough_test.index('#include "opus_multistream.h"')
 assert "ml_engine_get_surround_upmix_status" not in local_test
+assert "ml_engine_get_surround_upmix_failure_code" not in package_script
 
 print("Build dependency reuse contracts passed.")
