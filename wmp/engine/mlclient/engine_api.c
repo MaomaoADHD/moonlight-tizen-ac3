@@ -21,6 +21,7 @@
 #include "mlengine.h"
 #include "mldiag.h"
 #include "mltrace.h"
+#include "wmp_opus_eac3_worker.h"
 
 extern void VidEsplus_FillCallbacks(PDECODER_RENDERER_CALLBACKS cb);
 extern void AudEsplus_FillCallbacks(PAUDIO_RENDERER_CALLBACKS cb);  /* audio_opus.c */
@@ -391,6 +392,11 @@ int ml_engine_get_active_audio_codec(void) {
 /* 0=unknown, 1=hardware/direct, 2=software processing. */
 int ml_engine_get_audio_processing_route(void) {
   return AudEsplus_GetAudioProcessingRoute();
+}
+
+/* Percentage of the WMP Opus -> E-AC-3 worker's 500 ms input-age budget. */
+int ml_engine_get_audio_transcode_buffer_utilization_percent(void) {
+  return wmp_opus_eac3_worker_buffer_utilization_percent();
 }
 
 static ml_engine_surround_upmix_callback g_surround_upmix_callback;
