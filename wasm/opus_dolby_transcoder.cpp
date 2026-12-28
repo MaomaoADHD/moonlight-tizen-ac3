@@ -614,7 +614,14 @@ bool OpusDolbyTranscoder::Transcode(
     }
 
     if (upmixRequested && !upmixFailed) {
-      if (!appendBypassToStaging(decodedAudioFrame)) {
+      const auto bypassStagingStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+      const bool bypassStaged = appendBypassToStaging(decodedAudioFrame);
+      if (m_Diagnostics) {
+        m_Diagnostics->bypassStaging.Record(static_cast<uint64_t>(
+          std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - bypassStagingStart).count()));
+      }
+      if (!bypassStaged) {
         upmixFailed = true;
         if (!commitBypassStaging() || !writeBypassDirect(decodedAudioFrame)) {
           av_frame_unref(m_DecodedFrame);
