@@ -564,7 +564,8 @@ void TestOpusPreSkipAndPacketTrim() {
 }
 
 std::vector<std::vector<uint8_t>> RunDolbyTranscode(
-  const OpusFixture& fixture, bool upmixEnabled, bool useBackSurround = false) {
+  const OpusFixture& fixture, bool upmixEnabled, bool useBackSurround = false,
+  bool* sawUpmixApplied = nullptr) {
   std::vector<std::vector<uint8_t>> encoded;
   bool initialized = false;
   int failedPacketIndex = -1;
