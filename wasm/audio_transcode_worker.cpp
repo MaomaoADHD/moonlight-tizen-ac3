@@ -51,6 +51,32 @@ bool AudioTranscodeWorker::Start() {
   return initialized;
 }
 
+void AudioTranscodeWorker::PublishPendingWorkSnapshotLocked(
+    const std::shared_ptr<State>& state) {
+  auto oldestArrivedAt = Clock::time_point::max();
+  if (state->activeInputArrivedAt.time_since_epoch().count() != 0) {
+    oldestArrivedAt = state->activeInputArrivedAt;
+  }
+  for (const auto& input : state->inputQueue) {
+    if (input.arrivedAt < oldestArrivedAt) {
+      oldestArrivedAt = input.arrivedAt;
+    }
+  }
+
+  if (oldestArrivedAt == Clock::time_point::max()) {
+    state->oldestPendingArrivalMs.store(0, std::memory_order_release);
+    return;
+  }
+
+  // A 32-bit millisecond tick is lock-free on the 32-bit WASM target. Unsigned
+  // subtraction in the reader naturally handles wraparound for session lifetimes.
+  uint32_t arrivalMs = static_cast<uint32_t>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          oldestArrivedAt.time_since_epoch()).count());
+  if (arrivalMs == 0) arrivalMs = 1; // Reserve zero for the idle state.
+  state->oldestPendingArrivalMs.store(arrivalMs, std::memory_order_release);
+}
+
 void AudioTranscodeWorker::Stop() {
   auto state = m_State;
   if (!state) return;
@@ -69,6 +95,7 @@ void AudioTranscodeWorker::Stop() {
       }
     }
     state->inputQueue.clear();
+    PublishPendingWorkSnapshotLocked(state);
   }
   state->changed.notify_all();
 
@@ -137,6 +164,7 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
           ++state->statistics.inputAccepted;
           accepted = true;
         }
+        PublishPendingWorkSnapshotLocked(state);
       }
     }
   }
@@ -159,42 +187,24 @@ int AudioTranscodeWorker::GetBufferUtilizationPercent() const {
   auto state = m_State;
   if (!state) return -1;
 
-  std::lock_guard<std::mutex> lock(state->mutex);
   const auto budgetUs = state->limits.inputMaxAge.count();
   if (budgetUs <= 0) return -1;
 
-  uint64_t ageUs = state->lastOutputAgeAtDeliveryStartUs;
-  auto oldestArrivedAt = Clock::time_point::max();
-  if (state->activeInput &&
-      state->activeInputArrivedAt.time_since_epoch().count() != 0) {
-    oldestArrivedAt = state->activeInputArrivedAt;
-  }
-  for (const auto& input : state->inputQueue) {
-    if (input.arrivedAt < oldestArrivedAt) {
-      oldestArrivedAt = input.arrivedAt;
-    }
-  }
-  const size_t pendingPackets =
-      state->inputQueue.size() + (state->activeInput ? 1u : 0u);
-  const auto packetDurationUs = state->limits.inputPacketDuration.count();
-  if (packetDurationUs > 0 && pendingPackets > 0) {
-    const uint64_t pendingAudioUs =
-        static_cast<uint64_t>(pendingPackets) *
-        static_cast<uint64_t>(packetDurationUs);
-    ageUs = std::max(ageUs, pendingAudioUs);
-  }
-  if (oldestArrivedAt != Clock::time_point::max()) {
-    const auto pendingAgeUs = std::chrono::duration_cast<std::chrono::microseconds>(
-        Clock::now() - oldestArrivedAt).count();
-    if (pendingAgeUs > 0) {
-      ageUs = std::max<uint64_t>(ageUs, static_cast<uint64_t>(pendingAgeUs));
-    }
-  }
-  if (ageUs == 0) return 0;
-  const auto percent =
-      (ageUs * 100 + static_cast<uint64_t>(budgetUs) - 1) /
+  // This is the only read-side operation: no worker mutex, queue traversal,
+  // packet-duration estimate, or retained age from a previous output.
+  const uint32_t arrivalMs =
+      state->oldestPendingArrivalMs.load(std::memory_order_acquire);
+  if (arrivalMs == 0) return 0;
+
+  const uint32_t nowMs = static_cast<uint32_t>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          Clock::now().time_since_epoch()).count());
+  const uint32_t ageMs = nowMs - arrivalMs;
+  const uint64_t ageUs = static_cast<uint64_t>(ageMs) * 1000u;
+  const uint64_t percent =
+      (ageUs * 100u + static_cast<uint64_t>(budgetUs) - 1u) /
       static_cast<uint64_t>(budgetUs);
-  return static_cast<int>(std::min<uint64_t>(100, percent));
+  return static_cast<int>(std::min<uint64_t>(100u, percent));
 }
 
 void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
@@ -225,6 +235,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         state->inputQueue.pop_front();
         state->activeInput = true;
         state->activeInputArrivedAt = input.arrivedAt;
+        PublishPendingWorkSnapshotLocked(state);
       }
 
       struct ActiveInputGuard {
@@ -233,6 +244,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
           std::lock_guard<std::mutex> lock(state->mutex);
           state->activeInput = false;
           state->activeInputArrivedAt = Clock::time_point{};
+          AudioTranscodeWorker::PublishPendingWorkSnapshotLocked(state);
         }
       } activeInputGuard{state};
 
@@ -257,7 +269,6 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         processorReady = processor->Initialize();
         {
           std::lock_guard<std::mutex> lock(state->mutex);
-          state->lastOutputAgeAtDeliveryStartUs = 0;
           if (processorReady) {
             ++state->statistics.generationResets;
           } else {
@@ -306,10 +317,10 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
       const auto processEnd = Clock::now();
       {
         std::lock_guard<std::mutex> lock(state->mutex);
-        // FFmpeg processing latency ends here. Keep the input counted for
-        // capacity until delivery finishes, but do not count EMSS append time
-        // as FFmpeg latency in the overlay.
+        // FFmpeg processing latency ends here. Clear the active timestamp
+        // before synchronous delivery so EMSS append time is not measured.
         state->activeInputArrivedAt = Clock::time_point{};
+        PublishPendingWorkSnapshotLocked(state);
       }
       const auto processDuration =
           std::chrono::duration_cast<std::chrono::microseconds>(
