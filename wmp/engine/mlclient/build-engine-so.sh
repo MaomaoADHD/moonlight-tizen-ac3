@@ -85,7 +85,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 ARCH="-mcpu=cortex-a53 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
 FLAGS="--sysroot=$SYSROOT $ARCH $OPT -std=gnu11 -Wall -Wextra -fPIC -DWMP_NUDGE_OBSERVER_ENABLE"
-INC="-I$MLT/common -I$C/src -I$OUT -I$HERE -I$MLT/h264bitstream -I$MLT/wmp/service/src -I$MLT/libgamestream -I$CRYPTO_PREFIX/include"
+INC="-I$MLT/common -I$C/src -I$OUT -I$HERE -I$MLT/wmp/service/src -I$MLT/libgamestream -I$CRYPTO_PREFIX/include"
 FFMPEG_INC="-I$FFMPEG_PREFIX/include"
 test -s "$FFMPEG_PREFIX/lib/libavcodec.a"
 test -s "$FFMPEG_PREFIX/lib/libavutil.a"
@@ -120,11 +120,6 @@ done
 
 # FFmpeg's external libopus archive is shared with the engine; do not rebuild it here.
 
-# Reuse the repository's H.264 SPS parser for fixture-derived video dimensions.
-for src in h264_nal h264_sei h264_stream; do
-  "$GCC" $FLAGS $INC -c "$MLT/h264bitstream/$src.c" -o "$OUT/$src.o"
-done
-
 # Project-owned, typed ESPlus ABI discovery and ADD/SET adapter layer.
 "$GCC" $FLAGS $INC -c "$MLT/wmp/service/src/wmp_esplus_abi.c" -o "$OUT/wmp_esplus_abi.o"
 "$GCC" $FLAGS $INC -c "$MLT/wmp/service/src/wmp_esplus_adapter.c" -o "$OUT/wmp_esplus_adapter.o"
@@ -135,7 +130,7 @@ done
 "$GCC" --sysroot=$SYSROOT $ARCH $LOPT -shared -Wl,-soname,$ENGINE_SONAME \
   -Wl,--hash-style=both -Wl,--wrap=PltEncryptMessage \
   -o "$OUT/$ENGINE_BASENAME" \
-  "$OUT"/client_credentials.o "$OUT"/engine_api.o "$OUT"/engine_ui.o "$OUT"/libnetworktest.a "$OUT"/audio_route_policy.o "$OUT"/local_test_feeder.o "$OUT"/local_test_esplus.o "$OUT"/h264_nal.o "$OUT"/h264_sei.o "$OUT"/h264_stream.o "$OUT"/engine_pad.o "$OUT"/video_esplus.o "$OUT"/audio_opus.o \
+  "$OUT"/client_credentials.o "$OUT"/engine_api.o "$OUT"/engine_ui.o "$OUT"/libnetworktest.a "$OUT"/audio_route_policy.o "$OUT"/local_test_feeder.o "$OUT"/local_test_esplus.o "$OUT"/engine_pad.o "$OUT"/video_esplus.o "$OUT"/audio_opus.o \
   "$OUT"/engine_pulseaudio.o "$OUT"/esplus_player.o "$OUT"/nudge_obs.o "$OUT"/nudge_obs_queue.o "$OUT"/nudge_obs_transport.o "$OUT"/mldiag.o "$OUT"/ctlcrypto.o \
   "$OUT"/wmp_esplus_abi.o "$OUT"/wmp_esplus_adapter.o \
   "$OUT"/dolby_pcm_decoder.o \

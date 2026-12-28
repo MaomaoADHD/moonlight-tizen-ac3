@@ -298,7 +298,8 @@ int main(int argc, char **argv)
         audio, audio_size,
         audio_codec == 2 ? fixture_opus_index : fixture_audio_index,
         audio_codec == 2 ? fixture_opus_count : fixture_audio_count,
-        audio_codec, 6, 6, 48000, 1, codec_data, codec_data_size,
+        audio_codec, 6, 6, 48000, fixture_video_width, fixture_video_height,
+        1, codec_data, codec_data_size,
         ML_AUDIO_MODE_WMP_DIRECT, 0, ML_AUDIO_LAYOUT_DEFAULT,
         0, 0, 1, 1,
         640, 360, 640, 360, 1920, 1080) == 0);

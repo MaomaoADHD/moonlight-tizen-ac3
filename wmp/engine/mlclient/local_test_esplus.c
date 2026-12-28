@@ -22,7 +22,6 @@
 #include <string.h>
 #include <time.h>
 
-#include <h264_stream.h>
 
 #define LOCAL_ESPLUS_IDLE 0
 #define LOCAL_ESPLUS_STARTING 1
@@ -370,95 +369,6 @@ static void cleanup_payloads(local_esplus_test *test)
     test->video_count = test->audio_count = 0;
     test->video_size = test->audio_size = 0;
     test->audio_codec_data_size = 0;
-}
-
-static int parse_video_description(const uint8_t *data, size_t size,
-                                   const ml_local_test_packet *packets,
-                                   size_t packet_count,
-                                   local_video_description *description)
-{
-    h264_stream_t *parser;
-    size_t p;
-    int found = 0;
-
-    if (!data || !size || !packets || !packet_count || !description)
-        return -1;
-    parser = h264_new();
-    if (!parser) return -1;
-
-    for (p = 0; p < packet_count && !found; ++p) {
-        const uint8_t *bytes = packets[p].data;
-        size_t length = packets[p].size;
-        size_t cursor = 0;
-        while (cursor + 3 <= length) {
-            size_t start = length, prefix = 0, end;
-            for (size_t i = cursor; i + 3 <= length; ++i) {
-                if (bytes[i] == 0 && bytes[i + 1] == 0 &&
-                    bytes[i + 2] == 1) {
-                    start = i;
-                    prefix = 3;
-                    break;
-                }
-                if (i + 4 <= length && bytes[i] == 0 && bytes[i + 1] == 0 &&
-                    bytes[i + 2] == 0 && bytes[i + 3] == 1) {
-                    start = i;
-                    prefix = 4;
-                    break;
-                }
-            }
-            if (start == length) break;
-            end = length;
-            for (size_t i = start + prefix; i + 3 <= length; ++i) {
-                if (bytes[i] == 0 && bytes[i + 1] == 0 &&
-                    (bytes[i + 2] == 1 ||
-                     (i + 4 <= length && bytes[i + 2] == 0 && bytes[i + 3] == 1))) {
-                    end = i;
-                    break;
-                }
-            }
-            while (end > start + prefix && bytes[end - 1] == 0) --end;
-            if (end > start + prefix && (bytes[start + prefix] & 0x1f) == 7) {
-                size_t nal_size = end - (start + prefix);
-                uint8_t *nal = (uint8_t *)malloc(nal_size);
-                if (!nal) {
-                    h264_free(parser);
-                    return -1;
-                }
-                memcpy(nal, bytes + start + prefix, nal_size);
-                if (read_nal_unit(parser, nal, (int)nal_size) >= 0 &&
-                    parser->sps) {
-                    const sps_t *sps = parser->sps;
-                    int chroma = sps->chroma_format_idc;
-                    int frame_factor = 2 - sps->frame_mbs_only_flag;
-                    int sub_width = (chroma == 1 || chroma == 2) ? 2 : 1;
-                    int sub_height = chroma == 1 ? 2 : 1;
-                    int crop_unit_x = chroma == 0 ? 1 : sub_width;
-                    int crop_unit_y = chroma == 0 ? frame_factor :
-                                      sub_height * frame_factor;
-                    int coded_width = (sps->pic_width_in_mbs_minus1 + 1) * 16;
-                    int coded_height = frame_factor *
-                        (sps->pic_height_in_map_units_minus1 + 1) * 16;
-                    int crop_x = sps->frame_cropping_flag
-                        ? (sps->frame_crop_left_offset +
-                           sps->frame_crop_right_offset) * crop_unit_x : 0;
-                    int crop_y = sps->frame_cropping_flag
-                        ? (sps->frame_crop_top_offset +
-                           sps->frame_crop_bottom_offset) * crop_unit_y : 0;
-                    description->width = coded_width - crop_x;
-                    description->height = coded_height - crop_y;
-                    found = description->width > 0 && description->height > 0;
-                }
-                free(nal);
-            }
-            cursor = end > start ? end : start + prefix;
-        }
-    }
-
-    h264_free(parser);
-    if (!found || packets[0].duration_us <= 0) return -1;
-    description->fps = (int)((1000000ll + packets[0].duration_us / 2) /
-                             packets[0].duration_us);
-    return description->fps > 0 ? 0 : -1;
 }
 
 static int copy_indexed_stream(const uint8_t *source, size_t source_size,
@@ -1517,7 +1427,8 @@ static int validate_input(local_esplus_test *test,
                           const ml_local_esplus_packet_index *audio_index,
                           size_t audio_count, int audio_codec,
                           int audio_channels, int requested_output_channels,
-                          int audio_sample_rate, int surround_upmix_enabled,
+                          int audio_sample_rate, int video_source_width,
+                          int video_source_height, int surround_upmix_enabled,
                           const uint8_t *audio_codec_data,
                           size_t audio_codec_data_size,
                           ml_audio_playback_mode audio_playback_mode,
@@ -1534,6 +1445,7 @@ static int validate_input(local_esplus_test *test,
     if (requested_output_channels != 2 && requested_output_channels != 6 &&
         requested_output_channels != 8) return -4;
     if (audio_sample_rate != 48000) return -5;
+    if (video_source_width <= 0 || video_source_height <= 0 || video_source_width > 16384 || video_source_height > 16384) return -9;
     if (surround_upmix_enabled != 0 && surround_upmix_enabled != 1) return -19;
     if (dolby_channel_layout < ML_AUDIO_LAYOUT_DEFAULT ||
         dolby_channel_layout > ML_AUDIO_LAYOUT_DISCRETE) return -5;
@@ -1594,10 +1506,12 @@ static int validate_input(local_esplus_test *test,
     test->audio_size = audio_size;
     test->audio_count = audio_count;
 
-    if (parse_video_description(test->video_data, test->video_size,
-                                test->video_packets, test->video_count,
-                                &test->video) != 0)
-        return -9;
+    if (test->video_packets[0].duration_us <= 0) return -9;
+    test->video.width = video_source_width;
+    test->video.height = video_source_height;
+    test->video.fps = (int)((1000000ll + test->video_packets[0].duration_us / 2) /
+                            test->video_packets[0].duration_us);
+    if (test->video.fps <= 0) return -9;
 
     origin = test->video_packets[0].pts_us;
     maximum_pts = origin;
@@ -1636,7 +1550,8 @@ int ml_local_esplus_test_start(
     const uint8_t *audio_data, size_t audio_size,
     const ml_local_esplus_packet_index *audio_index, size_t audio_count,
     int audio_codec, int audio_channels, int requested_output_channels,
-    int audio_sample_rate, int surround_upmix_enabled,
+    int audio_sample_rate, int video_source_width, int video_source_height,
+    int surround_upmix_enabled,
     const uint8_t *audio_codec_data, size_t audio_codec_data_size,
     ml_audio_playback_mode audio_playback_mode,
     int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,
@@ -1699,7 +1614,8 @@ int ml_local_esplus_test_start(
     rc = validate_input(&g_test, video_data, video_size, video_index, video_count,
                         audio_data, audio_size, audio_index, audio_count,
                         audio_codec, audio_channels, requested_output_channels,
-                        audio_sample_rate, surround_upmix_enabled,
+                        audio_sample_rate, video_source_width, video_source_height,
+                        surround_upmix_enabled,
                         audio_codec_data, audio_codec_data_size,
                         audio_playback_mode, dolby_passthrough_enabled,
                         dolby_channel_layout);

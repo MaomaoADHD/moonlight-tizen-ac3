@@ -18,6 +18,12 @@ streams = [
     ("opus", "LFE-SBR-opus-index.json", "opus", "LFE-SBR-audio.opus"),
 ]
 lines = ['#include "local_test_esplus.h"', '#include <stddef.h>']
+video_index = json.loads((root / "res" / "LFE-SBR-video-index.json").read_text())
+video_width, video_height = int(video_index["width"]), int(video_index["height"])
+if video_width <= 0 or video_height <= 0 or video_width > 16384 or video_height > 16384:
+    raise SystemExit("invalid video dimensions in fixture JSON")
+lines.append(f"static const int fixture_video_width = {video_width};")
+lines.append(f"static const int fixture_video_height = {video_height};")
 for name, index_name, codec, media_name in streams:
     document = json.loads((root / "res" / index_name).read_text())
     media_size = (root / "res" / media_name).stat().st_size
@@ -91,15 +97,11 @@ cc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra \
   -I"$ROOT/common" \
   -I"$ROOT/wmp/service/src" \
   -I"$ROOT/wmp/engine/mlclient" \
-  -I"$ROOT/h264bitstream" \
   -I"$TMP" \
   "$ROOT/wmp/tests/local_test_esplus_engine_integration.c" \
   "$ROOT/wmp/tests/local_test_esplus_fake_audio.c" \
   "$ROOT/common/local_test_feeder.c" \
   "$ROOT/common/audio_route_policy.c" \
-  "$ROOT/h264bitstream/h264_nal.c" \
-  "$ROOT/h264bitstream/h264_sei.c" \
-  "$ROOT/h264bitstream/h264_stream.c" \
   -Wl,--gc-sections -pthread -ldl -lm \
   -o "$TMP/esplus-engine-integration"
 

@@ -29,7 +29,6 @@
 #include <emscripten.h>
 #include <emscripten/val.h>
 
-#include <h264_stream.h>
 extern "C" {
 #include <libavcodec/avcodec.h>
 }
@@ -274,100 +273,25 @@ static bool parseIndex(const char* json, const uint8_t* data, size_t dataSize,
     return expectedOffset == dataSize;
 }
 
-static bool findStartCode(const uint8_t* data, size_t size, size_t from,
-                          size_t& position, size_t& length) {
-    for (size_t i = from; i + 3 <= size; ++i) {
-        if (data[i] != 0 || data[i + 1] != 0) continue;
-        if (i + 4 <= size && data[i + 2] == 0 && data[i + 3] == 1) {
-            position = i;
-            length = 4;
-            return true;
-        }
-        if (data[i + 2] == 1) {
-            position = i;
-            length = 3;
-            return true;
-        }
-    }
-    return false;
-}
+struct VideoDescription { int width{0}; int height{0}; int fps{0}; std::string mime; };
 
-struct VideoDescription {
-    int width{0};
-    int height{0};
-    int fps{0};
-    std::string mime;
-};
-
-static bool parseVideoDescription(const std::vector<uint8_t>& data,
+static bool parseVideoDescription(const char* indexJson,
                                   const std::vector<ml_local_test_packet>& packets,
                                   VideoDescription& description) {
-    h264_stream_t* parser = h264_new();
-    if (!parser) return false;
-
-    bool found = false;
-    for (const auto& packet : packets) {
-        const uint8_t* bytes = packet.data;
-        const size_t length = packet.size;
-        size_t searchFrom = 0;
-        size_t start = 0, startLength = 0;
-
-        while (findStartCode(bytes, length, searchFrom, start, startLength)) {
-            const size_t nalStart = start + startLength;
-            size_t nextStart = 0, nextStartLength = 0;
-            const bool hasNext = findStartCode(bytes, length, nalStart,
-                                               nextStart, nextStartLength);
-            size_t nalEnd = hasNext ? nextStart : length;
-            while (nalEnd > nalStart && bytes[nalEnd - 1] == 0) --nalEnd;
-            if (nalEnd > nalStart && (bytes[nalStart] & 0x1F) == 7) {
-                std::vector<uint8_t> nal(bytes + nalStart, bytes + nalEnd);
-                if (read_nal_unit(parser, nal.data(), static_cast<int>(nal.size())) >= 0 &&
-                    parser->sps) {
-                    const sps_t* sps = parser->sps;
-                    const int chroma = sps->chroma_format_idc;
-                    const int frameFactor = 2 - sps->frame_mbs_only_flag;
-                    const int subWidth = (chroma == 1 || chroma == 2) ? 2 : 1;
-                    const int subHeight = chroma == 1 ? 2 : 1;
-                    const int cropUnitX = chroma == 0 ? 1 : subWidth;
-                    const int cropUnitY = chroma == 0 ? frameFactor : subHeight * frameFactor;
-                    const int codedWidth = (sps->pic_width_in_mbs_minus1 + 1) * 16;
-                    const int codedHeight =
-                        frameFactor * (sps->pic_height_in_map_units_minus1 + 1) * 16;
-                    const int cropX = sps->frame_cropping_flag
-                        ? (sps->frame_crop_left_offset + sps->frame_crop_right_offset) * cropUnitX
-                        : 0;
-                    const int cropY = sps->frame_cropping_flag
-                        ? (sps->frame_crop_top_offset + sps->frame_crop_bottom_offset) * cropUnitY
-                        : 0;
-                    description.width = codedWidth - cropX;
-                    description.height = codedHeight - cropY;
-
-                    char codec[32];
-                    std::snprintf(codec, sizeof(codec), "avc1.%02x%02x%02x",
-                                  sps->profile_idc,
-                                  (sps->constraint_set0_flag << 7) |
-                                  (sps->constraint_set1_flag << 6) |
-                                  (sps->constraint_set2_flag << 5) |
-                                  (sps->constraint_set3_flag << 4) |
-                                  (sps->constraint_set4_flag << 3) |
-                                  (sps->constraint_set5_flag << 2),
-                                  sps->level_idc);
-                    description.mime = std::string("video/mp4; codecs=\"") +
-                        codec + "\"";
-                    found = description.width > 0 && description.height > 0;
-                    break;
-                }
-            }
-            if (!hasNext) break;
-            searchFrom = nextStart;
-        }
-        if (found) break;
-    }
-
-    h264_free(parser);
-    if (!found || packets.empty() || packets[0].duration_us <= 0) return false;
-    description.fps = static_cast<int>(
-        std::llround(1000000.0 / static_cast<double>(packets[0].duration_us)));
+    if (!indexJson || packets.empty() || packets[0].duration_us <= 0) return false;
+    const emscripten::val root =
+        emscripten::val::global("JSON").call<emscripten::val>("parse", emscripten::val(indexJson));
+    if (root.isUndefined() || root.isNull()) return false;
+    const emscripten::val codec = root["codec"];
+    int64_t width = 0, height = 0;
+    if (!codec.isString() || codec.as<std::string>() != "h264" ||
+        !readJsonInteger(root, "width", width) || !readJsonInteger(root, "height", height) ||
+        width <= 0 || height <= 0 || width > 16384 || height > 16384) return false;
+    description.width = static_cast<int>(width);
+    description.height = static_cast<int>(height);
+    description.fps = static_cast<int>(std::llround(1000000.0 /
+        static_cast<double>(packets[0].duration_us)));
+    description.mime = "video/mp4; codecs=\\"avc1\\"";
     return description.fps > 0;
 }
 
@@ -484,7 +408,7 @@ public:
                         audioCodec == 2 ? &m_opusPreSkipSamples : nullptr)) {
             return -6;
         }
-        if (!parseVideoDescription(m_videoData, m_videoPackets, m_videoDescription))
+        if (!parseVideoDescription(videoIndex, m_videoPackets, m_videoDescription))
             return -7;
 
         // EMSS timestamps must share one non-negative timeline. Keep the

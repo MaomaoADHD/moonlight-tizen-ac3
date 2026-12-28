@@ -77,6 +77,8 @@ namespace MoonlightWmpHost
             [DataMember(Name = "packet_count")] internal long PacketCount;
             [DataMember(Name = "channels")] internal int Channels;
             [DataMember(Name = "sample_rate")] internal int SampleRate;
+            [DataMember(Name = "width")] internal int Width;
+            [DataMember(Name = "height")] internal int Height;
             [DataMember(Name = "codec_data_hex")] internal string CodecDataHex;
             [DataMember(Name = "packets")] internal LocalTestPacketIndex[] Packets;
         }
@@ -2555,7 +2557,8 @@ namespace MoonlightWmpHost
             if (index == null || index.Codec != expectedCodec || index.TimeUnit != "microseconds" ||
                 index.MediaSize != media.LongLength || index.Packets == null ||
                 index.PacketCount != index.Packets.LongLength || index.PacketCount <= 0 ||
-                (audio && (index.Channels != 6 || index.SampleRate != 48000)))
+                (audio && (index.Channels != 6 || index.SampleRate != 48000)) ||
+                (!audio && (index.Width <= 0 || index.Height <= 0 || index.Width > 16384 || index.Height > 16384)))
                 throw new InvalidDataException("Local-test index metadata does not match " + path);
 
             long expectedOffset = 0;
@@ -2759,6 +2762,7 @@ namespace MoonlightWmpHost
                         audioPtr, new UIntPtr((uint)audio.Length),
                         audioIndexPtr, new UIntPtr((uint)audioPackets.Length),
                         codec, 6, LocalTestOutputChannels(Arg(bundle, "audioConfig")), 48000,
+                        videoIndex.Width, videoIndex.Height,
                         Arg(bundle, "surroundUpmixEnabled") == "true" ? 1 : 0,
                         codecDataPtr, new UIntPtr((uint)codecData.Length),
                         LocalTestPlaybackMode(Arg(bundle, "audioPlaybackMode")),
