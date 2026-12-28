@@ -2,8 +2,6 @@
 #include "audio_emss_track_context.hpp"
 #include "hevc_codec_string.hpp"
 
-int AudDecGetTranscodeBufferUsagePercent();
-
 #include <cmath>
 #include <algorithm>
 
@@ -26,6 +24,8 @@ int AudDecGetTranscodeBufferUsagePercent();
 #include <assert.h>
 #include <pthread.h>
 #include <unistd.h>
+
+int AudDecGetTranscodeBufferUsagePercent();
 
 #include "samsung/wasm/elementary_audio_track_config.h"
 #include "samsung/wasm/emss_version_info.h"
