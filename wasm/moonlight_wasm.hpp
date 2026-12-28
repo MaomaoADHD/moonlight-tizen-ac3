@@ -2,6 +2,7 @@
 #include <chrono>
 #include <memory>
 #include <queue>
+#include <utility>
 
 #include <emscripten/bind.h>
 #include <emscripten/html5.h>
