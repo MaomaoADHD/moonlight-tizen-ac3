@@ -1065,7 +1065,7 @@ int MoonlightInstance::StartupEmssVideoTrack(
 
         auto request = g_Instance->m_Source->AddTrack(
           videoTrackConfig,
-          [instance = g_Instance, installAudioTrack](
+          [instance = g_Instance](
             EmssOperationResult result,
             samsung::wasm::ElementaryMediaTrack track
           ) {
@@ -1405,7 +1405,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
 
         auto request = g_Instance->m_Source->AddTrack(
           trackConfig,
-          [instance = g_Instance](
+          [instance = g_Instance, installAudioTrack](
             EmssOperationResult result,
             samsung::wasm::ElementaryMediaTrack track
           ) {
