@@ -620,6 +620,20 @@ void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::Se
   }
 }
 
+bool MoonlightInstance::GetAudioTrackIdentity(
+    int32_t& sessionId, uint64_t& generation) {
+  auto slot = m_AudioTrackContextSlot;
+  if (!slot) return false;
+  auto context = std::atomic_load_explicit(
+    slot.get(), std::memory_order_acquire);
+  if (!context) return false;
+  auto lease = context->AcquireDelivery();
+  if (!lease) return false;
+  sessionId = static_cast<int32_t>(lease.SessionId());
+  generation = lease.Generation();
+  return true;
+}
+
 void MoonlightInstance::InvalidateAudioTrackContext() {
   std::lock_guard<std::mutex> contextLock(m_AudioTrackContextMutex);
   // A pending EMSS upmix operation belongs to the track generation being
