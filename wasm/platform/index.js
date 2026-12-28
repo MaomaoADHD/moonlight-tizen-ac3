@@ -8960,7 +8960,7 @@ function getStreamMenuOptions(surroundStatus) {
           var enable = !(surroundStatus & 4);
           var isWmpEngine = isNativeApplicationBackendRequired() ||
             window._activeStreamingEngine === 'ESPLUSPLAYER';
-          setSurroundUpmixEnabled(enable).then(function() {
+          return setSurroundUpmixEnabled(enable).then(function() {
             snackbarLog(enable ? 'Audio upmix enabled' : 'Audio upmix disabled');
           }).catch(function() {
             // WMP reports terminal processing failures through its native failure event.
