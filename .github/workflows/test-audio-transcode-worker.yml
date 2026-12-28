@@ -9,6 +9,8 @@ on:
     paths:
       - "CMakeLists.txt"
       - "wasm/auddec.cpp"
+      - "wasm/dolby_decoder.*"
+      - "wasm/platform/index.js"
       - "wasm/main.cpp"
       - "wasm/moonlight_wasm.hpp"
       - "wasm/wasmplayer.cpp"
@@ -25,6 +27,8 @@ on:
       - "ffmpeg/**"
       - "opus/**"
       - "tests/audio_transcode_worker_test.cpp"
+      - "tests/emss_opus_upmix_integration_test.cpp"
+      - "tests/surround_upmix_ui_test.js"
       - "tests/audio_transcode_session_test.cpp"
       - "tests/audio_emss_track_lifecycle_test.cpp"
       - "tests/audio_emss_track_context_test.cpp"
@@ -58,6 +62,8 @@ jobs:
         run: bash scripts/test-audio-emss-track-context.sh
       - name: Compile and run isolated worker tests
         run: bash scripts/test-audio-transcode-worker.sh
+      - name: Verify asynchronous Surround Upmix menu behavior
+        run: node tests/surround_upmix_ui_test.js
       - name: Build pinned FFmpeg/libopus and test production transcoder on worker
         env:
           JOBS: 2
