@@ -667,7 +667,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       reinterpret_cast<unsigned char*>(s_DolbyPcm.data()),
       0, 0, 0, 1, g_Instance->m_AudioSessionId.load()
     };
-    if (!AppendAudioPacket(&g_Instance->m_AudioTrack, pcmPacket)) {
+    if (!AppendAudioPacket(&g_Instance->m_AudioTrackResources->track, pcmPacket)) {
       AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
       ClLogMessage("Append FFmpeg-decoded Opus PCM packet failed\n");
       return;
