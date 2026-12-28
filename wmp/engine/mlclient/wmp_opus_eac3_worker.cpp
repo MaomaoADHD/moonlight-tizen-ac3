@@ -43,6 +43,9 @@ public:
     m_HaveSourceArrival = false;
     m_Initialized = m_Transcoder.Initialize(
         &m_Opus, m_OutputChannels, true, true, 0);
+    if (m_Initialized)
+      m_Transcoder.SetUpmixEnabled(
+          m_Control->upmixEnabled.load(std::memory_order_acquire));
     PublishDiagnostics();
     return m_Initialized;
   }
@@ -218,13 +221,14 @@ extern "C" int wmp_opus_eac3_worker_start(
 }
 
 extern "C" int wmp_opus_eac3_worker_submit(
-    const uint8_t* data, int size, int collectStats) {
+    const uint8_t* data, int size, int collectStats, uint64_t generation) {
   if (data == nullptr || size <= 0) return -1;
   std::lock_guard<std::mutex> lock(s_WorkerMutex);
   if (!s_Worker) return -1;
   AudioTranscodeInput input;
   input.data.assign(data, data + size);
   input.collectStats = collectStats != 0;
+  input.generation = generation;
   (void)s_Worker->Submit(std::move(input));
   return 0;
 }
