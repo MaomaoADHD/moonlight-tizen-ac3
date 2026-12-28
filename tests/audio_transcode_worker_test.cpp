@@ -155,6 +155,9 @@ int main() {
   assert(saturationWorker.Start());
   assert(saturationWorker.Submit(MakeInput(0)));
   assert(WaitUntil([&] { return deliveryEntered.load(std::memory_order_acquire); }));
+  // The in-flight FFmpeg/EMSS packet contributes to utilization even when
+  // the waiting queue is empty.
+  assert(saturationWorker.GetBufferUtilizationPercent() > 0);
   for (int i = 1; i <= 8; ++i) {
     assert(saturationWorker.Submit(MakeInput(i)));
   }
