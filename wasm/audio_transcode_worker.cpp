@@ -139,15 +139,24 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
 
       std::vector<AudioTranscodeOutput> output;
       if (!processor->Process(input, output)) {
-        std::lock_guard<std::mutex> lock(state->mutex);
-        ++state->statistics.processingFailures;
+        {
+          std::lock_guard<std::mutex> lock(state->mutex);
+          ++state->statistics.processingFailures;
+        }
+        if (input.completionToken != 0 && state->completion) {
+          state->completion(input.completionToken, false);
+        }
         continue;
       }
 
       // No output queue and no delivery thread: deliver every access unit
-      // synchronously on the FFmpeg-owner thread.
+      // synchronously on the FFmpeg-owner thread. Completion is reported only
+      // after every access unit produced for this input has been accepted.
+      bool hasDeliverableOutput = false;
+      bool allOutputDelivered = true;
       for (auto& packet : output) {
         if (packet.data.empty() || packet.durationUs <= 0) continue;
+        hasDeliverableOutput = true;
         if (packet.producedAt.time_since_epoch().count() == 0) {
           packet.producedAt = Clock::now();
         }
@@ -156,7 +165,10 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         {
           std::lock_guard<std::mutex> lock(state->mutex);
           ++state->statistics.outputProduced;
-          if (!state->deliveryValid || state->stopRequested) break;
+          if (!state->deliveryValid || state->stopRequested) {
+            allOutputDelivered = false;
+            break;
+          }
 
           // This is the delivery admission point. If Stop() wins the mutex
           // first, no new callback starts. Otherwise this call is in flight.
@@ -165,6 +177,7 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
         }
 
         const bool delivered = delivery(std::move(packet));
+        if (!delivered) allOutputDelivered = false;
         {
           std::lock_guard<std::mutex> lock(state->mutex);
           state->deliveryActive = false;
@@ -175,6 +188,9 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
           }
         }
         state->changed.notify_all();
+      }
+      if (hasDeliverableOutput && input.completionToken != 0 && state->completion) {
+        state->completion(input.completionToken, allOutputDelivered);
       }
     }
   }
