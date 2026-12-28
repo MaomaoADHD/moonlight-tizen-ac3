@@ -82,8 +82,8 @@ int main() {
   std::vector<AudioTranscodeOutput> delivered;
   std::thread::id workerThread;
   AudioTranscodeWorker::Limits limits;
-  limits.inputMaxPackets = 64;
   limits.inputMaxAge = 100ms;
+  limits.inputPacketDuration = 20ms;
 
   AudioTranscodeWorker worker(
     std::make_unique<OpusPcmTranscodeProcessor>(fixture.config, control),
