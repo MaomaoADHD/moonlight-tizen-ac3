@@ -84,9 +84,10 @@ jobs:
           curl --silent --fail http://127.0.0.1:8765/ >/dev/null
           chrome --version
           timeout 120s chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-gpu --dump-dom http://127.0.0.1:8765/index.html \
+            --disable-gpu --virtual-time-budget=120000 --dump-dom http://127.0.0.1:8765/index.html \
             > "$RUNNER_TEMP/wasm-harness-dom.html" 2> "$RUNNER_TEMP/wasm-harness-chrome.log"
           cat "$RUNNER_TEMP/wasm-harness-chrome.log"
+          cat "$RUNNER_TEMP/wasm-harness-dom.html"
           grep -q 'data-isolated="true"' "$RUNNER_TEMP/wasm-harness-dom.html"
           grep -q 'data-exit-code="0"' "$RUNNER_TEMP/wasm-harness-dom.html"
           grep -q 'PROCESS-TIMING' "$RUNNER_TEMP/wasm-harness-dom.html"
