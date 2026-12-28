@@ -113,7 +113,7 @@ static void LogAudioTranscodeDiagnostics(
   emscripten_log(EM_LOG_CONSOLE,
     "Opus Dolby flow: input=%llu decoded(frames=%llu samples=%llu) upmix(calls=%llu input-samples=%llu output-samples=%llu failures=%llu) "
     "upmix-fifo(requested=%llu written=%llu write-failures=%llu max-depth=%llu) "
-    "encoder(frames=%llu packets=%llu bytes=%llu)",
+    "encoder(frames=%llu packets=%llu bytes=%llu) upmix-encoder(frames=%llu packets=%llu bytes=%llu)",
     static_cast<unsigned long long>(d.inputPackets),
     static_cast<unsigned long long>(d.decodedFrames),
     static_cast<unsigned long long>(d.decodedSamples),
@@ -127,7 +127,10 @@ static void LogAudioTranscodeDiagnostics(
     static_cast<unsigned long long>(d.fifoMaxSamples),
     static_cast<unsigned long long>(d.encoderFramesSent),
     static_cast<unsigned long long>(d.encoderPacketsReceived),
-    static_cast<unsigned long long>(d.encoderBytesReceived));
+    static_cast<unsigned long long>(d.encoderBytesReceived),
+    static_cast<unsigned long long>(d.upmixEncoderFramesSent),
+    static_cast<unsigned long long>(d.upmixEncoderPacketsReceived),
+    static_cast<unsigned long long>(d.upmixEncoderBytesReceived));
 }
 #endif
 
