@@ -84,7 +84,7 @@ public:
 
     const int frameSamples = m_Transcoder.GetOutputFrameSamples();
     if (frameSamples <= 0) {
-      if (requestId != 0) CompletePendingUpmix(false);
+      if (requestId != 0) CompleteRequest(requestId, false);
       wmp_audio_transcode_failed();
       return false;
     }
@@ -98,7 +98,11 @@ public:
     }
     const int64_t durationUs =
         (static_cast<int64_t>(frameSamples) * 1000000LL) / 48000LL;
-    if (durationUs <= 0) return false;
+    if (durationUs <= 0) {
+      if (requestId != 0) CompleteRequest(requestId, false);
+      wmp_audio_transcode_failed();
+      return false;
+    }
 
     output.reserve(encodedPackets.size());
     for (auto& encoded : encodedPackets) {
