@@ -322,9 +322,11 @@ bool OpusDolbyTranscoder::Transcode(
   int size,
   std::vector<std::vector<uint8_t>>& encodedPackets,
   uint32_t skipSamples,
-  uint32_t discardPaddingSamples
+  uint32_t discardPaddingSamples,
+  bool* upmixStateApplied
 ) {
   encodedPackets.clear();
+  if (upmixStateApplied != nullptr) *upmixStateApplied = false;
   if (m_DecoderContext == nullptr || m_EncoderContext == nullptr ||
       m_DecodedFrame == nullptr || m_NormalizedFrame == nullptr ||
       m_AudioFifo == nullptr || data == nullptr || size <= 0) return false;
@@ -517,6 +519,7 @@ bool OpusDolbyTranscoder::Transcode(
   };
 
   bool upmixFailed = false;
+  bool decodedFrameProcessed = false;
   while (true) {
     const int receiveResult = avcodec_receive_frame(m_DecoderContext, m_DecodedFrame);
     if (receiveResult == AVERROR(EAGAIN) || receiveResult == AVERROR_EOF) break;
@@ -529,6 +532,7 @@ bool OpusDolbyTranscoder::Transcode(
       return false;
     }
 
+    decodedFrameProcessed = true;
     av_channel_layout_uninit(&m_DecodedFrame->ch_layout);
     if (av_channel_layout_from_mask(&m_DecodedFrame->ch_layout, m_InputChannelLayout) < 0) {
       av_frame_unref(m_DecodedFrame);
@@ -645,6 +649,16 @@ bool OpusDolbyTranscoder::Transcode(
     m_UpmixEnabled.store(false, std::memory_order_release);
     m_UpmixFilter.Cleanup();
     if (!commitBypassStaging()) return false;
+  }
+
+  if (upmixStateApplied != nullptr) {
+    // Enabling is confirmed only when the filter/matrix has emitted actual
+    // processed samples. Disabling is confirmed after a decoded frame has
+    // traversed the bypass path. Merely changing the requested atomic state
+    // is never treated as application.
+    *upmixStateApplied = upmixRequested
+      ? (!upmixFailed && staging.upmixSamples > 0)
+      : decodedFrameProcessed;
   }
 
   while (av_audio_fifo_size(m_AudioFifo) >= m_EncoderContext->frame_size) {
