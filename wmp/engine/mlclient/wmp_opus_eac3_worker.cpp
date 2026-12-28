@@ -108,14 +108,7 @@ public:
       wmp_audio_transcode_failed();
       return false;
     }
-    if (requestId != 0) {
-      const bool success = m_Control->failureCode.load(std::memory_order_acquire) == 0;
-      uint64_t expected = requestId;
-      if (m_Control->upmixRequestId.compare_exchange_strong(
-              expected, 0, std::memory_order_acq_rel)) {
-        wmp_audio_transcode_upmix_complete(requestId, success ? 1 : 0);
-      }
-    }
+
     const int64_t durationUs =
         (static_cast<int64_t>(frameSamples) * 1000000LL) / 48000LL;
     if (durationUs <= 0) {
@@ -127,20 +120,24 @@ public:
     try {
       output.reserve(encodedPackets.size());
       for (auto& encoded : encodedPackets) {
-      if (encoded.empty()) continue;
-      AudioTranscodeOutput packet;
-      packet.data = std::move(encoded);
-      packet.durationUs = durationUs;
-      packet.generation = input.generation;
-      packet.producedAt = AudioTranscodeWorker::Clock::now();
-      packet.sourceArrivedAt = m_SourceArrivedAt;
+        if (encoded.empty()) continue;
+        AudioTranscodeOutput packet;
+        packet.data = std::move(encoded);
+        packet.durationUs = durationUs;
+        packet.generation = input.generation;
+        packet.producedAt = AudioTranscodeWorker::Clock::now();
+        packet.sourceArrivedAt = m_SourceArrivedAt;
         output.push_back(std::move(packet));
       }
     } catch (...) {
+      if (requestId != 0) CompleteRequest(requestId, false);
       wmp_audio_transcode_failed();
       return false;
     }
     if (!output.empty()) m_SourceArrivedAt = input.arrivedAt;
+    if (requestId != 0)
+      CompleteRequest(requestId,
+          m_Control->failureCode.load(std::memory_order_acquire) == 0);
     return true;
   }
 
@@ -255,7 +252,8 @@ extern "C" int wmp_opus_eac3_worker_start(
     s_Worker.reset();
     s_Control.reset();
     return -1;
-  }  return 0;
+  }
+  return 0;
 }
 
 extern "C" int wmp_opus_eac3_worker_submit(
