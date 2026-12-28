@@ -40,7 +40,12 @@ bool OpusDolbyTranscodeProcessor::Initialize() {
     return false;
   }
 
-  m_Transcoder->transcoder.SetUpmixEnabled(m_Configuration.initialUpmixEnabled);
+  // Reinitialization after a track-generation change must preserve the latest
+  // requested upmix state, not revert to the construction-time preference.
+  m_Control->m_UpmixChangePending.exchange(false, std::memory_order_acq_rel);
+  m_Transcoder->transcoder.SetUpmixEnabled(
+      m_Control->m_UpmixEnabled.load(std::memory_order_acquire) ||
+      m_Configuration.initialUpmixEnabled);
   m_FirstInputPtsUs = 0;
   m_NextOutputPtsUs = 0;
   m_HaveInputPts = false;
@@ -107,8 +112,9 @@ bool OpusDolbyTranscodeProcessor::Process(
 
 void OpusDolbyTranscodeProcessor::Cleanup() {
   if (m_Transcoder != nullptr) {
+    // Keep the processor object reusable: the worker reinitializes it on
+    // the same owner thread when the EMSS track generation changes.
     m_Transcoder->transcoder.Cleanup();
-    m_Transcoder.reset();
   }
   m_OutputFrameSamples = 0;
   m_FirstInputPtsUs = 0;
