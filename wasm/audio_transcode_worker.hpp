@@ -52,7 +52,7 @@ public:
     // Age is the primary latency bound. Packet count is an emergency
     // memory bound and should not normally be reached within inputMaxAge.
     size_t inputMaxPackets = 64;
-    std::chrono::microseconds inputMaxAge{100000};
+    std::chrono::microseconds inputMaxAge{};
   };
 
   struct Statistics {
@@ -82,8 +82,6 @@ public:
 
   using Retirement = std::function<void(const Statistics&)>;
 
-  AudioTranscodeWorker(std::unique_ptr<AudioTranscodeProcessor> processor,
-                      Delivery delivery);
   AudioTranscodeWorker(std::unique_ptr<AudioTranscodeProcessor> processor,
                       Delivery delivery, Limits limits,
                       Completion completion = {},
