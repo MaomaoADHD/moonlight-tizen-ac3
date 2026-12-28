@@ -2,6 +2,8 @@
 #include "audio_emss_track_context.hpp"
 #include "hevc_codec_string.hpp"
 
+int AudDecGetTranscodeBufferUsagePercent();
+
 #include <cmath>
 #include <algorithm>
 
@@ -2584,10 +2586,21 @@ void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int l
 
     const float audioBitrate = audioTranscoding
       ? stats.receivedAudioOutputBitrateKbps : stats.receivedAudioBitrateKbps;
+    const int transcodeBufferPercent =
+      audioEnabled ? AudDecGetTranscodeBufferUsagePercent() : -1;
     if (audioEnabled && std::isfinite(audioBitrate) && audioBitrate >= 0) {
-      append("Audio bitrate: %.0f kbps\n", audioBitrate);
+      if (transcodeBufferPercent >= 0) {
+        append("Audio bitrate: %.0f kbps (%d%%)\n",
+          audioBitrate, transcodeBufferPercent);
+      } else {
+        append("Audio bitrate: %.0f kbps\n", audioBitrate);
+      }
     } else if (audioEnabled) {
-      append("Audio bitrate: - kbps\n");
+      if (transcodeBufferPercent >= 0) {
+        append("Audio bitrate: - kbps (%d%%)\n", transcodeBufferPercent);
+      } else {
+        append("Audio bitrate: - kbps\n");
+      }
     }
     if (audioEnabled) {
       append("Audio FEC: %u recovered · %u failed · %u out-of-order\n",
