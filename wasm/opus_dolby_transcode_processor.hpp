@@ -56,7 +56,9 @@ private:
   class OpusDolbyTranscoderHolder;
   std::unique_ptr<OpusDolbyTranscoderHolder> m_Transcoder;
   int m_OutputFrameSamples = 0;
+  int64_t m_FirstInputPtsUs = 0;
   int64_t m_NextOutputPtsUs = 0;
+  bool m_HaveInputPts = false;
   bool m_HaveOutputPts = false;
   bool m_Initialized = false;
 };
