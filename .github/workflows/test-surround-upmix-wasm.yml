@@ -27,10 +27,8 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Set up Node.js with WebAssembly threads support
-        uses: actions/setup-node@v7
-        with:
-          node-version: 20
+      - name: Set up Chrome for WebAssembly pthread execution
+        uses: browser-actions/setup-chrome@v2
 
       - name: Log in to GitHub Container Registry
         shell: bash
@@ -40,7 +38,7 @@ jobs:
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-      - name: Build and run the wasm32 FFmpeg timing harness
+      - name: Build the wasm32 FFmpeg timing harness
         shell: bash
         run: |
           set -euo pipefail
@@ -53,13 +51,46 @@ jobs:
             -w /workspace \
             -e HOME=/runner-temp/moonlight-wasm-home \
             -e EM_CACHE=/runner-temp/moonlight-wasm-home/.emscripten_cache \
-            -e FFMPEG_WASM_TEST_SKIP_RUN=1 \
             "$image" bash -lc '
               set -euo pipefail
               bash scripts/test-surround-upmix-wasm.sh
             '
-          echo "::group::Run wasm32 Surround Upmix timing harness with runner Node.js"
-          node --version
-          node "$GITHUB_WORKSPACE/.cache/wasm-surround-upmix/audio_transcode_worker_ffmpeg_test.js"
-          echo "::endgroup::"
-          echo "PASS: production Opus -> E-AC-3 processor and Surround Upmix filter executed as wasm32."
+
+      - name: Run wasm32 Surround Upmix harness in isolated Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$GITHUB_WORKSPACE/.cache/wasm-surround-upmix/index.html"
+          test -s "$GITHUB_WORKSPACE/.cache/wasm-surround-upmix/audio_transcode_worker_ffmpeg_test.wasm"
+          cat > "$RUNNER_TEMP/wasm-harness-server.py" <<'PY'
+          from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+          import os
+          os.chdir(os.path.join(os.environ["GITHUB_WORKSPACE"], ".cache", "wasm-surround-upmix"))
+          class Handler(SimpleHTTPRequestHandler):
+              def end_headers(self):
+                  self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+                  self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+                  super().end_headers()
+          ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+          PY
+          python3 "$RUNNER_TEMP/wasm-harness-server.py" > "$RUNNER_TEMP/wasm-harness-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 50); do
+            if curl --silent --fail http://127.0.0.1:8765/ >/dev/null; then break; fi
+            sleep 0.2
+          done
+          curl --silent --fail http://127.0.0.1:8765/ >/dev/null
+          chrome --version
+          timeout 120s chrome --headless=new --no-sandbox --disable-dev-shm-usage \
+            --disable-gpu --dump-dom http://127.0.0.1:8765/index.html \
+            > "$RUNNER_TEMP/wasm-harness-dom.html" 2> "$RUNNER_TEMP/wasm-harness-chrome.log"
+          cat "$RUNNER_TEMP/wasm-harness-chrome.log"
+          grep -q 'data-exit-code="0"' "$RUNNER_TEMP/wasm-harness-dom.html"
+          grep -q 'PROCESS-TIMING' "$RUNNER_TEMP/wasm-harness-dom.html"
+          if grep -Eq 'data-abort=|STDERR:|Aborted\(' "$RUNNER_TEMP/wasm-harness-dom.html"; then
+            cat "$RUNNER_TEMP/wasm-harness-dom.html"
+            echo "::error::The WebAssembly browser harness reported a runtime failure."
+            exit 1
+          fi
+          echo "PASS: production Opus -> E-AC-3 processor and Surround Upmix filter executed in Chrome with WebAssembly pthreads."
