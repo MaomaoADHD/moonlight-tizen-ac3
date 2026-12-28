@@ -319,11 +319,11 @@ void MoonlightInstance::ReportUnexpectedEmssSourceClose(const char* trackName, b
 }
 
 void MoonlightInstance::CloseMediaSource() {
-  // Invalidate audio delivery before Samsung's close operation can invoke callbacks.
-  InvalidateAudioTrackContext();
-  m_AudioStarted.store(false, std::memory_order_release);
-  // Set before calling Samsung's API, which may invoke track callbacks inline.
+  // Set before invalidation or Samsung's close operation; a concurrent track-open
+  // callback must not publish a fresh delivery context during teardown.
   m_SourceCloseRequested.store(true, std::memory_order_release);
+  m_AudioStarted.store(false, std::memory_order_release);
+  InvalidateAudioTrackContext();
   if (!m_Source) {
     m_EmssReadyState = EmssReadyState::kDetached;
     m_AudioStarted = false;
