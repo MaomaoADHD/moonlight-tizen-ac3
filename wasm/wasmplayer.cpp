@@ -551,9 +551,11 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
     m_Instance->m_OpusHardwareActive.store(false);
     m_Instance->m_DolbyHardwareActive.store(false);
   }
-  std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
-  m_Instance->m_AudioStarted = true;
-  m_Instance->m_EmssAudioStateChanged.notify_all();
+  {
+    std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
+    m_Instance->m_AudioStarted = true;
+    m_Instance->m_EmssAudioStateChanged.notify_all();
+  }
   m_Instance->RefreshAudioTrackContext();
 }
 
