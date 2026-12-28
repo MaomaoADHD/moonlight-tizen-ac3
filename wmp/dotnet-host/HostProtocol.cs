@@ -2289,7 +2289,8 @@ namespace MoonlightWmpHost
         }
 
         private static string FormatStats(StartRequest request, EngineApi.StreamInfo stream,
-                                          uint opusSoftwareDecodeAverageUs)
+                                          uint opusSoftwareDecodeAverageUs,
+                                          int audioTranscodeBufferPercent)
         {
             var text = new System.Text.StringBuilder(512);
 
@@ -2320,34 +2321,13 @@ namespace MoonlightWmpHost
                         ? stream.AudioOutputBitrateKbps : stream.AudioBitrateKbps;
                     text.Append("Audio bitrate: ")
                         .Append(displayedAudioBitrate.ToString(CultureInfo.InvariantCulture))
-                        .Append(" kbps\n");
-                }
-
-                if (request.AudioEnabled != 0)
-                    text.Append("Audio FEC: ")
-                        .Append(stream.AudioFecRecovered.ToString(CultureInfo.InvariantCulture)).Append(" recovered · ")
-                        .Append(stream.AudioFecFailed.ToString(CultureInfo.InvariantCulture)).Append(" failed · ")
-                        .Append(stream.AudioFecOutOfOrder.ToString(CultureInfo.InvariantCulture)).Append(" out-of-order\n");
-
-                text.Append("Frame rates: ")
-                    .Append(stream.VideoFpsReceived >= 0
-                        ? stream.VideoFpsReceived.ToString("0.00", CultureInfo.InvariantCulture) : "-").Append(" Recv | ")
-                    .Append(stream.VideoFpsDecoded >= 0
-                        ? stream.VideoFpsDecoded.ToString("0.00", CultureInfo.InvariantCulture) : "-").Append(" Dec | ")
-                    .Append(stream.VideoFpsRendered >= 0
-                        ? stream.VideoFpsRendered.ToString("0.00", CultureInfo.InvariantCulture) : "-").Append(" Accepted\n");
-
-                text.Append("Incoming bitrate from network: ")
-                    .Append((stream.VideoBitrateKbps / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
-                    .Append(" Mbps\n");
-            
-
-            
-                text.Append("Frames missing from stream: ")
-                    .Append(stream.VideoFpsReceived > 0 && stream.NetworkDroppedPercentX100 >= 0 && stream.NetworkDroppedPercentX100 <= 10000
-                        ? (stream.NetworkDroppedPercentX100 / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + "%"
-                        : "-")
-                    .Append("\n");
+                        .Append(" kbps");
+                    if (audioTranscodeBufferPercent >= 0 &&
+                        audioTranscodeBufferPercent <= 100)
+                        text.Append(" [")
+                            .Append(audioTranscodeBufferPercent.ToString(CultureInfo.InvariantCulture))
+                            .Append("%]");
+                    text.Append("\n");
 
                 text.Append("Average network latency: ");
                 if (stream.NetworkRttMs != 0)
@@ -3395,7 +3375,11 @@ namespace MoonlightWmpHost
                     lock (Gate) collectStats = _statsEnabled;
                     if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
 
-                    string formattedStats = FormatStats(request, streamInfo, opusSoftwareDecodeAverageUs);
+                    int audioTranscodeBufferPercent =
+                        _engine.GetAudioTranscodeBufferUtilizationPercent != null
+                            ? _engine.GetAudioTranscodeBufferUtilizationPercent() : -1;
+                    string formattedStats = FormatStats(request, streamInfo,
+                        opusSoftwareDecodeAverageUs, audioTranscodeBufferPercent);
                     SendStatsUpdateIfEnabled(appId, remotePort, formattedStats);
 
                     if (stop.WaitOne(0)) break;
