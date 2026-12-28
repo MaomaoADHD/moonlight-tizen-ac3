@@ -1343,9 +1343,13 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       auto resources = std::make_shared<MoonlightInstance::AudioTrackResources>(
         instance, instance->m_Source);
       resources->track = std::move(track);
-      instance->m_AudioTrackResources = resources;
-      instance->m_AudioSessionId.store(resources->track.GetSessionId(),
-        std::memory_order_release);
+      const auto initialSessionId = resources->track.GetSessionId();
+      {
+        std::lock_guard<std::mutex> lock(instance->m_Mutex);
+        instance->m_AudioTrackResources = resources;
+        instance->m_AudioSessionId.store(initialSessionId,
+          std::memory_order_release);
+      }
       resources->track.SetListener(&resources->listener);
     };
 
@@ -1367,9 +1371,12 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             {
               std::lock_guard<std::mutex> lock(instance->m_Mutex);
               instance->m_AudioTrackAddResult = static_cast<int>(result);
-              if (result == EmssOperationResult::kSuccess) {
-                installAudioTrack(instance, std::move(track));
-              }
+            }
+            if (result == EmssOperationResult::kSuccess) {
+              installAudioTrack(instance, std::move(track));
+            }
+            {
+              std::lock_guard<std::mutex> lock(instance->m_Mutex);
               instance->m_AudioTrackAddCompleted = true;
             }
             instance->m_EmssAudioTrackAdded.notify_all();
