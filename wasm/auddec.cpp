@@ -140,17 +140,14 @@ bool AudDecSetSurroundUpmixEnabled(bool enabled, uint64_t requestToken) {
   const FfmpegUpmixSetter setter =
     s_FfmpegUpmixSetter.load(std::memory_order_acquire);
   if (!AudDecIsSurroundUpmixAvailable() || setter == nullptr ||
-      g_Instance == nullptr || !g_Instance->m_AudioTrackContextSlot) {
+      g_Instance == nullptr) {
     return false;
   }
 
-  auto context = std::atomic_load_explicit(
-    g_Instance->m_AudioTrackContextSlot.get(), std::memory_order_acquire);
-  if (!context) return false;
-  auto lease = context->AcquireDelivery();
-  if (!lease) return false;
-
-  return setter(enabled, requestToken, lease.SessionId(), lease.Generation());
+  int32_t sessionId = 0;
+  uint64_t generation = 0;
+  if (!g_Instance->GetAudioTrackIdentity(sessionId, generation)) return false;
+  return setter(enabled, requestToken, sessionId, generation);
 }
 
 static TimeStamp s_frameDuration;
@@ -516,7 +513,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
           return appended && context->IsValid();
         },
         limits,
-        {},
+        AudioTranscodeWorker::Completion{},
         [](const AudioTranscodeWorker::Statistics& stats) {
           LogAudioTranscodeWorkerStatistics("Opus->PCM", stats);
         });
