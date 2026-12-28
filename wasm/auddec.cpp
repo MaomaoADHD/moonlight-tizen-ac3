@@ -5,6 +5,7 @@
 #include "opus_dolby_transcode_processor.hpp"
 #include "opus_pcm_transcode_processor.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 
