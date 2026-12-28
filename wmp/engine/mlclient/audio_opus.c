@@ -860,6 +860,15 @@ void wmp_audio_transcode_upmix_complete(uint64_t request_id, int success)
     audio_surround_upmix_complete(request_id, success);
 }
 
+void wmp_audio_transcode_failed(void)
+{
+    if (!__atomic_exchange_n(&s_opus_eac3_failed, 1, __ATOMIC_ACQ_REL)) {
+        audio_clear_ffmpeg_conversion();
+        ALOG("Native OPUS -> E-AC-3 worker processing failed; terminating the audio renderer\\n");
+        LiReportVideoRendererError();
+    }
+}
+
 int AudEsplus_SetSurroundUpmixEnabled(int enabled, uint64_t request_id)
 {
     uint64_t expected = 0;
@@ -1088,6 +1097,7 @@ static void pulseaudio_renderer_error(int error_code, void *userdata)
 
 void AudEsplus_SetDolbyPassthroughEnabled(int enabled)
 {
+    wmp_opus_eac3_worker_stop();
     audio_pending_clear("passthrough_setting_change", 1);
     s_dolby_passthrough_enabled = enabled != 0;
     audio_clear_ffmpeg_conversion();
@@ -1096,7 +1106,7 @@ void AudEsplus_SetDolbyPassthroughEnabled(int enabled)
     __atomic_store_n(&s_pulseaudio_failed, 0, __ATOMIC_RELEASE);
     opus_fallback_decoder_destroy();
     s_dolby_software_active = 0;
-    opus_eac3_transcoder_cleanup();
+    wmp_opus_eac3_worker_stop();
     s_opus_eac3_transcoding = 0;
     __atomic_store_n(&s_opus_eac3_failed, 0, __ATOMIC_RELEASE);
     s_opus_fallback_ffmpeg_active = 0;
@@ -1178,6 +1188,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
         ALOG("audio renderer init rejected while previous producers remain active\n");
         return -1;
     }
+    wmp_opus_eac3_worker_stop();
     audio_pending_clear("renderer_init", 0);
     audio_diag_reset_session();
     s_audio_accepting = 1;
@@ -1198,7 +1209,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     __atomic_store_n(&s_host_input_channels, 0, __ATOMIC_RELEASE);
     opus_fallback_decoder_destroy();
     s_dolby_software_active = 0;
-    opus_eac3_transcoder_cleanup();
+    wmp_opus_eac3_worker_stop();
     s_opus_eac3_transcoding = 0;
     __atomic_store_n(&s_opus_eac3_failed, 0, __ATOMIC_RELEASE);
     s_opus_fallback_ffmpeg_active = 0;
@@ -1348,7 +1359,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     if (!esplus_create_open()) {
         ALOG("ESPlus player unavailable during audio init\n");
         audio_clear_ffmpeg_conversion();
-        opus_eac3_transcoder_cleanup();
+        wmp_opus_eac3_worker_stop();
         s_opus_eac3_transcoding = 0;
         esplus_audio_registration_complete(0);
         return -1;
@@ -1389,7 +1400,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     if (result != 0 && s_opus_eac3_transcoding) {
         ALOG("ESPlus rejected E-AC-3 registration; refusing to fall back to OPUS because Dolby output was requested\n");
         audio_clear_ffmpeg_conversion();
-        opus_eac3_transcoder_cleanup();
+        wmp_opus_eac3_worker_stop();
         s_opus_eac3_transcoding = 0;
         esplus_audio_registration_complete(0);
         return -1;
@@ -1397,7 +1408,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     if (result != 0) {
         ALOG("ESPlus audio stream registration failed: %d\n", result);
         audio_clear_ffmpeg_conversion();
-        opus_eac3_transcoder_cleanup();
+        wmp_opus_eac3_worker_stop();
         s_opus_eac3_transcoding = 0;
         esplus_audio_registration_complete(0);
         return -1;
@@ -1470,6 +1481,7 @@ static void ar_cleanup(void)
     /* The legacy callback hands off a pending token to the immediately
      * following metadata callback. Drain it with a dedicated condition. */
     audio_metadata_callbacks_wait_drained();
+    wmp_opus_eac3_worker_stop();
     audio_diag_report(1);
     audio_pending_clear("renderer_cleanup", 0);
     if (s_pulseaudio_active) {
@@ -1488,7 +1500,7 @@ static void ar_cleanup(void)
     __atomic_store_n(&s_pulseaudio_failed, 0, __ATOMIC_RELEASE);
     opus_fallback_decoder_destroy();
     s_dolby_software_active = 0;
-    opus_eac3_transcoder_cleanup();
+    wmp_opus_eac3_worker_stop();
     s_opus_eac3_transcoding = 0;
     __atomic_store_n(&s_opus_eac3_failed, 0, __ATOMIC_RELEASE);
     s_opus_fallback_ffmpeg_active = 0;
