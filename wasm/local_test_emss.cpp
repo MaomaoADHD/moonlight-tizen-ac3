@@ -283,15 +283,23 @@ static bool parseVideoDescription(const char* indexJson,
         emscripten::val::global("JSON").call<emscripten::val>("parse", emscripten::val(indexJson));
     if (root.isUndefined() || root.isNull()) return false;
     const emscripten::val codec = root["codec"];
+    const emscripten::val codecStringValue = root["codec_string"];
     int64_t width = 0, height = 0;
     if (!codec.isString() || codec.as<std::string>() != "h264" ||
+        !codecStringValue.isString() ||
         !readJsonInteger(root, "width", width) || !readJsonInteger(root, "height", height) ||
         width <= 0 || height <= 0 || width > 16384 || height > 16384) return false;
+    const std::string codecString = codecStringValue.as<std::string>();
+    if (codecString.size() != 11 || codecString.compare(0, 5, "avc1.") != 0 ||
+        !std::all_of(codecString.begin() + 5, codecString.end(), [](unsigned char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+                   (c >= 'A' && c <= 'F');
+        })) return false;
     description.width = static_cast<int>(width);
     description.height = static_cast<int>(height);
     description.fps = static_cast<int>(std::llround(1000000.0 /
         static_cast<double>(packets[0].duration_us)));
-    description.mime = "video/mp4; codecs=\"avc1\"";
+    description.mime = "video/mp4; codecs=\\\"" + codecString + "\\\"";
     return description.fps > 0;
 }
 
