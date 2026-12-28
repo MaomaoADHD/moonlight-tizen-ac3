@@ -23,6 +23,7 @@ assert 'IMPORTED_LOCATION "${FFMPEG_ROOT}/lib/libopus.a"' in cmake
 assert "add_library(opus STATIC\n" not in cmake
 assert "opus/include" not in cmake and "opus/src" not in cmake
 assert "--enable-fixed-point" in wasm_ffmpeg and "--enable-fixed-point" in arm_ffmpeg
+assert "libopus-fixed:$BUILD_TAG" in arm_ffmpeg
 assert 'cp "$OPUS_PREFIX/lib/libopus.a" "$PREFIX/lib/libopus.a"' in wasm_ffmpeg
 assert 'cp "$OPUS_PREFIX/lib/libopus.a" "$PREFIX/lib/libopus.a"' in arm_ffmpeg
 assert '-s "$PREFIX/lib/libopus.a"' in wasm_ffmpeg
