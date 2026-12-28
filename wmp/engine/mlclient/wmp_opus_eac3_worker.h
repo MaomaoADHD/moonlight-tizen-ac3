@@ -14,6 +14,7 @@ int wmp_opus_eac3_worker_submit(const uint8_t* data, int size,
 void wmp_opus_eac3_worker_stop(void);
 int wmp_opus_eac3_worker_buffer_utilization_percent(void);
 int wmp_opus_eac3_worker_set_upmix_enabled(int enabled);
+int wmp_opus_eac3_worker_set_upmix_request_id(uint64_t request_id);
 int wmp_opus_eac3_worker_get_upmix_failure_diagnostic(
     int* failure_code, int* failure_stage, int* failure_av_error);
 uint32_t wmp_opus_eac3_worker_average_latency_us(void);
