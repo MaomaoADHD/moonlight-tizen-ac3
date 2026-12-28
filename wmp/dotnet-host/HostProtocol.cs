@@ -2005,6 +2005,27 @@ namespace MoonlightWmpHost
             // only after the audio processing route has accepted a packet using the requested state.
         }
 
+        internal static void NativeSurroundUpmixStatusChanged(int status)
+        {
+            // Native audio callbacks may run on packet/audio threads. Queue the
+            // MessagePort event and never send from the native callback thread.
+            ThreadPool.QueueUserWorkItem(delegate(object state)
+            {
+                try
+                {
+                    string appId = _activeSessionAppId;
+                    string remotePort = _activeSessionRemotePort;
+                    if (String.IsNullOrEmpty(appId) || String.IsNullOrEmpty(remotePort)) return;
+                    Event(appId, remotePort, "wmpSurroundUpmixStatus",
+                        ((int)state).ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("WMP surround upmix status event failed: " + ex.Message);
+                }
+            }, status);
+        }
+
         internal static void NativeSurroundUpmixCompleted(ulong requestId, int enabled, int success)
         {
             // The native callback may run on the audio thread. It only queues work;

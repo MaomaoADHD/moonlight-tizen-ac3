@@ -865,6 +865,7 @@ static void audio_surround_upmix_complete(uint64_t request_id, int success)
         audio_apply_upmix_state(previous, previous);
     }
     ml_engine_notify_surround_upmix_applied(request_id, enabled, success);
+    ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
 }
 
 void wmp_audio_transcode_upmix_complete(uint64_t request_id, int success)

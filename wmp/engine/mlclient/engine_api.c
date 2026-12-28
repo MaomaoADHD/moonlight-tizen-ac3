@@ -395,6 +395,18 @@ int ml_engine_get_audio_processing_route(void) {
 }
 
 static ml_engine_surround_upmix_callback g_surround_upmix_callback;
+static ml_engine_surround_upmix_status_callback g_surround_upmix_status_callback;
+
+void ml_engine_set_surround_upmix_status_callback(
+    ml_engine_surround_upmix_status_callback callback) {
+  __atomic_store_n(&g_surround_upmix_status_callback, callback, __ATOMIC_RELEASE);
+}
+
+void ml_engine_notify_surround_upmix_status(int status) {
+  ml_engine_surround_upmix_status_callback callback =
+      __atomic_load_n(&g_surround_upmix_status_callback, __ATOMIC_ACQUIRE);
+  if (callback) callback(status);
+}
 
 void ml_engine_set_surround_upmix_callback(ml_engine_surround_upmix_callback callback) {
   __atomic_store_n(&g_surround_upmix_callback, callback, __ATOMIC_RELEASE);
