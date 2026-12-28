@@ -1,0 +1,47 @@
+name: Test Surround Upmix WebAssembly timing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: surround-upmix-wasm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test-surround-upmix-wasm:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out Moonlight and pinned submodules
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+          submodules: recursive
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Log in to GitHub Container Registry
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build and run the wasm32 FFmpeg timing harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/moonlight-tizen-build-env:6.1-v6"
+          docker pull "$image"
+          docker run --rm --user root \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            "$image" bash -lc '
+              set -euo pipefail
+              bash scripts/test-surround-upmix-wasm.sh
+            '
