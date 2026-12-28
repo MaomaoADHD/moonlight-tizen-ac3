@@ -1,4 +1,5 @@
 #include "opus_dolby_transcode_processor.hpp"
+#include "surround_upmix.hpp"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -160,6 +161,75 @@ Fixture MakeFixture(int packetCount) {
   return fixture;
 }
 
+void MeasureStandaloneSurroundFilter() {
+  SurroundUpmixFilter filter;
+  filter.SetOutputLayout(AV_CH_LAYOUT_5POINT1);
+
+  AVFrame* input = av_frame_alloc();
+  assert(input != nullptr);
+  input->format = AV_SAMPLE_FMT_FLTP;
+  input->sample_rate = kSampleRate;
+  input->nb_samples = kSamplesPerPacket;
+  assert(av_channel_layout_from_mask(
+    &input->ch_layout, AV_CH_LAYOUT_5POINT1_BACK) >= 0);
+  assert(av_frame_get_buffer(input, 0) >= 0);
+
+  int64_t firstWallUs = 0;
+  int64_t firstCpuUs = 0;
+  int64_t maxSteadyWallUs = 0;
+  int64_t maxSteadyCpuUs = 0;
+  for (int packet = 0; packet < 40; ++packet) {
+    assert(av_frame_make_writable(input) >= 0);
+    for (int channel = 0; channel < 6; ++channel) {
+      auto* samples = reinterpret_cast<float*>(input->extended_data[channel]);
+      for (int sample = 0; sample < kSamplesPerPacket; ++sample) {
+        samples[sample] = static_cast<float>(
+          0.08 * std::sin((packet * kSamplesPerPacket + sample) *
+            (180.0 + channel * 31.0) * 6.283185307179586 / kSampleRate));
+      }
+    }
+
+    const auto wallStart = std::chrono::steady_clock::now();
+    const int64_t cpuStart = ThreadCpuNowUs();
+    const bool success = filter.Process(
+      input, [](AVFrame*, int) { return true; });
+    const int64_t cpuEnd = ThreadCpuNowUs();
+    const auto wallEnd = std::chrono::steady_clock::now();
+    assert(success);
+    const int64_t wallUs =
+      std::chrono::duration_cast<std::chrono::microseconds>(
+        wallEnd - wallStart).count();
+    const int64_t cpuUs = cpuEnd - cpuStart;
+    if (packet == 0) {
+      firstWallUs = wallUs;
+      firstCpuUs = cpuUs;
+    } else {
+      maxSteadyWallUs = std::max(maxSteadyWallUs, wallUs);
+      maxSteadyCpuUs = std::max(maxSteadyCpuUs, cpuUs);
+    }
+  }
+
+  const auto flushWallStart = std::chrono::steady_clock::now();
+  const int64_t flushCpuStart = ThreadCpuNowUs();
+  assert(filter.Flush([](AVFrame*, int) { return true; }));
+  const int64_t flushCpuEnd = ThreadCpuNowUs();
+  const auto flushWallEnd = std::chrono::steady_clock::now();
+  const int64_t flushWallUs =
+    std::chrono::duration_cast<std::chrono::microseconds>(
+      flushWallEnd - flushWallStart).count();
+  av_frame_free(&input);
+
+  std::printf(
+    "SURROUND-FILTER-TIMING us: graph-create+first-process(wall=%lld cpu=%lld); "
+    "steady(max wall=%lld cpu=%lld); flush(wall=%lld cpu=%lld)\\n",
+    static_cast<long long>(firstWallUs),
+    static_cast<long long>(firstCpuUs),
+    static_cast<long long>(maxSteadyWallUs),
+    static_cast<long long>(maxSteadyCpuUs),
+    static_cast<long long>(flushWallUs),
+    static_cast<long long>(flushCpuEnd - flushCpuStart));
+}
+
 int DecodeEac3(const std::vector<std::vector<uint8_t>>& packets) {
   const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_EAC3);
   assert(codec != nullptr);
@@ -200,6 +270,7 @@ int DecodeEac3(const std::vector<std::vector<uint8_t>>& packets) {
 } // namespace
 
 int main() {
+  MeasureStandaloneSurroundFilter();
   Fixture fixture = MakeFixture(30);
   auto audit = std::make_shared<Audit>();
   auto control = std::make_shared<OpusDolbyTranscodeControl>();
