@@ -83,19 +83,12 @@ jobs:
           done
           curl --silent --fail http://127.0.0.1:8765/ >/dev/null
           chrome --version
-          timeout 120s chrome --headless=new --no-sandbox --disable-dev-shm-usage \
-            --disable-gpu --dump-dom http://127.0.0.1:8765/index.html \
-            > "$RUNNER_TEMP/wasm-harness-dom.html" 2> "$RUNNER_TEMP/wasm-harness-chrome.log"
+          chrome --headless=new --no-sandbox --disable-dev-shm-usage --disable-gpu \
+            --remote-debugging-port=9222 --remote-allow-origins=* \
+            --user-data-dir="$RUNNER_TEMP/wasm-chrome-profile" about:blank \
+            > "$RUNNER_TEMP/wasm-harness-chrome.log" 2>&1 &
+          chrome_pid=$!
+          trap 'kill "$chrome_pid" 2>/dev/null || true; kill "$server_pid" 2>/dev/null || true' EXIT
+          python3 scripts/run-surround-upmix-wasm-browser.py
           cat "$RUNNER_TEMP/wasm-harness-chrome.log"
-          cat "$RUNNER_TEMP/wasm-harness-dom.html"
-          grep -q 'data-isolated="true"' "$RUNNER_TEMP/wasm-harness-dom.html"
-          grep -q 'data-runtime-initialized="true"' "$RUNNER_TEMP/wasm-harness-dom.html"
-          grep -q 'data-exit-code="0"' "$RUNNER_TEMP/wasm-harness-dom.html"
-          grep -q 'data-harness-complete="true"' "$RUNNER_TEMP/wasm-harness-dom.html"
-          grep -q 'PROCESS-TIMING' "$RUNNER_TEMP/wasm-harness-dom.html"
-          if grep -Eq 'data-abort=|STDERR:|Aborted\(' "$RUNNER_TEMP/wasm-harness-dom.html"; then
-            cat "$RUNNER_TEMP/wasm-harness-dom.html"
-            echo "::error::The WebAssembly browser harness reported a runtime failure."
-            exit 1
-          fi
           echo "PASS: production Opus -> E-AC-3 processor and Surround Upmix filter executed in Chrome with WebAssembly pthreads."
