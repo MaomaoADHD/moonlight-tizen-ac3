@@ -1103,6 +1103,10 @@ int getSurroundUpmixStatus() {
   return status;
 }
 
+void PublishSurroundUpmixStatus() {
+  PostToJsAsync("SurroundUpmixStatus: " + std::to_string(getSurroundUpmixStatus()));
+}
+
 void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
   if (requestToken == 0) return;
   std::lock_guard<std::mutex> requestLock(g_SurroundUpmixRequestMutex);
@@ -1129,6 +1133,7 @@ void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
     PostPromiseMessageAsync(callbackId, "reject", "audio_processing_rejected");
   }
   g_SurroundUpmixCallbackId.store(-1, std::memory_order_release);
+  PublishSurroundUpmixStatus();
 }
 
 void AudDecCompleteSurroundUpmixRequest(bool success) {
@@ -1160,6 +1165,7 @@ void setSurroundUpmixEnabled(int enabled, int callbackId) {
   g_SurroundUpmixRequested.store(active, std::memory_order_release);
   g_SurroundUpmixRequestToken.store(requestToken, std::memory_order_release);
   g_SurroundUpmixCallbackId.store(callbackId, std::memory_order_release);
+  PublishSurroundUpmixStatus();
 
   if (!AudDecSetSurroundUpmixEnabled(active, requestToken)) {
     requestLock.unlock();

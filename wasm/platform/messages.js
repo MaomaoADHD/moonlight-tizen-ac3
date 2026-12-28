@@ -2845,6 +2845,11 @@ var handlePromiseMessage = function(callbackId, type, msg) {
  * @return {void}
  */
 function handleMessage(msg) {
+  if (msg.indexOf('SurroundUpmixStatus: ') === 0) {
+    if (typeof window.handleSurroundUpmixStatus === 'function')
+      window.handleSurroundUpmixStatus(msg.substring('SurroundUpmixStatus: '.length));
+    return;
+  }
   if (msg.indexOf('NetworkTestProgressMsg: ') === 0) {
     var networkTestMessage = msg.substring('NetworkTestProgressMsg: '.length);
     var networkTestSeparator = networkTestMessage.indexOf('|');

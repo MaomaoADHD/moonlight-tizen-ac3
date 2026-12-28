@@ -655,6 +655,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
   g_Instance->m_StatsLayoutAudioReady.store(true, std::memory_order_release);
   g_Instance->TryPublishPerformanceStatsLayout();
+  PublishSurroundUpmixStatus();
   return 0;
 }
 
@@ -687,6 +688,7 @@ void MoonlightInstance::AudDecCleanup(void) {
   if (g_Instance != nullptr) {
     g_Instance->m_DolbySoftwareDecode.store(false);
   }
+  PublishSurroundUpmixStatus();
 
   // Stop the audio scheduler so it does not keep playing frames that were decoded
   // before the streaming session ended

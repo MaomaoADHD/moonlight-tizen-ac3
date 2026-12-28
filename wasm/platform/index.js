@@ -6,6 +6,7 @@ var surroundUpmixFailed = false;
 var surroundUpmixRequestPending = false;
 var surroundUpmixRequestGeneration = 0;
 var surroundUpmixLastStatus = 0;
+var surroundUpmixStatusInitialized = false;
 var surroundUpmixFailureReason = null;
 var surroundUpmixFailureDiagnostic = null;
 
@@ -8898,6 +8899,7 @@ function resetSurroundUpmixFailureState() {
   ++surroundUpmixRequestGeneration;
   surroundUpmixRequestPending = false;
   surroundUpmixLastStatus = 0;
+  surroundUpmixStatusInitialized = false;
   updateSurroundUpmixButton();
 }
 
@@ -8993,6 +8995,18 @@ function getStreamMenuOptions(surroundStatus) {
     },
   ].filter(function(option) { return option !== null; });
 }
+
+function handleSurroundUpmixStatus(status) {
+  status = Number(status);
+  if (!Number.isFinite(status) || status < 0 || Math.floor(status) !== status) return;
+  surroundUpmixStatusInitialized = true;
+  surroundUpmixLastStatus = status | (surroundUpmixFailed ? 16 : 0);
+  if (surroundUpmixLastStatus & 16) surroundUpmixFailed = true;
+  surroundUpmixRequestPending = !!(surroundUpmixLastStatus & 8);
+  updateSurroundUpmixButton();
+}
+
+window.handleSurroundUpmixStatus = handleSurroundUpmixStatus;
 
 function updateSurroundUpmixButton() {
   var button = $('#streamMenuToggleSurroundUpmix');
@@ -9162,15 +9176,11 @@ function preloadStreamMenuFonts() {
 function streamMenuDialog() {
   if (isDialogOpen || streamMenuDialogOpening) return;
   streamMenuDialogOpening = true;
-  getSurroundUpmixStatus().then(function(status) {
-    streamMenuDialogOpening = false;
-    var requestedAudioConfig = configSummarySnapshot && configSummarySnapshot.audioConfig;
-    if (isInGame && !isDialogOpen) createStreamMenuDialog(status, requestedAudioConfig);
-  }).catch(function(error) {
-    streamMenuDialogOpening = false;
-    console.error('[index.js] Could not query surround upmix capability:', error);
-    if (isInGame && !isDialogOpen) createStreamMenuDialog(0);
-  });
+  var requestedAudioConfig = configSummarySnapshot && configSummarySnapshot.audioConfig;
+  if (isInGame && !isDialogOpen) createStreamMenuDialog(
+    surroundUpmixStatusInitialized ? surroundUpmixLastStatus : 0,
+    requestedAudioConfig);
+  streamMenuDialogOpening = false;
 }
 
 function createStreamMenuDialog(surroundStatus, requestedAudioConfig) {

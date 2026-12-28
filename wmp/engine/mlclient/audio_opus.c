@@ -879,6 +879,7 @@ void wmp_audio_transcode_failed(void)
         audio_clear_ffmpeg_conversion();
         ALOG("Native OPUS -> E-AC-3 worker processing failed; terminating the audio renderer\n");
         LiReportVideoRendererError();
+        ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
     }
 }
 
@@ -918,6 +919,7 @@ int AudEsplus_SetSurroundUpmixEnabled(int enabled, uint64_t request_id)
         return 0;
     }
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
     return 1;
 }
 
@@ -957,6 +959,7 @@ int AudEsplus_BeginAudioRebuild(void)
     audio_transcode_advance_generation();
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
     audio_pending_clear("audio_rebuild", 1);
+    ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
     return 1;
 }
 
@@ -973,6 +976,7 @@ void AudEsplus_EndAudioRebuild(unsigned generation)
         pthread_cond_broadcast(&s_audio_lifecycle_cond);
     }
     pthread_mutex_unlock(&s_audio_lifecycle_lock);
+    ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
 }
 
 /*
@@ -1095,6 +1099,7 @@ void AudEsplus_SetAudioPlaybackMode(int mode)
     __atomic_store_n(&s_opus_eac3_failed, 0, __ATOMIC_RELEASE);
     s_opus_fallback_failed = 0;
     __atomic_store_n(&s_pulseaudio_failed, 0, __ATOMIC_RELEASE);
+    ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
 }
 
 int AudEsplus_UsesPulseAudio(void)
@@ -1464,6 +1469,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     MLT_DIAG("audio renderer audio_registration_complete ENTER success=1");
     esplus_audio_registration_complete(1);
     MLT_DIAG("audio renderer audio_registration_complete RETURN");
+    ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
 
     if (s_dolby_software_active)
         ALOG("registered Dolby-to-PCM output: %d channels at 48 kHz\n", s_channel_count);
@@ -1547,6 +1553,7 @@ static void ar_cleanup(void)
     __atomic_store_n(&esplus_stats.audio_sample_rate, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.audio_input_channels, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&esplus_stats.audio_transcode_latency_us, 0, __ATOMIC_RELAXED);
+    ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
 }
 
 int wmp_audio_submit_transcoded_packet(const uint8_t *data,

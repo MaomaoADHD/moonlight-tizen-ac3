@@ -874,6 +874,11 @@
           global.handleNetworkTestProgress(networkTestToken, message.detail || '');
         return;
       }
+      if (message.event === 'wmpSurroundUpmixStatus') {
+        if (typeof global.handleSurroundUpmixStatus === 'function')
+          global.handleSurroundUpmixStatus(message.detail || '0');
+        return;
+      }
       if (message.event === 'surroundUpmixFailed') {
         // This is session state, not a response to any pending request. Keep
         // its reason separate from request IDs and forward only to new UI code.

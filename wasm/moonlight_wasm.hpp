@@ -476,6 +476,7 @@ extern MoonlightInstance* g_Instance;
 
 void PostToJs(std::string msg);
 void PostToJsAsync(std::string msg);
+void PublishSurroundUpmixStatus();
 void PostPromiseMessage(int callbackId, const std::string& type, const std::string& response);
 // Preserve numeric native error codes as JavaScript numbers, not decimal strings.
 void PostPromiseMessage(int callbackId, const std::string& type, int response);
