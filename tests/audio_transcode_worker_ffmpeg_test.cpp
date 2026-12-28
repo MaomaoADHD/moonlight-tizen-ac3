@@ -412,8 +412,8 @@ int main() {
   std::mutex outputMutex;
   std::vector<std::vector<uint8_t>> delivered;
   AudioTranscodeWorker::Limits limits;
-  limits.inputMaxPackets = 64;
   limits.inputMaxAge = 100ms;
+  limits.inputPacketDuration = 5ms;
 
   AudioTranscodeWorker worker(
       std::move(audited),
