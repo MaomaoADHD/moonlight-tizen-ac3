@@ -84,10 +84,17 @@ int64_t SteadyNowNs() {
 }
 
 int64_t ThreadCpuNowUs() {
+#if defined(__EMSCRIPTEN__)
+  // Emscripten's Node.js pthread runtime does not expose a per-thread CPU
+  // clock. Keep wall-clock measurements, which are the relevant metric for
+  // detecting multi-second stalls, and report CPU time as unavailable (zero).
+  return 0;
+#else
   timespec value{};
   assert(clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value) == 0);
   return static_cast<int64_t>(value.tv_sec) * 1000000LL +
     static_cast<int64_t>(value.tv_nsec) / 1000LL;
+#endif
 }
 
 class AuditedProcessor final : public AudioTranscodeProcessor {
