@@ -96,6 +96,21 @@ static void ClearFfmpegAudioConversion() {
   s_FfmpegAudioOutputChannels.store(0, std::memory_order_relaxed);
 }
 
+int AudDecGetTranscodeBufferUsagePercent() {
+  int utilization = -1;
+  auto dolbyWorker = std::atomic_load_explicit(
+    &s_OpusDolbyWorker, std::memory_order_acquire);
+  if (dolbyWorker) {
+    utilization = dolbyWorker->GetBufferUtilizationPercent();
+  }
+  auto pcmWorker = std::atomic_load_explicit(
+    &s_OpusPcmWorker, std::memory_order_acquire);
+  if (pcmWorker) {
+    utilization = std::max(utilization, pcmWorker->GetBufferUtilizationPercent());
+  }
+  return utilization;
+}
+
 #if MOONLIGHT_DEBUG_MODE
 static void LogAudioTranscodeDiagnostics(
     const OpusDolbyTranscodeDiagnostics& d) {
@@ -331,11 +346,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     return 0;
   }
 
-  // One age budget for every FFmpeg-backed worker in this audio session.
-  const AudioTranscodeWorker::Limits transcodeWorkerLimits{
-    64, kAudioTranscodeWorkerMaxAge
-  };
-
   // Initialize packet timestamp and per-session audio bitrate counters.
   s_pktPts = 0s;
   g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
@@ -360,6 +370,11 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     s_sampleRate = 48000;
     s_samplesPerFrame = opusConfig->samplesPerFrame;
     s_frameDuration = FrameDuration(opusConfig->samplesPerFrame, opusConfig->sampleRate);
+    const AudioTranscodeWorker::Limits workerLimits{
+      std::chrono::duration_cast<std::chrono::microseconds>(
+        kAudioTranscodeWorkerMaxAge),
+      std::chrono::duration_cast<std::chrono::microseconds>(s_frameDuration)
+    };
 
     OpusDolbyTranscodeProcessor::Configuration processorConfig;
     processorConfig.opus = *opusConfig;
@@ -380,8 +395,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
     auto contextSlot = g_Instance->m_AudioTrackContextSlot;
     auto outputBytes = g_Instance->m_AudioBytesOutput;
-    const auto& workerLimits = transcodeWorkerLimits;
-
     auto worker = std::make_shared<AudioTranscodeWorker>(
       std::make_unique<OpusDolbyTranscodeProcessor>(processorConfig, control),
       [resources, contextSlot, outputBytes](AudioTranscodeOutput&& output) {
@@ -551,7 +564,11 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
         g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire));
       std::atomic_store_explicit(&s_OpusPcmControl, control, std::memory_order_release);
       auto outputBytes = g_Instance->m_AudioBytesOutput;
-      const auto& limits = transcodeWorkerLimits;
+      const AudioTranscodeWorker::Limits limits{
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          kAudioTranscodeWorkerMaxAge),
+        std::chrono::duration_cast<std::chrono::microseconds>(s_frameDuration)
+      };
       auto worker = std::make_shared<AudioTranscodeWorker>(
         std::make_unique<OpusPcmTranscodeProcessor>(config, control),
         [resources, contextSlot, outputBytes](AudioTranscodeOutput&& output) {
