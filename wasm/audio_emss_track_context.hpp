@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 // Shared lifetime for one live EMSS track. The resource bundle must own both
 // ElementaryMediaTrack and its listener. This class has no packet queue:
