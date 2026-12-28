@@ -128,6 +128,7 @@ const windowObject = {
   tizen: tizen,
   Module: moduleApi,
   ESPlusPlayerTransport: transport,
+  getCachedSurroundUpmixEnabled: function() { return true; },
   setTimeout: function(callback) { callback(); return 1; },
   configSummarySnapshot: {
     streamingEngine: 'EMSS', audioBackend: 'EMSS',
@@ -210,6 +211,8 @@ async function main() {
   assert.strictEqual(startCall.start.audioCodec, 1);
   assert.strictEqual(startCall.start.audioPlaybackMode, 'WMP_DIRECT');
   assert.strictEqual(startCall.start.dolbyEnabled, true);
+  assert.strictEqual(startCall.start.surroundUpmixEnabled, true,
+    'ESPlus local test must receive the JavaScript cached upmix state');
   assert.ok(!Object.prototype.hasOwnProperty.call(startCall.start, 'opticalOutputEnabled'));
   assert.ok(!Object.prototype.hasOwnProperty.call(startCall.start, 'dolbyPassthroughEnabled'));
   assert.strictEqual(startCall.start.dolbyChannelLayout, 'Back');

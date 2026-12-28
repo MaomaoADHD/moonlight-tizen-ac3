@@ -41,8 +41,8 @@ typedef struct {
  * -11 worker creation failure; -13 PTS range cannot be represented by the
  * ESPlus timestamp API; -15 the shared route resolver rejected the request;
  * -16 audio output is disabled; -17 the resolved route needs a converter not
- * yet attached to the local-test worker; -18 invalid local display rectangle.
- * No route is silently substituted.
+ * yet attached to the local-test worker; -18 invalid local display rectangle;
+ * -19 invalid surround-upmix flag. No route is silently substituted.
  */
 int ml_local_esplus_test_start(
     const uint8_t *video_data, size_t video_size,
@@ -50,7 +50,7 @@ int ml_local_esplus_test_start(
     const uint8_t *audio_data, size_t audio_size,
     const ml_local_esplus_packet_index *audio_index, size_t audio_count,
     int audio_codec, int audio_channels, int requested_output_channels,
-    int audio_sample_rate,
+    int audio_sample_rate, int surround_upmix_enabled,
     const uint8_t *audio_codec_data, size_t audio_codec_data_size,
     ml_audio_playback_mode audio_playback_mode,
     int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,

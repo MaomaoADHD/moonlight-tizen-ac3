@@ -1517,7 +1517,7 @@ static int validate_input(local_esplus_test *test,
                           const ml_local_esplus_packet_index *audio_index,
                           size_t audio_count, int audio_codec,
                           int audio_channels, int requested_output_channels,
-                          int audio_sample_rate,
+                          int audio_sample_rate, int surround_upmix_enabled,
                           const uint8_t *audio_codec_data,
                           size_t audio_codec_data_size,
                           ml_audio_playback_mode audio_playback_mode,
@@ -1534,6 +1534,7 @@ static int validate_input(local_esplus_test *test,
     if (requested_output_channels != 2 && requested_output_channels != 6 &&
         requested_output_channels != 8) return -4;
     if (audio_sample_rate != 48000) return -5;
+    if (surround_upmix_enabled != 0 && surround_upmix_enabled != 1) return -19;
     if (dolby_channel_layout < ML_AUDIO_LAYOUT_DEFAULT ||
         dolby_channel_layout > ML_AUDIO_LAYOUT_DISCRETE) return -5;
 
@@ -1624,7 +1625,7 @@ static int validate_input(local_esplus_test *test,
     test->audio_codec = audio_codec;
     test->audio_channels = audio_channels;
     test->requested_output_channels = requested_output_channels;
-    test->upmix_enabled = (ml_engine_get_surround_upmix_status() & 4) != 0;
+    test->upmix_enabled = surround_upmix_enabled;
     test->audio_sample_rate = audio_sample_rate;
     return 0;
 }
@@ -1697,7 +1698,8 @@ int ml_local_esplus_test_start(
     rc = validate_input(&g_test, video_data, video_size, video_index, video_count,
                         audio_data, audio_size, audio_index, audio_count,
                         audio_codec, audio_channels, requested_output_channels,
-                        audio_sample_rate, audio_codec_data, audio_codec_data_size,
+                        audio_sample_rate, surround_upmix_enabled,
+                        audio_codec_data, audio_codec_data_size,
                         audio_playback_mode, dolby_passthrough_enabled,
                         dolby_channel_layout);
     if (rc != 0) {

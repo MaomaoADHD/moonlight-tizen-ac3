@@ -8895,6 +8895,12 @@ function resetSurroundUpmixSessionState() {
   updateSurroundUpmixButton();
 }
 
+// Local ESPlus tests consume the same confirmed state as the streaming UI.
+// This is deliberately a cache read; it must never query either backend.
+window.getCachedSurroundUpmixEnabled = function() {
+  return (surroundUpmixLastStatus & 4) !== 0;
+};
+
 function getStreamMenuOptions(surroundStatus, requestedAudioConfig) {
   var multichannelRequested = requestedAudioConfig === '51Surround' ||
     requestedAudioConfig === '71Surround';
