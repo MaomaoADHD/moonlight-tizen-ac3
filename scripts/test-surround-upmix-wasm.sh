@@ -55,26 +55,49 @@ export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$OPUS_PREFIX/lib/pkgconfig"
 pkg-config --exists libavfilter libavcodec libavutil libswresample opus
 
 echo "::group::Compile production Surround Upmix processor for wasm32"
-em++ \
-  -std=c++17 -O3 -flto -pthread -Wall -Wextra -D__STDC_CONSTANT_MACROS \
-  -DMOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS \
-  -I"$ROOT/wasm" \
-  -I"$ROOT/moonlight-common-c/src" \
-  -I"$OPUS_PREFIX/include/opus" \
-  -I"$PREFIX/include" \
-  "$ROOT/tests/audio_transcode_worker_ffmpeg_test.cpp" \
-  "$ROOT/wasm/audio_transcode_worker.cpp" \
-  "$ROOT/wasm/opus_dolby_transcode_processor.cpp" \
-  "$ROOT/wasm/opus_dolby_transcoder.cpp" \
-  -o "$BINARY" \
-  $(pkg-config --static --cflags --libs libavfilter libavcodec libavutil libswresample) \
-  $(pkg-config --static --cflags --libs opus) \
-  -lm -pthread \
-  -sPTHREAD_POOL_SIZE=2 \
-  -sEXIT_RUNTIME=1 \
-  -sALLOW_MEMORY_GROWTH=1 \
-  -sENVIRONMENT=node
-echo "::endgroup::"
+OBJECT_DIR="$WORK_DIR/objects"
+mkdir -p "$OBJECT_DIR"
+
+# Match the production WebAssembly memory and pthread configuration from
+# CMakeLists.txt. In particular, keep memory fixed; do not enable growth.
+COMPILE_FLAGS=(
+  -std=c++17 -O3 -flto -pthread -Wall -Wextra -D__STDC_CONSTANT_MACROS
+  -DMOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS
+  -I"$ROOT/wasm"
+  -I"$ROOT/moonlight-common-c/src"
+  -I"$OPUS_PREFIX/include/opus"
+  -I"$PREFIX/include"
+)
+read -r -a FFMPEG_CFLAGS <<< "$(pkg-config --static --cflags libavfilter libavcodec libavutil libswresample)"
+read -r -a OPUS_CFLAGS <<< "$(pkg-config --static --cflags opus)"
+COMPILE_FLAGS+=("${FFMPEG_CFLAGS[@]}" "${OPUS_CFLAGS[@]}")
+
+SOURCES=(
+  "$ROOT/tests/audio_transcode_worker_ffmpeg_test.cpp"
+  "$ROOT/wasm/audio_transcode_worker.cpp"
+  "$ROOT/wasm/opus_dolby_transcode_processor.cpp"
+  "$ROOT/wasm/opus_dolby_transcoder.cpp"
+)
+OBJECTS=()
+for index in "${!SOURCES[@]}"; do
+  object="$OBJECT_DIR/$index.o"
+  em++ "${COMPILE_FLAGS[@]}" -c "${SOURCES[$index]}" -o "$object"
+  OBJECTS+=("$object")
+done
+
+read -r -a FFMPEG_LIBS <<< "$(pkg-config --static --libs libavfilter libavcodec libavutil libswresample)"
+read -r -a OPUS_LIBS <<< "$(pkg-config --static --libs opus)"
+em++ -O3 -flto -pthread "${OBJECTS[@]}" \
+  "${FFMPEG_LIBS[@]}" "${OPUS_LIBS[@]}" -lm \
+  -s WASM=1 \
+  -s TOTAL_MEMORY=134217728 \
+  -s TOTAL_STACK=16777216 \
+  -s USE_PTHREADS=1 \
+  -s PTHREAD_POOL_SIZE=8 \
+  -s EXIT_RUNTIME=1 \
+  -s ENVIRONMENT=node \
+  -o "$BINARY"
+up::"
 
 echo "::group::Run wasm32 Surround Upmix timing harness under Node.js"
 node "$BINARY"
