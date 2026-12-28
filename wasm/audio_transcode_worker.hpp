@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -115,8 +116,8 @@ public:
   // processing fails, output expires, delivery fails, or the worker stops.
   bool Submit(AudioTranscodeInput input);
   Statistics GetStatistics() const;
-  // Percentage of the session age budget occupied by the oldest outstanding
-  // input, including the packet currently inside FFmpeg and queued inputs.
+  // Percentage of the session age budget represented by the oldest queued or
+  // currently processing input. Returns zero when FFmpeg has no pending work.
   int GetBufferUtilizationPercent() const;
 
 private:
@@ -140,7 +141,8 @@ private:
     Statistics statistics;
     bool activeInput = false;
     Clock::time_point activeInputArrivedAt{};
-    uint64_t lastOutputAgeAtDeliveryStartUs = 0;
+    // Lock-free millisecond timestamp of the oldest queued/active input; 0 means idle.
+    std::atomic<uint32_t> oldestPendingArrivalMs{0};
     bool started = false;
     bool accepting = false;
     bool stopRequested = false;
@@ -150,6 +152,8 @@ private:
     bool workerExited = false;
   };
 
+  // Caller holds State::mutex. Publishes only a compact timestamp; readers never lock the worker.
+  static void PublishPendingWorkSnapshotLocked(const std::shared_ptr<State>& state);
   static void ProcessingThread(std::shared_ptr<State> state);
   static void Complete(const std::shared_ptr<State>& state,
                        uint64_t token, bool success);
