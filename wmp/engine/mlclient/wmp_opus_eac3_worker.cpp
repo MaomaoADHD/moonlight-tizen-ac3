@@ -113,6 +113,7 @@ public:
       AudioTranscodeOutput packet;
       packet.data = std::move(encoded);
       packet.durationUs = durationUs;
+      packet.generation = input.generation;
       packet.producedAt = AudioTranscodeWorker::Clock::now();
       packet.sourceArrivedAt = m_SourceArrivedAt;
       output.push_back(std::move(packet));
@@ -206,7 +207,8 @@ extern "C" int wmp_opus_eac3_worker_start(
         if (packet.data.empty() || packet.durationUs <= 0) return false;
         return wmp_audio_submit_transcoded_packet(
             packet.data.data(), static_cast<uint32_t>(packet.data.size()),
-            static_cast<uint64_t>(packet.durationUs) * 1000ULL) == 0;
+            static_cast<uint64_t>(packet.durationUs) * 1000ULL,
+            packet.generation) == 0;
       };
   s_Worker.reset(new AudioTranscodeWorker(
       std::move(processor), std::move(delivery), limits));
