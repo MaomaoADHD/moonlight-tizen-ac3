@@ -167,6 +167,63 @@ namespace MoonlightWmpHost
         private static readonly EngineApi.NetworkTestProgressFn NetworkTestProgressCallback =
             OnNetworkTestProgress;
 
+        internal static void NativeSurroundUpmixStatusChanged(int status)
+        {
+            // This native callback runs on the audio thread. Capture the volatile
+            // session identity and enqueue; MessagePort work runs on one worker.
+            string appId = _activeSessionAppId;
+            string remotePort = _activeSessionRemotePort;
+            uint sessionId = _activeSessionId;
+            if (String.IsNullOrEmpty(appId) || String.IsNullOrEmpty(remotePort) || sessionId == 0)
+                return;
+
+            var update = new SurroundUpmixStatusMessage {
+                AppId = appId, RemotePort = remotePort,
+                SessionId = sessionId, Status = status & 3
+            };
+            lock (SurroundUpmixStatusDispatchGate)
+            {
+                SurroundUpmixStatusMessages.Enqueue(update);
+                if (_surroundUpmixStatusDispatchScheduled) return;
+                _surroundUpmixStatusDispatchScheduled = true;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    while (true)
+                    {
+                        SurroundUpmixStatusMessage message;
+                        lock (SurroundUpmixStatusDispatchGate)
+                        {
+                            if (SurroundUpmixStatusMessages.Count == 0)
+                            {
+                                _surroundUpmixStatusDispatchScheduled = false;
+                                return;
+                            }
+                            message = SurroundUpmixStatusMessages.Dequeue();
+                        }
+                        try
+                        {
+                            lock (Gate)
+                            {
+                                if (_activeSessionId != message.SessionId ||
+                                    _activeSessionAppId != message.AppId ||
+                                    _activeSessionRemotePort != message.RemotePort ||
+                                    _lastSurroundUpmixAvailabilityStatus == message.Status)
+                                    continue;
+                                _lastSurroundUpmixAvailabilityStatus = message.Status;
+                            }
+                            Event(message.AppId, message.RemotePort,
+                                "SurroundUpmixStatusMsg: " +
+                                message.Status.ToString(CultureInfo.InvariantCulture), null);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Error("WMP surround upmix status dispatch failed: " + ex.Message);
+                        }
+                    }
+                });
+            }
+        }
+
         private static void OnNetworkTestProgress(IntPtr progressPointer, IntPtr userdata)
         {
             try
@@ -345,10 +402,22 @@ namespace MoonlightWmpHost
         private static bool _stageDispatchScheduled;
         private static string _stageAppId;
         private static string _stageRemotePort;
-        private static string _activeSessionAppId;
-        private static string _activeSessionRemotePort;
-        private static uint _activeSessionId;
+        private static volatile string _activeSessionAppId;
+        private static volatile string _activeSessionRemotePort;
+        private static volatile uint _activeSessionId;
         private static bool _activeDebugMode;
+        private static int _lastSurroundUpmixAvailabilityStatus = -1;
+        private sealed class SurroundUpmixStatusMessage
+        {
+            internal string AppId;
+            internal string RemotePort;
+            internal uint SessionId;
+            internal int Status;
+        }
+        private static readonly object SurroundUpmixStatusDispatchGate = new object();
+        private static readonly Queue<SurroundUpmixStatusMessage> SurroundUpmixStatusMessages =
+            new Queue<SurroundUpmixStatusMessage>();
+        private static bool _surroundUpmixStatusDispatchScheduled;
 
         // Native callbacks only enqueue bounded records. This file is written by
         // the managed diagnostic dispatcher, never from a packet/native callback.
@@ -3440,8 +3509,12 @@ namespace MoonlightWmpHost
         {
             Log.Info("WMP_LIFECYCLE session_worker_enter thread=" +
                 Thread.CurrentThread.ManagedThreadId.ToString(CultureInfo.InvariantCulture));
-            _activeSessionAppId = appId;
-            _activeSessionRemotePort = remotePort;
+            lock (Gate)
+            {
+                _activeSessionAppId = appId;
+                _activeSessionRemotePort = remotePort;
+                _lastSurroundUpmixAvailabilityStatus = -1;
+            }
             int result = -1;
             bool videoReady = false;
             bool startupWatchdogRearmedAtVideoStart = false;
@@ -3891,6 +3964,9 @@ namespace MoonlightWmpHost
                     _workerActive = false;
                     _worker = null;
                     _activeSessionId = 0;
+                    _activeSessionAppId = null;
+                    _activeSessionRemotePort = null;
+                    _lastSurroundUpmixAvailabilityStatus = -1;
                     _stopRequested = false;
                     _statsEnabled = false;
                     _statsSnapshotPending = false;
@@ -3907,8 +3983,6 @@ namespace MoonlightWmpHost
                 Event(appId, remotePort, "wmpDiagnosticReady", null);
                 Log.Info("WMP_LIFECYCLE session_worker_bookkeeping_cleared");
                 App.RequestExitAfterSession();
-                _activeSessionAppId = null;
-                _activeSessionRemotePort = null;
                 Log.Info("WMP_LIFECYCLE session_worker_finally_complete");
             }
         }

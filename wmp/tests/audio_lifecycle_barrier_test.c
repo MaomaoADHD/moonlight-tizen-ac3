@@ -275,6 +275,10 @@ void ml_engine_notify_surround_upmix_applied(uint64_t request_id, int enabled, i
     g_upmix_notify_enabled = enabled;
     g_upmix_notify_success = success;
 }
+void ml_engine_notify_surround_upmix_status(int status)
+{
+    (void)status;
+}
 
 
 #include "../engine/mlclient/audio_opus.c"

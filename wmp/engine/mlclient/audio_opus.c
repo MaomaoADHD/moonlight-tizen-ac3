@@ -71,12 +71,18 @@ static int audio_set_opus_eac3_upmix(int enabled)
 
 /* Publish one active FFmpeg converter and the function that controls its filter.
  * The setter pointer is the authoritative active-conversion flag. */
+static void audio_notify_surround_upmix_status(void)
+{
+    ml_engine_notify_surround_upmix_status(AudEsplus_GetSurroundUpmixStatus());
+}
+
 static void audio_publish_ffmpeg_conversion(
     int input_channels, int output_channels, int (*upmix_setter)(int))
 {
     __atomic_store_n(&s_ffmpeg_input_channels, input_channels, __ATOMIC_RELAXED);
     __atomic_store_n(&s_ffmpeg_output_channels, output_channels, __ATOMIC_RELAXED);
     __atomic_store_n(&s_ffmpeg_upmix_setter, upmix_setter, __ATOMIC_RELEASE);
+    audio_notify_surround_upmix_status();
 }
 
 static void audio_clear_ffmpeg_conversion(void)
@@ -84,6 +90,7 @@ static void audio_clear_ffmpeg_conversion(void)
     __atomic_store_n(&s_ffmpeg_upmix_setter, (int (*)(int))0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_ffmpeg_input_channels, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&s_ffmpeg_output_channels, 0, __ATOMIC_RELAXED);
+    audio_notify_surround_upmix_status();
 }
 
 static int audio_ffmpeg_conversion_active(void)
@@ -869,6 +876,7 @@ static void audio_surround_upmix_complete(uint64_t request_id, int success)
         int previous = __atomic_load_n(&s_surround_upmix_previous_enabled, __ATOMIC_ACQUIRE);
         audio_apply_upmix_state(previous, previous);
     }
+    audio_notify_surround_upmix_status();
     ml_engine_notify_surround_upmix_applied(request_id, enabled, success);
 }
 
@@ -1298,6 +1306,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     /* s_channel_count is the negotiated host input count here, before any
      * output routing or FFmpeg conversion is selected. */
     __atomic_store_n(&s_host_input_channels, s_channel_count, __ATOMIC_RELEASE);
+    audio_notify_surround_upmix_status();
 
     /* Native PulseAudio mode decodes whichever codec the host negotiated to
      * PCM and deliberately omits an audio track from ESPlus. */

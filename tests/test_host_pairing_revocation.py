@@ -87,6 +87,13 @@ class HostPairingRevocationTests(unittest.TestCase):
         self.assertNotIn("host.paired =", initial_refresh)
         self.assertNotIn("host.online =", initial_refresh)
 
+    def test_refresh_apps_requires_online_and_paired_host(self):
+        start = PLATFORM.index("id: 'refreshApps-' + host.hostname")
+        end = PLATFORM.index("id: 'wakeHost-' + host.hostname", start)
+        refresh_option = PLATFORM[start:end]
+        self.assertIn("disabled: !host.online || !host.paired,", refresh_option)
+        self.assertNotIn("disabled: !host.online,", refresh_option)
+
     def test_existing_indicator_renders_unpaired_as_lock_and_offline_as_power_off(self):
         start = PLATFORM.index("function updateHostStatusIndicator(host)")
         end = PLATFORM.index("function beginBackgroundPollingOfHost", start)

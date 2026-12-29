@@ -3693,7 +3693,7 @@ function hostMenuDialog(host) {
       'data-i18n': 'Refresh apps',
       text: t('Refresh apps'),
       icon: 'refresh',
-      disabled: !host.online,
+      disabled: !host.online || !host.paired,
       action: function() {
         // Refresh the list of apps for the target host
         snackbarLogLong('Refreshing the list of %1$s applications...', host.hostname);
@@ -8946,13 +8946,29 @@ window.getCachedSurroundUpmixEnabled = function() {
   return (surroundUpmixLastStatus & 4) !== 0;
 };
 
+// Backend notifications update the session cache. Bit 0 means the negotiated
+// input has at least six channels; bit 1 means FFmpeg upmix control is available.
+window.updateCachedSurroundUpmixStatus = function(status) {
+  status = Number(status);
+  if (!isFinite(status)) return;
+  var wasAvailable = (surroundUpmixLastStatus & 2) !== 0;
+  var isAvailable = (status & 2) !== 0;
+  if (wasAvailable && !isAvailable) {
+    ++surroundUpmixRequestGeneration;
+    surroundUpmixRequestPending = false;
+    surroundUpmixLastStatus &= ~4;
+  }
+  surroundUpmixLastStatus = (surroundUpmixLastStatus & 4) | (status & 3);
+  if (!isAvailable) surroundUpmixLastStatus &= ~4;
+  updateSurroundUpmixButton();
+};
+
 function getStreamMenuOptions(surroundStatus, requestedAudioConfig) {
-  var multichannelRequested = requestedAudioConfig === '51Surround' ||
-    requestedAudioConfig === '71Surround';
+  var multichannelInput = (surroundStatus & 1) !== 0;
   var supportsSurroundUpmixControl = isNativeApplicationBackendRequired() ||
     window._activeStreamingEngine === 'ESPLUSPLAYER' ||
     window._activeStreamingEngine === 'EMSS';
-  var showSurroundUpmix = supportsSurroundUpmixControl && multichannelRequested;
+  var showSurroundUpmix = supportsSurroundUpmixControl && multichannelInput;
   return [
     { group: 'keys', icon: 'keyboard', option: sendKeysMenuOption('streamMenuSendWin', 'WIN', [0x5B]) },
     { group: 'keys', icon: 'keyboard', option: sendKeysMenuOption('streamMenuSendAltTab', 'ALT + TAB', [0xA4, 0x09]) },
@@ -8980,7 +8996,7 @@ function getStreamMenuOptions(surroundStatus, requestedAudioConfig) {
       option: {
         id: 'streamMenuToggleSurroundUpmix',
         text: t((surroundStatus & 4) ? 'Disable surround upmix' : 'Enable surround upmix'),
-        disabled: surroundUpmixRequestPending,
+        disabled: surroundUpmixRequestPending || !(surroundStatus & 2),
         action: function() {
           var enable = !(surroundStatus & 4);
           return setSurroundUpmixEnabled(enable).then(function(result) {
@@ -9010,7 +9026,7 @@ function getStreamMenuOptions(surroundStatus, requestedAudioConfig) {
 function updateSurroundUpmixButton() {
   var button = $('#streamMenuToggleSurroundUpmix');
   if (!button.length) return;
-  var disabled = surroundUpmixRequestPending;
+  var disabled = surroundUpmixRequestPending || !(surroundUpmixLastStatus & 2);
   button.prop('disabled', disabled).attr('aria-disabled', disabled ? 'true' : 'false');
   if (!surroundUpmixRequestPending) {
     button.find('.stream-menu-option__label').text(t(
@@ -9019,6 +9035,9 @@ function updateSurroundUpmixButton() {
 }
 
 function setSurroundUpmixEnabled(enabled) {
+  if (!(surroundUpmixLastStatus & 2)) {
+    return Promise.reject(new Error('Surround upmix is unavailable in this session.'));
+  }
   if (surroundUpmixRequestPending) {
     return Promise.reject(new Error('A surround upmix request is already pending.'));
   }

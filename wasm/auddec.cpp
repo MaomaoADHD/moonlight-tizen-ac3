@@ -84,17 +84,31 @@ static bool SetOpusDolbyTranscoderUpmixEnabled(bool enabled, uint64_t requestTok
   return true;
 }
 
+static void NotifySurroundUpmixStatus();
+
 static void PublishFfmpegAudioConversion(
     int inputChannels, int outputChannels, FfmpegUpmixSetter upmixSetter) {
   s_FfmpegAudioInputChannels.store(inputChannels, std::memory_order_relaxed);
   s_FfmpegAudioOutputChannels.store(outputChannels, std::memory_order_relaxed);
   s_FfmpegUpmixSetter.store(upmixSetter, std::memory_order_release);
+  NotifySurroundUpmixStatus();
+}
+
+static void NotifySurroundUpmixStatus() {
+  if (g_Instance == nullptr) return;
+  int status = 0;
+  if (s_AudioBackend == AudioBackend::Emss &&
+      s_HostAudioInputChannels.load(std::memory_order_acquire) >= 6) status |= 1;
+  if (AudDecIsSurroundUpmixAvailable()) status |= 2;
+  if (g_Instance->IsSurroundUpmixEnabled()) status |= 4;
+  PostToJsAsync("SurroundUpmixStatusMsg: " + std::to_string(status));
 }
 
 static void ClearFfmpegAudioConversion() {
   s_FfmpegUpmixSetter.store(nullptr, std::memory_order_release);
   s_FfmpegAudioInputChannels.store(0, std::memory_order_relaxed);
   s_FfmpegAudioOutputChannels.store(0, std::memory_order_relaxed);
+  NotifySurroundUpmixStatus();
 }
 
 #if MOONLIGHT_DEBUG_MODE
@@ -556,6 +570,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
   // Latch the audio backend selected for this streaming session
   s_AudioBackend = g_Instance->m_AudioBackend;
+  NotifySurroundUpmixStatus();
 
   // Skip initializing audio decoders when the audio output is disabled, as every audio packet is discarded
   if (s_AudioBackend == AudioBackend::Disabled) {

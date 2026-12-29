@@ -2844,6 +2844,14 @@ var handlePromiseMessage = function(callbackId, type, msg) {
  * @return {void}
  */
 function handleMessage(msg) {
+  var surroundUpmixStatusPrefix = 'SurroundUpmixStatusMsg: ';
+  if (msg.indexOf(surroundUpmixStatusPrefix) === 0) {
+    var surroundUpmixStatus = parseInt(msg.substring(surroundUpmixStatusPrefix.length), 10);
+    if (isFinite(surroundUpmixStatus) &&
+        typeof window.updateCachedSurroundUpmixStatus === 'function')
+      window.updateCachedSurroundUpmixStatus(surroundUpmixStatus);
+    return;
+  }
   if (msg.indexOf('NetworkTestProgressMsg: ') === 0) {
     var networkTestMessage = msg.substring('NetworkTestProgressMsg: '.length);
     var networkTestSeparator = networkTestMessage.indexOf('|');

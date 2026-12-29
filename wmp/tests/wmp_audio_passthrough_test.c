@@ -52,6 +52,10 @@ void ml_engine_notify_surround_upmix_applied(uint64_t request_id, int enabled, i
     (void)enabled;
     (void)success;
 }
+void ml_engine_notify_surround_upmix_status(int status)
+{
+    (void)status;
+}
 static int g_video_renderer_error_count;
 void LiReportVideoRendererError(void) { ++g_video_renderer_error_count; }
 
