@@ -214,8 +214,8 @@ int main() {
     assert(saturationWorker.Submit(MakeInput(i)));
   }
   std::this_thread::sleep_for(10ms);
-  const int queuedUtilization = saturationWorker.GetBufferUtilizationPercent();
-  assert(queuedUtilization == 100);
+  const int saturationUtilization = saturationWorker.GetBufferUtilizationPercent();
+  assert(saturationUtilization == 100);
   assert(saturationWorker.GetStatistics().inputDroppedCapacity == 6);
   releaseDelivery.store(true, std::memory_order_release);
   assert(WaitUntil([&] { return saturationState->delivered.load() == 3; }));
