@@ -22,6 +22,18 @@ function remoteControllerHandler(e) {
   if (window._streamTransitionHiddenForSession === true && isDialogOpen !== true && window._activeStreamingEngine === 'ESPLUSPLAYER' &&
       window.ESPlusPlayerTransport &&
       typeof window.ESPlusPlayerTransport.sendKey === 'function') {
+    // WMP forwards physical KeyboardEvents itself. Their keyCodes can collide
+    // with Samsung remote codes (Space=32, Enter=13, arrows=37-40); only
+    // events without a physical code belong to the TV remote handler.
+    if (e.code && e.code !== 'Unidentified' && (
+        keyCode === tvKey.KEY_UP || keyCode === tvKey.KEY_DOWN ||
+        keyCode === tvKey.KEY_LEFT || keyCode === tvKey.KEY_RIGHT ||
+        keyCode === tvKey.KEY_ENTER || keyCode === tvKey.KEY_REMOTE_ENTER ||
+        keyCode === tvKey.KEY_RETURN
+    )) {
+      return;
+    }
+
     let virtualKey = 0;
     switch (keyCode) {
       case tvKey.KEY_UP: virtualKey = 0x26; break;
