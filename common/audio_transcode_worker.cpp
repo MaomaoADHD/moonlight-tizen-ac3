@@ -3,6 +3,33 @@
 #include <algorithm>
 #include <utility>
 
+namespace {
+template <typename Function>
+bool InvokeBoolWithExceptionFallback(Function&& function) {
+#if defined(__cpp_exceptions)
+  try {
+    return function();
+  } catch (...) {
+    return false;
+  }
+#else
+  return function();
+#endif
+}
+
+template <typename Function>
+void InvokeVoidWithExceptionFallback(Function&& function) {
+#if defined(__cpp_exceptions)
+  try {
+    function();
+  } catch (...) {
+  }
+#else
+  function();
+#endif
+}
+} // namespace
+
 AudioTranscodeWorker::AudioTranscodeWorker(
     std::unique_ptr<AudioTranscodeProcessor> processor, Delivery delivery,
     Completion completion, Retirement retirement) {
@@ -24,12 +51,8 @@ bool AudioTranscodeWorker::Start() {
   auto state = m_State;
   std::lock_guard<std::mutex> lock(state->mutex);
   if (state->started || !state->processor || !state->delivery) return false;
-  bool initialized = false;
-  try {
-    initialized = state->processor->Initialize();
-  } catch (...) {
-    initialized = false;
-  }
+  const bool initialized = InvokeBoolWithExceptionFallback(
+      [&] { return state->processor->Initialize(); });
   if (!initialized) return false;
   state->started = true;
   state->accepting = true;
@@ -59,16 +82,12 @@ void AudioTranscodeWorker::Stop() {
   }
 
   if (processor) {
-    try {
-      processor->Cleanup();
-    } catch (...) {
-    }
+    InvokeVoidWithExceptionFallback([&] { processor->Cleanup(); });
     processor.reset();
   }
-  try {
+  InvokeVoidWithExceptionFallback([&] {
     if (retirement) retirement(statistics);
-  } catch (...) {
-  }
+  });
   {
     std::lock_guard<std::mutex> lock(state->mutex);
     state->retirementComplete = true;
@@ -105,13 +124,10 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
 
   bool success = true;
   if (generationChanged) {
-    bool initialized = false;
-    try {
+    const bool initialized = InvokeBoolWithExceptionFallback([&] {
       processor->Cleanup();
-      initialized = processor->Initialize();
-    } catch (...) {
-      initialized = false;
-    }
+      return processor->Initialize();
+    });
     std::lock_guard<std::mutex> statsLock(state->mutex);
     if (initialized) ++state->statistics.generationResets;
     else ++state->statistics.generationResetFailures;
@@ -129,12 +145,8 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
 
     std::vector<AudioTranscodeOutput> output;
     const auto processStart = Clock::now();
-    bool processed = false;
-    try {
-      processed = processor->Process(input, output);
-    } catch (...) {
-      processed = false;
-    }
+    const bool processed = InvokeBoolWithExceptionFallback(
+        [&] { return processor->Process(input, output); });
     const auto processEnd = Clock::now();
     const auto processUs = std::chrono::duration_cast<std::chrono::microseconds>(
         processEnd - processStart).count();
@@ -160,12 +172,8 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
         if (packet.generation == 0) packet.generation = input.generation;
 
         const auto deliveryStart = Clock::now();
-        bool delivered = false;
-        try {
-          delivered = delivery(std::move(packet));
-        } catch (...) {
-          delivered = false;
-        }
+        const bool delivered = InvokeBoolWithExceptionFallback(
+            [&] { return delivery(std::move(packet)); });
         const auto deliveryEnd = Clock::now();
         const auto deliveryUs =
             std::chrono::duration_cast<std::chrono::microseconds>(
