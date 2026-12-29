@@ -782,12 +782,10 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 }
 
 void MoonlightInstance::AudDecCleanup(void) {
-  ClearAudioRetryQueue();
   AudDecCompleteSurroundUpmixRequest(false);
   if (g_Instance != nullptr)
     g_Instance->m_SurroundUpmixEnabled.store(false, std::memory_order_release);
   s_HostAudioInputChannels.store(0, std::memory_order_release);
-  ClearFfmpegAudioConversion();
   auto transcodeWorker = std::atomic_exchange_explicit(
     &s_OpusDolbyWorker, std::shared_ptr<AudioTranscodeWorker>{},
     std::memory_order_acq_rel);
@@ -796,6 +794,10 @@ void MoonlightInstance::AudDecCleanup(void) {
     &s_OpusPcmWorker, std::shared_ptr<AudioTranscodeWorker>{},
     std::memory_order_acq_rel);
   if (pcmWorker) pcmWorker->Stop();
+  // Stop all synchronous FFmpeg submissions before clearing retry packets or
+  // changing the session's 100/200ms route-dependent FIFO budget.
+  ClearAudioRetryQueue();
+  ClearFfmpegAudioConversion();
   std::atomic_store_explicit(&s_OpusPcmControl,
     std::shared_ptr<OpusPcmTranscodeControl>{}, std::memory_order_release);
   std::atomic_store_explicit(
