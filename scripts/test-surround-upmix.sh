@@ -234,6 +234,7 @@ c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
     $(pkg-config --static --cflags --libs opus) \
     -lm -pthread
 
+# The PCM path also verifies that a later Submit is delivered synchronously after an idle gap.
 "$PCM_WORKER_TEST_BINARY"
 echo "PASS: real FFmpeg Opus -> PCM decoder runs synchronously on the Submit caller"
 
