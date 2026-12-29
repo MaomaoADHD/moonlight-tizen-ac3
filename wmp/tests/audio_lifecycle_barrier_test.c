@@ -254,6 +254,7 @@ void VidEsplus_NotifyAudioQueued(void) {}
 #include "../engine/mlclient/mlengine.h"
 
 int dolby_pcm_decoder_set_upmix_enabled(int enabled) { (void)enabled; return 0; }
+int wmp_opus_eac3_worker_set_upmix_enabled(int enabled) { (void)enabled; return 0; }
 int dolby_pcm_decoder_init_opus(const void *config, int channels)
 { (void)config; (void)channels; return -1; }
 int dolby_pcm_decoder_init_pulseaudio(int eac3, int channels, int rate)
