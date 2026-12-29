@@ -24,10 +24,6 @@ using TimeStamp = samsung::wasm::Seconds;
 
 static constexpr TimeStamp kAudioBufferMargin = 100ms;
 
-// Shared age budget for FFmpeg-backed packet-decoupling workers.
-// AudDecInit creates this configuration once per session and passes it unchanged.
-static constexpr std::chrono::milliseconds kAudioTranscodeWorkerMaxAge{500};
-
 // Number of decoded frames kept in the Web Audio slot pool. Frames are handed to the main
 // thread by pointer, so a slot must stay untouched long enough for the scheduler to read it.
 // The pool covers well over a second of audio, because a slot that is overwritten before the
@@ -97,21 +93,6 @@ static void ClearFfmpegAudioConversion() {
   s_FfmpegAudioOutputChannels.store(0, std::memory_order_relaxed);
 }
 
-int AudDecGetTranscodeBufferUsagePercent() {
-  int utilization = -1;
-  auto dolbyWorker = std::atomic_load_explicit(
-    &s_OpusDolbyWorker, std::memory_order_acquire);
-  if (dolbyWorker) {
-    utilization = dolbyWorker->GetBufferUtilizationPercent();
-  }
-  auto pcmWorker = std::atomic_load_explicit(
-    &s_OpusPcmWorker, std::memory_order_acquire);
-  if (pcmWorker) {
-    utilization = std::max(utilization, pcmWorker->GetBufferUtilizationPercent());
-  }
-  return utilization;
-}
-
 #if MOONLIGHT_DEBUG_MODE
 static void LogAudioTranscodeDiagnostics(
     const OpusDolbyTranscodeDiagnostics& d) {
@@ -156,32 +137,20 @@ static void LogAudioTranscodeDiagnostics(
 
 static void LogAudioTranscodeWorkerStatistics(
     const char* route, const AudioTranscodeWorker::Statistics& stats) {
-  // One summary per retired session makes real-device measurements available
-  // without polling or introducing work on the receive thread.
   emscripten_log(EM_LOG_CONSOLE,
-    "Audio transcode %s: input accepted=%llu processed=%llu dropped(capacity=%llu age=%llu); "
-    "output produced=%llu delivered=%llu dropped(age=%llu generation=%llu); "
+    "Audio transcode %s: input processed=%llu; output produced=%llu delivered=%llu; "
     "failures(process=%llu delivery=%llu); generation resets=%llu reset failures=%llu; "
-    "max input age=%llu us, FFmpeg=%llu us, output age=%llu us, EMSS append=%llu us, "
-    "source-to-append-complete=%llu us",
+    "max FFmpeg=%llu us, EMSS append=%llu us",
     route,
-    static_cast<unsigned long long>(stats.inputAccepted),
     static_cast<unsigned long long>(stats.inputProcessed),
-    static_cast<unsigned long long>(stats.inputDroppedCapacity),
-    static_cast<unsigned long long>(stats.inputDroppedAge),
     static_cast<unsigned long long>(stats.outputProduced),
     static_cast<unsigned long long>(stats.outputDelivered),
-    static_cast<unsigned long long>(stats.outputDroppedAge),
-    static_cast<unsigned long long>(stats.outputDroppedGeneration),
     static_cast<unsigned long long>(stats.processingFailures),
     static_cast<unsigned long long>(stats.deliveryFailures),
     static_cast<unsigned long long>(stats.generationResets),
     static_cast<unsigned long long>(stats.generationResetFailures),
-    static_cast<unsigned long long>(stats.maxInputAgeAtProcessStartUs),
     static_cast<unsigned long long>(stats.maxProcessDurationUs),
-    static_cast<unsigned long long>(stats.maxOutputAgeAtDeliveryStartUs),
-    static_cast<unsigned long long>(stats.maxDeliveryDurationUs),
-    static_cast<unsigned long long>(stats.maxInputToDeliveryCompleteUs));
+    static_cast<unsigned long long>(stats.maxDeliveryDurationUs));
 }
 
 bool AudDecIsSurroundUpmixAvailable() {
@@ -368,11 +337,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     s_sampleRate = 48000;
     s_samplesPerFrame = opusConfig->samplesPerFrame;
     s_frameDuration = FrameDuration(opusConfig->samplesPerFrame, opusConfig->sampleRate);
-    const AudioTranscodeWorker::Limits workerLimits{
-      std::chrono::duration_cast<std::chrono::microseconds>(
-        kAudioTranscodeWorkerMaxAge),
-      std::chrono::duration_cast<std::chrono::microseconds>(s_frameDuration)
-    };
 
     OpusDolbyTranscodeProcessor::Configuration processorConfig;
     processorConfig.opus = *opusConfig;
@@ -429,7 +393,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
         }
         return appended && context->IsValid();
       },
-      workerLimits,
       AudioTranscodeWorker::Completion{},
 #if MOONLIGHT_DEBUG_MODE
       [transcoderDiagnostics](const AudioTranscodeWorker::Statistics& stats) {
@@ -562,11 +525,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
         g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire));
       std::atomic_store_explicit(&s_OpusPcmControl, control, std::memory_order_release);
       auto outputBytes = g_Instance->m_AudioBytesOutput;
-      const AudioTranscodeWorker::Limits limits{
-        std::chrono::duration_cast<std::chrono::microseconds>(
-          kAudioTranscodeWorkerMaxAge),
-        std::chrono::duration_cast<std::chrono::microseconds>(s_frameDuration)
-      };
       auto worker = std::make_shared<AudioTranscodeWorker>(
         std::make_unique<OpusPcmTranscodeProcessor>(config, control),
         [resources, contextSlot, outputBytes](AudioTranscodeOutput&& output) {
@@ -585,7 +543,6 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
           if (appended) SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(output.data.size()));
           return appended && context->IsValid();
         },
-        limits,
         AudioTranscodeWorker::Completion{},
         [](const AudioTranscodeWorker::Statistics& stats) {
           LogAudioTranscodeWorkerStatistics("Opus->PCM", stats);
