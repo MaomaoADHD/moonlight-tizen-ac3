@@ -1080,6 +1080,14 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     line-height: 1.25;
     white-space: normal;
 }
+
+/* Keep the TV-Store icon aligned with its label and visually separated. */
+#updateInTvStore .update-tv-store-icon {
+    font-size: 21px;
+    line-height: 1;
+    vertical-align: middle;
+    margin-right: 8px;
+}
 /* Keep the navigation guide and dynamic warnings within the viewport as well. */
 #navGuideDialog,
 #warningDialog {
