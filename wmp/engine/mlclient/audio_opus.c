@@ -198,8 +198,14 @@ static void audio_metadata_callbacks_wait_drained(void)
  * subsequent audio callbacks; it never blocks the transport callback waiting
  * for ESPlus capacity.
  */
-#define AUDIO_PENDING_MAX_DURATION_NS 100000000ull
 #define AUDIO_PENDING_RETRY_BUDGET 16u
+
+/* Keep the same retry FIFO policy, with twice the duration budget whenever
+ * this session routes audio through an FFmpeg converter. */
+static uint64_t audio_pending_max_duration_ns(void)
+{
+    return audio_ffmpeg_conversion_active() ? 200000000ull : 100000000ull;
+}
 
 typedef struct audio_pending_packet {
     wmp_esplus_packet_t packet;
@@ -370,7 +376,7 @@ static void audio_diag_report(int force)
     MLT_DIAG("audio_fifo queue pending_packets=%u pending_bytes=%zu pending_duration_ms=%llu duration_limit_ms=%llu retry_budget=%u peak_packets=%u peak_bytes=%zu peak_duration_ms=%llu enqueued=%llu dropped=%llu cleared=%llu first_input_ms=%lld first_success_ms=%lld last_status=%d last_raw=%d codec_candidate=%d codec_active=%d",
         queued_packets, queued_bytes,
         (unsigned long long)(queued_duration_ns / 1000000ull),
-        (unsigned long long)(AUDIO_PENDING_MAX_DURATION_NS / 1000000ull),
+        (unsigned long long)(audio_pending_max_duration_ns() / 1000000ull),
         AUDIO_PENDING_RETRY_BUDGET,
         snapshot.max_queue_packets, snapshot.max_queue_bytes,
         (unsigned long long)(snapshot.max_queue_duration_ns / 1000000ull),
@@ -429,15 +435,15 @@ static int audio_pending_enqueue_locked(const wmp_esplus_packet_t *packet,
     int was_empty = s_audio_pending_head == NULL;
     if (!packet || !packet->data || packet->size == 0 ||
         packet->duration_ns == 0 ||
-        packet->duration_ns > AUDIO_PENDING_MAX_DURATION_NS ||
-        s_audio_pending_duration_ns > AUDIO_PENDING_MAX_DURATION_NS ||
+        packet->duration_ns > audio_pending_max_duration_ns() ||
+        s_audio_pending_duration_ns > audio_pending_max_duration_ns() ||
         packet->duration_ns >
-            AUDIO_PENDING_MAX_DURATION_NS - s_audio_pending_duration_ns) {
+            audio_pending_max_duration_ns() - s_audio_pending_duration_ns) {
         ++s_audio_fifo_diag.queue_dropped;
         ALOG("audio retry queue duration limit/invalid packet; dropping newest packet (queued_ms=%llu packet_ms=%llu limit_ms=%llu)\n",
              (unsigned long long)(s_audio_pending_duration_ns / 1000000ull),
              (unsigned long long)(packet ? packet->duration_ns / 1000000ull : 0),
-             (unsigned long long)(AUDIO_PENDING_MAX_DURATION_NS / 1000000ull));
+             (unsigned long long)(audio_pending_max_duration_ns() / 1000000ull));
         return -1;
     }
     entry = calloc(1, sizeof(*entry));
@@ -496,9 +502,9 @@ static void audio_pending_overflow_promote_locked(void)
     uint64_t clock_pts_ns;
 
     if (!entry ||
-        entry->packet.duration_ns > AUDIO_PENDING_MAX_DURATION_NS ||
+        entry->packet.duration_ns > audio_pending_max_duration_ns() ||
         s_audio_pending_duration_ns >
-            AUDIO_PENDING_MAX_DURATION_NS - entry->packet.duration_ns)
+            audio_pending_max_duration_ns() - entry->packet.duration_ns)
         return;
 
     was_empty = s_audio_pending_head == NULL;
@@ -637,10 +643,10 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet, uint32_t co
         ++s_audio_fifo_diag.queue_dropped;
         wake_worker = 1;
     } else if (packet->duration_ns != 0 &&
-               packet->duration_ns <= AUDIO_PENDING_MAX_DURATION_NS &&
-               s_audio_pending_duration_ns <= AUDIO_PENDING_MAX_DURATION_NS &&
+               packet->duration_ns <= audio_pending_max_duration_ns() &&
+               s_audio_pending_duration_ns <= audio_pending_max_duration_ns() &&
                packet->duration_ns >
-                   AUDIO_PENDING_MAX_DURATION_NS - s_audio_pending_duration_ns) {
+                   audio_pending_max_duration_ns() - s_audio_pending_duration_ns) {
         /* Keep one deferred current packet outside the 100 ms FIFO budget.
          * It is promoted only after an older packet retires; if that retry
          * remains blocked, the deferred packet is dropped. */
