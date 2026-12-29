@@ -295,7 +295,8 @@ async function main() {
   }
   const dialogIds = [
     'localAudioTestBtn', 'localAudioTestDialog', 'localAudioTestOverlay',
-    'selectLocalAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop',
+    'selectLocalAudioTestCodec', 'localAudioTestInfo', 'localAudioTestInfoPanel',
+    'localAudioTestPlay', 'localAudioTestStop',
     'localAudioTestClose', 'localAudioTestSpinner', 'localAudioTestSpinnerOverlay',
     'localAudioTestAudioWarning', 'localAudioTestError'
   ];
