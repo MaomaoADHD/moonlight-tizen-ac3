@@ -15,6 +15,7 @@
 #include <emscripten.h>
 
 #include "samsung/wasm/elementary_media_packet.h"
+#include "samsung/wasm/operation_result.h"
 #include "dolby_decoder.hpp"
 #include "../moonlight-common-c/src/SurroundUpmixAvailability.h"
 
