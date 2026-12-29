@@ -1061,6 +1061,9 @@ static bool test_audio_pending_duration_limit(void)
     int saved_pts_initialized, saved_pts_rebase_to_clock;
     uint8_t *large_payload = NULL;
     bool ok = true;
+    int (*saved_upmix_setter)(int) = __atomic_load_n(&s_ffmpeg_upmix_setter, __ATOMIC_ACQUIRE);
+    int saved_ffmpeg_input_channels = __atomic_load_n(&s_ffmpeg_input_channels, __ATOMIC_RELAXED);
+    int saved_ffmpeg_output_channels = __atomic_load_n(&s_ffmpeg_output_channels, __ATOMIC_RELAXED);
 
     memset(&packet, 0, sizeof(packet));
     packet.type = WMP_ESPLUS_STREAM_AUDIO;
@@ -1155,6 +1158,12 @@ static bool test_audio_pending_duration_limit(void)
     s_audio_pending_pts_initialized = saved_pts_initialized;
     s_audio_pending_pts_rebase_to_clock = saved_pts_rebase_to_clock;
     pthread_mutex_unlock(&s_audio_pending_lock);
+    if (saved_upmix_setter != NULL) {
+        audio_publish_ffmpeg_conversion(saved_ffmpeg_input_channels,
+            saved_ffmpeg_output_channels, saved_upmix_setter);
+    } else {
+        audio_clear_ffmpeg_conversion();
+    }
     return ok;
 }
 
