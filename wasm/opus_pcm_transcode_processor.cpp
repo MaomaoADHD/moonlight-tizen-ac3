@@ -89,8 +89,6 @@ bool OpusPcmTranscodeProcessor::Process(
     deferUpmixRequest ? 0 : m_Control->GetRequestToken();
   const bool upmixRequestAccepted =
     !deferUpmixRequest && m_Control->IsRequestAccepted();
-
-  }
   if (!m_HaveOutputPts) {
     m_NextOutputPtsUs = input.ptsUs;
     m_HaveOutputPts = true;
