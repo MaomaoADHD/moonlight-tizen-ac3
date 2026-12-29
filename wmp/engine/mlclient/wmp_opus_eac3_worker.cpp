@@ -213,9 +213,7 @@ std::shared_ptr<WmpOpusDolbyTranscodeProcessor::Control> s_Control;
 } // namespace
 
 extern "C" int wmp_opus_eac3_worker_start(
-    const void* opusConfiguration, int outputChannels,
-    uint32_t inputMaxAgeUs) {
-  (void)inputMaxAgeUs;
+    const void* opusConfiguration, int outputChannels) {
   if (opusConfiguration == nullptr) return -1;
   const auto* opus =
       static_cast<const OPUS_MULTISTREAM_CONFIGURATION*>(opusConfiguration);
