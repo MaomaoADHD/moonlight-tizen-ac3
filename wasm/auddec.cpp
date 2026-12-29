@@ -326,31 +326,58 @@ static bool AppendAudioPacket(
     }
   };
 
+  auto appendResult = [](samsung::wasm::ElementaryMediaTrack* target,
+                         const samsung::wasm::ElementaryMediaPacket& value) {
+    return target->AppendPacket(value).operation_result;
+  };
+  auto isRetryable = [](samsung::wasm::OperationResult result) {
+    return result == samsung::wasm::OperationResult::kAppendBufferFull ||
+        result == samsung::wasm::OperationResult::kAppendInvalidTrackState;
+  };
+
   unsigned retries = 0;
   while (!s_AudioRetryQueue.empty() && retries < kAudioRetryBudget) {
     auto& pending = s_AudioRetryQueue.front();
     pending.packet.data = pending.payload.data();
-    if (!pending.track->AppendPacket(pending.packet)) {
+    const auto result = appendResult(pending.track, pending.packet);
+    ++retries;
+    if (result == samsung::wasm::OperationResult::kSuccess) {
+      recordAccepted(pending);
+      s_AudioRetryDurationNs -= pending.durationNs;
+      s_AudioRetryQueue.pop_front();
+      PromoteAudioRetryOverflowLocked();
+      continue;
+    }
+    if (isRetryable(result)) {
       // Match WMP: a blocked retry drops the one deferred overflow packet,
       // but retains the bounded FIFO head for the next callback.
       DropAudioRetryOverflowLocked();
       break;
     }
-    recordAccepted(pending);
+    if (result == samsung::wasm::OperationResult::kAppendIgnored) {
+      // A stale Samsung session must never be replayed into the new track.
+      ClearAudioRetryQueueLocked();
+      return false;
+    }
+
+    // Permanent append errors discard that packet; newer packets may proceed.
     s_AudioRetryDurationNs -= pending.durationNs;
     s_AudioRetryQueue.pop_front();
     PromoteAudioRetryOverflowLocked();
-    ++retries;
   }
 
   // If older packets remain, preserve FIFO order by queueing this newer one.
   // Otherwise try direct delivery before allocating a retry copy.
   if (s_AudioRetryQueue.empty() && !s_AudioRetryOverflowValid &&
-      retries < kAudioRetryBudget && track->AppendPacket(packet)) {
-    if (outputBytes) {
-      SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.data_size));
+      retries < kAudioRetryBudget) {
+    const auto result = appendResult(track, packet);
+    if (result == samsung::wasm::OperationResult::kSuccess) {
+      if (outputBytes) {
+        SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.data_size));
+      }
+      return true;
     }
-    return true;
+    if (!isRetryable(result)) return false;
   }
 
   const uint64_t limitNs = AudioRetryDurationLimitNs();
