@@ -235,6 +235,8 @@ struct PendingEmssAudioPacket {
 
 std::mutex s_AudioRetryMutex;
 std::deque<PendingEmssAudioPacket> s_AudioRetryQueue;
+PendingEmssAudioPacket s_AudioRetryOverflow;
+bool s_AudioRetryOverflowValid = false;
 uint64_t s_AudioRetryDurationNs = 0;
 
 static uint64_t AudioRetryDurationLimitNs() {
@@ -242,8 +244,25 @@ static uint64_t AudioRetryDurationLimitNs() {
       ? kAudioRetryFfmpegLimitNs : kAudioRetryDirectLimitNs;
 }
 
+static void DropAudioRetryOverflowLocked() {
+  s_AudioRetryOverflow = PendingEmssAudioPacket{};
+  s_AudioRetryOverflowValid = false;
+}
+
+static void PromoteAudioRetryOverflowLocked() {
+  if (!s_AudioRetryOverflowValid) return;
+  const uint64_t limitNs = AudioRetryDurationLimitNs();
+  if (s_AudioRetryOverflow.durationNs > limitNs ||
+      s_AudioRetryDurationNs > limitNs - s_AudioRetryOverflow.durationNs) return;
+  s_AudioRetryDurationNs += s_AudioRetryOverflow.durationNs;
+  s_AudioRetryQueue.push_back(std::move(s_AudioRetryOverflow));
+  s_AudioRetryOverflow = PendingEmssAudioPacket{};
+  s_AudioRetryOverflowValid = false;
+}
+
 static void ClearAudioRetryQueueLocked() {
   s_AudioRetryQueue.clear();
+  DropAudioRetryOverflowLocked();
   s_AudioRetryDurationNs = 0;
 }
 
@@ -279,16 +298,19 @@ static bool AppendAudioPacket(
 
   std::lock_guard<std::mutex> lock(s_AudioRetryMutex);
   // A queue must never carry packets across track resources or generations.
-  if (!s_AudioRetryQueue.empty()) {
-    const auto& head = s_AudioRetryQueue.front();
-    auto headContext = head.contextSlot
-        ? std::atomic_load_explicit(head.contextSlot.get(), std::memory_order_acquire)
+  if (!s_AudioRetryQueue.empty() || s_AudioRetryOverflowValid) {
+    const auto& oldest = !s_AudioRetryQueue.empty()
+        ? s_AudioRetryQueue.front() : s_AudioRetryOverflow;
+    auto oldestContext = oldest.contextSlot
+        ? std::atomic_load_explicit(oldest.contextSlot.get(), std::memory_order_acquire)
         : std::shared_ptr<AudioEmssTrackContext>{};
-    if (head.owner.get() != owner.get() || head.track != track ||
-        !headContext || headContext != context || !headContext->IsValid()) {
+    if (oldest.owner.get() != owner.get() || oldest.track != track ||
+        !oldestContext || oldestContext != context || !oldestContext->IsValid()) {
       ClearAudioRetryQueueLocked();
     }
   }
+
+  PromoteAudioRetryOverflowLocked();
 
   auto recordAccepted = [](const PendingEmssAudioPacket& entry) {
     if (entry.outputBytes) {
@@ -301,17 +323,23 @@ static bool AppendAudioPacket(
   while (!s_AudioRetryQueue.empty() && retries < kAudioRetryBudget) {
     auto& pending = s_AudioRetryQueue.front();
     pending.packet.data = pending.payload.data();
-    if (!pending.track->AppendPacket(pending.packet)) break;
+    if (!pending.track->AppendPacket(pending.packet)) {
+      // Match WMP: a blocked retry drops the one deferred overflow packet,
+      // but retains the bounded FIFO head for the next callback.
+      DropAudioRetryOverflowLocked();
+      break;
+    }
     recordAccepted(pending);
     s_AudioRetryDurationNs -= pending.durationNs;
     s_AudioRetryQueue.pop_front();
+    PromoteAudioRetryOverflowLocked();
     ++retries;
   }
 
   // If older packets remain, preserve FIFO order by queueing this newer one.
   // Otherwise try direct delivery before allocating a retry copy.
-  if (s_AudioRetryQueue.empty() && retries < kAudioRetryBudget &&
-      track->AppendPacket(packet)) {
+  if (s_AudioRetryQueue.empty() && !s_AudioRetryOverflowValid &&
+      retries < kAudioRetryBudget && track->AppendPacket(packet)) {
     if (outputBytes) {
       SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.dataSize));
     }
@@ -319,10 +347,8 @@ static bool AppendAudioPacket(
   }
 
   const uint64_t limitNs = AudioRetryDurationLimitNs();
-  if (durationNs > limitNs || s_AudioRetryDurationNs > limitNs ||
-      durationNs > limitNs - s_AudioRetryDurationNs) {
-    return false;
-  }
+  if (s_AudioRetryOverflowValid || durationNs > limitNs ||
+      s_AudioRetryDurationNs > limitNs) return false;
 
   try {
     PendingEmssAudioPacket pending;
@@ -334,10 +360,19 @@ static bool AppendAudioPacket(
     pending.packet.data = pending.payload.data();
     pending.outputBytes = std::move(outputBytes);
     pending.durationNs = durationNs;
-    s_AudioRetryQueue.push_back(std::move(pending));
-    s_AudioRetryQueue.back().packet.data =
-        s_AudioRetryQueue.back().payload.data();
-    s_AudioRetryDurationNs += durationNs;
+
+    if (durationNs <= limitNs - s_AudioRetryDurationNs) {
+      s_AudioRetryQueue.push_back(std::move(pending));
+      s_AudioRetryQueue.back().packet.data =
+          s_AudioRetryQueue.back().payload.data();
+      s_AudioRetryDurationNs += durationNs;
+    } else {
+      // WMP keeps one deferred packet outside the bounded FIFO while older
+      // packets retire; another newer packet is dropped until it is promoted.
+      s_AudioRetryOverflow = std::move(pending);
+      s_AudioRetryOverflow.packet.data = s_AudioRetryOverflow.payload.data();
+      s_AudioRetryOverflowValid = true;
+    }
     return true;
   } catch (...) {
     return false;
