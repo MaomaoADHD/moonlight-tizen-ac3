@@ -161,7 +161,7 @@ int main() {
   staleControl->RequestUpmixEnabled(true, 103, 0x1234, 9);
   AudioTranscodeWorker staleWorker(
     std::make_unique<OpusPcmTranscodeProcessor>(fixture.config, staleControl),
-    [](AudioTranscodeOutput&& packet) { return !packet.data.empty(); }, limits);
+    [](AudioTranscodeOutput&& packet) { return !packet.data.empty(); });
   assert(staleWorker.Start());
   AudioTranscodeInput reopenedInput;
   reopenedInput.data = fixture.packets[0];
