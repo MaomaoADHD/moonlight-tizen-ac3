@@ -58,7 +58,6 @@ bool OpusDolbyTranscodeProcessor::Initialize() {
   }
   m_FirstInputPtsUs = 0;
   m_NextOutputPtsUs = 0;
-  m_SourceArrivedAt = {};
   m_HaveSourceArrival = false;
   m_HaveInputPts = false;
   m_HaveOutputPts = false;
@@ -118,7 +117,6 @@ bool OpusDolbyTranscodeProcessor::Process(
     !deferUpmixRequest && m_Control->IsRequestAccepted();
 
   if (!m_HaveSourceArrival) {
-    m_SourceArrivedAt = input.arrivedAt;
     m_HaveSourceArrival = true;
   }
 
@@ -177,7 +175,6 @@ bool OpusDolbyTranscodeProcessor::Process(
   if (!output.empty()) {
     // The encoder has emitted the oldest buffered access unit(s). Any
     // residual samples now begin no earlier than the current input packet.
-    m_SourceArrivedAt = input.arrivedAt;
   }
   return true;
 }
