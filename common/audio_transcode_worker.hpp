@@ -16,7 +16,6 @@ struct AudioTranscodeInput {
   int32_t sessionId = 0;
   uint64_t generation = 0;
   uint64_t completionToken = 0;
-  std::chrono::steady_clock::time_point arrivedAt{};
   bool collectStats = false;
 };
 
@@ -26,10 +25,6 @@ struct AudioTranscodeOutput {
   int64_t durationUs = 0;
   int32_t sessionId = 0;
   uint64_t generation = 0;
-  std::chrono::steady_clock::time_point producedAt{};
-  // Oldest input packet represented by this output. FFmpeg may buffer samples
-  // across Process() calls, so output age is not always the current input age.
-  std::chrono::steady_clock::time_point sourceArrivedAt{};
 };
 
 class AudioTranscodeProcessor {
