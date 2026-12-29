@@ -207,7 +207,7 @@ private:
 };
 
 std::mutex s_WorkerMutex;
-std::unique_ptr<AudioTranscodeWorker> s_Worker;
+std::shared_ptr<AudioTranscodeWorker> s_Worker;
 std::shared_ptr<WmpOpusDolbyTranscodeProcessor::Control> s_Control;
 
 } // namespace
@@ -237,8 +237,8 @@ extern "C" int wmp_opus_eac3_worker_start(
               static_cast<uint64_t>(packet.durationUs) * 1000ULL,
               packet.generation) == 0;
         };
-    s_Worker.reset(new AudioTranscodeWorker(
-        std::move(processor), std::move(delivery)));
+    s_Worker = std::make_shared<AudioTranscodeWorker>(
+        std::move(processor), std::move(delivery));
   } catch (...) {
     s_Worker.reset();
     s_Control.reset();
@@ -265,14 +265,18 @@ extern "C" int wmp_opus_eac3_worker_start(
 extern "C" int wmp_opus_eac3_worker_submit(
     const uint8_t* data, int size, int collectStats, uint64_t generation) {
   if (data == nullptr || size <= 0) return -1;
-  std::lock_guard<std::mutex> lock(s_WorkerMutex);
-  if (!s_Worker) return -1;
+  std::shared_ptr<AudioTranscodeWorker> worker;
+  {
+    std::lock_guard<std::mutex> lock(s_WorkerMutex);
+    worker = s_Worker;
+  }
+  if (!worker) return -1;
   try {
     AudioTranscodeInput input;
     input.data.assign(data, data + size);
     input.collectStats = collectStats != 0;
     input.generation = generation;
-    (void)s_Worker->Submit(std::move(input));
+    (void)worker->Submit(std::move(input));
   } catch (...) {
     return 0; // Drop this input under memory pressure; keep the stream alive.
   }
@@ -280,18 +284,16 @@ extern "C" int wmp_opus_eac3_worker_submit(
 }
 
 extern "C" void wmp_opus_eac3_worker_stop(void) {
+  std::shared_ptr<AudioTranscodeWorker> worker;
   {
     std::lock_guard<std::mutex> lock(s_WorkerMutex);
-    if (!s_Worker) {
-      s_Control.reset();
-      return;
-    }
-    s_Worker->Stop();
+    worker = std::move(s_Worker);
+    s_Control.reset();
   }
-  s_Worker->WaitForRetirement();
-  std::lock_guard<std::mutex> lock(s_WorkerMutex);
-  s_Worker.reset();
-  s_Control.reset();
+  if (worker) {
+    worker->Stop();
+    worker->WaitForRetirement();
+  }
 }
 
 extern "C" int wmp_opus_eac3_worker_set_upmix_enabled(int enabled) {
