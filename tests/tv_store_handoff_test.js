@@ -13,7 +13,7 @@ const manifest = fs.readFileSync(
   'utf8'
 );
 
-const applicationIdMatch = manifest.match(/<tizen:application\\b[^>]*\\bid="([^"]+)"/);
+const applicationIdMatch = manifest.match(/<tizen:application\b[^>]*\bid="([^"]+)"/);
 assert.ok(applicationIdMatch, 'Tizen application ID must be declared in res/config.xml');
 
 const handoffIdMatch = platformSource.match(
@@ -29,7 +29,7 @@ assert.equal(
 
 assert.match(
   platformSource,
-  /new tizen\\.ApplicationControlData\\('app', \\[MOONLIGHT_APPLICATION_ID\\]\\)/,
+  /new tizen\.ApplicationControlData\('app', \[MOONLIGHT_APPLICATION_ID\]\)/,
   'TV-Store AppControl must pass the canonical Moonlight application ID'
 );
 
