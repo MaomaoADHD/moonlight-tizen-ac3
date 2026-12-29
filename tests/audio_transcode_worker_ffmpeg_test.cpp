@@ -431,7 +431,6 @@ int main() {
     input.ptsUs = static_cast<int64_t>(i) * 5000;
     input.sessionId = i < 550 ? kSessionId : kSessionId + 1;
     input.generation = i < 550 ? 42 : 43;
-    input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
     std::this_thread::sleep_for(5ms);
     if (i == 99) {
@@ -579,7 +578,6 @@ int main() {
   reopenedInput.ptsUs = 0;
   reopenedInput.sessionId = kSessionId + 1;
   reopenedInput.generation = 43;
-  reopenedInput.arrivedAt = AudioTranscodeWorker::Clock::now();
   assert(staleWorker.Submit(std::move(reopenedInput)));
   std::this_thread::sleep_for(100ms);
   staleWorker.Stop();
