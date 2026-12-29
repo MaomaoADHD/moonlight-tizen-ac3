@@ -103,7 +103,6 @@ int main() {
     input.ptsUs = static_cast<int64_t>(i % 15) * 20000;
     input.sessionId = i < 15 ? 0x1234 : 0x1235;
     input.generation = i < 15 ? 9 : 10;
-    input.arrivedAt = AudioTranscodeWorker::Clock::now();
     assert(worker.Submit(std::move(input)));
     std::this_thread::sleep_for(20ms);
     if (i == 8) control->RequestUpmixEnabled(true, 101, 0x1234, 9);
@@ -169,7 +168,6 @@ int main() {
   reopenedInput.ptsUs = 0;
   reopenedInput.sessionId = 0x1235;
   reopenedInput.generation = 10;
-  reopenedInput.arrivedAt = AudioTranscodeWorker::Clock::now();
   assert(staleWorker.Submit(std::move(reopenedInput)));
   std::this_thread::sleep_for(100ms);
   staleWorker.Stop();
