@@ -41,6 +41,7 @@ const commonNetworkTestHeader = fs.readFileSync(path.join(__dirname, '../common/
 const mdnsBrowserJs = fs.readFileSync(path.join(__dirname, '../wasm/static/js/mdns-browser/main.js'), 'utf8');
 
 const audioOpus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/audio_opus.c'), 'utf8');
+// Keep the retry FIFO contract coupled to the real EMSS delivery implementation.
 const auddecSource = fs.readFileSync(path.join(__dirname, '../wasm/auddec.cpp'), 'utf8');
 const transcodeWorkerSource = fs.readFileSync(path.join(__dirname, '../common/audio_transcode_worker.cpp'), 'utf8');
 const settingsJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
