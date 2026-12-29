@@ -12,7 +12,6 @@ int wmp_opus_eac3_worker_start(const void* opus_configuration,
 int wmp_opus_eac3_worker_submit(const uint8_t* data, int size,
                                 int collect_stats, uint64_t generation);
 void wmp_opus_eac3_worker_stop(void);
-int wmp_opus_eac3_worker_buffer_utilization_percent(void);
 int wmp_opus_eac3_worker_set_upmix_enabled(int enabled);
 int wmp_opus_eac3_worker_set_upmix_request_id(uint64_t request_id);
 int wmp_opus_eac3_worker_get_upmix_failure_diagnostic(
