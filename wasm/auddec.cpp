@@ -260,6 +260,8 @@ static void PromoteAudioRetryOverflowLocked() {
     DropAudioRetryOverflowLocked();
     return;
   }
+  s_AudioRetryQueue.back().packet.data =
+      s_AudioRetryQueue.back().payload.data();
   s_AudioRetryDurationNs += s_AudioRetryQueue.back().durationNs;
   s_AudioRetryOverflow = PendingEmssAudioPacket{};
   s_AudioRetryOverflowValid = false;
