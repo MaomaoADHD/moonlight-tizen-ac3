@@ -1,5 +1,5 @@
 ## Highlights
 
-This release brings improvements to audio playback, surround sound support, performance diagnostics and overall stability.
+- Fixed an issue with keyboard and controller input using the native engine during live streams.
 
-It also includes fixes and refinements to the native playback experience.
+- Other minor tweaks and bug fixes. 
