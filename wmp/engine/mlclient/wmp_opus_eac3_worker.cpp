@@ -59,7 +59,6 @@ public:
     } else {
       m_Transcoder.Cleanup();
       if (m_HasInitializedBefore) CompletePendingUpmix(false);
-      if (m_HasInitializedBefore) wmp_audio_transcode_failed();
     }
     PublishDiagnostics();
     return m_Initialized;
@@ -71,7 +70,6 @@ public:
     if (!m_Initialized || input.data.empty() ||
         input.data.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
       CompletePendingUpmix(false);
-      wmp_audio_transcode_failed();
       return false;
     }
 
@@ -87,8 +85,7 @@ public:
             m_Control->upmixEnabled.load(std::memory_order_acquire));
       } catch (...) {
         if (requestId != 0) CompleteRequest(requestId, false);
-        wmp_audio_transcode_failed();
-        return false;
+          return false;
       }
     }
 
@@ -100,21 +97,18 @@ public:
           encodedPackets, input.collectStats, 0, 0);
     } catch (...) {
       if (requestId != 0) CompleteRequest(requestId, false);
-      wmp_audio_transcode_failed();
       return false;
     }
     PublishDiagnostics();
 
     if (!processed) {
       if (requestId != 0) CompleteRequest(requestId, false);
-      wmp_audio_transcode_failed();
       return false;
     }
 
     const int frameSamples = m_Transcoder.GetOutputFrameSamples();
     if (frameSamples <= 0) {
       if (requestId != 0) CompleteRequest(requestId, false);
-      wmp_audio_transcode_failed();
       return false;
     }
 
@@ -122,7 +116,6 @@ public:
         (static_cast<int64_t>(frameSamples) * 1000000LL) / 48000LL;
     if (durationUs <= 0) {
       if (requestId != 0) CompleteRequest(requestId, false);
-      wmp_audio_transcode_failed();
       return false;
     }
 
@@ -138,7 +131,6 @@ public:
       }
     } catch (...) {
       if (requestId != 0) CompleteRequest(requestId, false);
-      wmp_audio_transcode_failed();
       return false;
     }
     if (requestId != 0)
@@ -264,7 +256,8 @@ extern "C" int wmp_opus_eac3_worker_submit(
     input.data.assign(data, data + size);
     input.collectStats = collectStats != 0;
     input.generation = generation;
-    (void)worker->Submit(std::move(input));
+    const bool submitted = worker->Submit(std::move(input));
+    if (!submitted) wmp_audio_transcode_failed();
   } catch (...) {
     return 0; // Drop this input under memory pressure; keep the stream alive.
   }
