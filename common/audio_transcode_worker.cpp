@@ -24,7 +24,13 @@ bool AudioTranscodeWorker::Start() {
   auto state = m_State;
   std::lock_guard<std::mutex> lock(state->mutex);
   if (state->started || !state->processor || !state->delivery) return false;
-  if (!state->processor->Initialize()) return false;
+  bool initialized = false;
+  try {
+    initialized = state->processor->Initialize();
+  } catch (...) {
+    initialized = false;
+  }
+  if (!initialized) return false;
   state->started = true;
   state->accepting = true;
   return true;
@@ -99,8 +105,13 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
 
   bool success = true;
   if (generationChanged) {
-    processor->Cleanup();
-    const bool initialized = processor->Initialize();
+    bool initialized = false;
+    try {
+      processor->Cleanup();
+      initialized = processor->Initialize();
+    } catch (...) {
+      initialized = false;
+    }
     std::lock_guard<std::mutex> statsLock(state->mutex);
     if (initialized) ++state->statistics.generationResets;
     else ++state->statistics.generationResetFailures;
