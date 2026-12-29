@@ -167,10 +167,6 @@ bool OpusDolbyTranscodeProcessor::Process(
     m_NextOutputPtsUs += durationUs;
     output.push_back(std::move(packet));
   }
-  if (!output.empty()) {
-    // The encoder has emitted the oldest buffered access unit(s). Any
-    // residual samples now begin no earlier than the current input packet.
-  }
   return true;
 }
 
