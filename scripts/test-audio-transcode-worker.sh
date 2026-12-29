@@ -9,4 +9,4 @@ c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
   "$ROOT/tests/audio_transcode_worker_test.cpp" \
   -o "$BINARY"
 "$BINARY"
-echo "PASS: single-owner audio worker with direct synchronous delivery"
+echo "PASS: synchronous audio processing and delivery on the Submit caller"
