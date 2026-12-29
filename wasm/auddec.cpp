@@ -285,8 +285,7 @@ static bool AppendAudioPacket(
         ? std::atomic_load_explicit(head.contextSlot.get(), std::memory_order_acquire)
         : std::shared_ptr<AudioEmssTrackContext>{};
     if (head.owner.get() != owner.get() || head.track != track ||
-        !headContext || headContext->IsValid() == false ||
-        headContext->IsValid() != context->IsValid()) {
+        !headContext || headContext != context || !headContext->IsValid()) {
       ClearAudioRetryQueueLocked();
     }
   }
@@ -311,7 +310,8 @@ static bool AppendAudioPacket(
 
   // If older packets remain, preserve FIFO order by queueing this newer one.
   // Otherwise try direct delivery before allocating a retry copy.
-  if (s_AudioRetryQueue.empty() && track->AppendPacket(packet)) {
+  if (s_AudioRetryQueue.empty() && retries < kAudioRetryBudget &&
+      track->AppendPacket(packet)) {
     if (outputBytes) {
       SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.dataSize));
     }
