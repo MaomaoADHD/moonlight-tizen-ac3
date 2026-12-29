@@ -853,9 +853,13 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 }
 #updateAppBtn {
     background-color: var(--theme-surface);
-    right: 52px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    flex-shrink: 0;
     height: 50px;
-    padding: 0 20px;
+    padding: 0 28px;
     border-radius: 8px;
     opacity: 0;
     transform: translateY(-10px);
@@ -866,7 +870,15 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     background-color: var(--theme-surface);
     box-shadow: 0 0 2px 3px rgba(239, 191, 4, 1);
 }
+#updateAppBtn .navigation-button-icons {
+    display: inline-block;
+    flex: 0 0 1em;
+    margin-right: 10px;
+}
 #updateAppBtnText {
+    display: inline-block;
+    white-space: nowrap;
+    flex: 0 0 auto;
     font-size: 1.3rem;
     font-weight: 700;
     letter-spacing: 0.5px;
