@@ -156,8 +156,6 @@ typedef struct ml_engine_stream_info {
   uint32_t frame_queue_delay_sample_count;
   /* SPS-derived codec metadata: 1=H.264, 2=HEVC; zero until parsed. */
   uint32_t video_codec_family, video_profile_idc, video_level_idc, video_constraint_flags;
-  /* 0..100: WMP Opus -> E-AC-3 worker input-age budget utilization; -1 unavailable. */
-  int32_t audio_transcode_buffer_utilization_percent;
 } ml_engine_stream_info;
 int ml_engine_get_stream_info(ml_engine_stream_info *out);
 
