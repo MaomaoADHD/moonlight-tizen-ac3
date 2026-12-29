@@ -376,7 +376,7 @@ with zipfile.ZipFile(sys.argv[1]) as package:
     app_by_id = {app.get("appid"): app for app in apps}
     expected_ids = {"MoonLightS.WmpService", "MoonLightS.WmpSupervisor"}
     if manifest.get("package") != "MoonLightS" or manifest.get("api-version") != "5.0":
-        raise SystemExit("WMP TPK must target Tizen 6.0 / API 8")
+        raise SystemExit("WMP TPK must target Tizen 5.0 / API 5")
     if len(apps) != 2 or set(app_by_id) != expected_ids:
         raise SystemExit(
             "WMP TPK must contain exactly the WMP service and its independent supervisor; "
@@ -384,7 +384,7 @@ with zipfile.ZipFile(sys.argv[1]) as package:
         )
     for app_id, app in app_by_id.items():
         if app.get("exec") != "MoonlightHost.dll" or app.get("type") != "dotnet" or app.get("api-version") != "5":
-            raise SystemExit(f"WMP TPK service {app_id} must use the Tizen API 8 .NET host")
+            raise SystemExit(f"WMP TPK service {app_id} must use the Tizen API 5 .NET host")
         if not any(
             n.tag.endswith("background-category") and n.get("value") == "background-network"
             for n in app
@@ -853,17 +853,7 @@ PY
   # Validate the native engine from the final signed WGT.
   for engine_name in libmlengine_legacy.so libmlengine_tizen10.so; do
     local engine="$signature_check/res/lib/$engine_name"
-  local symbols="$RUNNER_TEMP/$name-engine-symbols.txt"
   local elf_header="$RUNNER_TEMP/$name-engine-elf-header.txt"
-  if ! nm -D --defined-only "$engine" > "$symbols"; then
-    echo "::error::nm failed for $engine_name in $output."
-    return 1
-  fi
-  if ! grep -Eq 'ml_engine_get_surround_upmix_failure_code$' "$symbols"; then
-    echo "::error::Required export ml_engine_get_surround_upmix_failure_code is missing from $engine_name in $output."
-    return 1
-  fi
-  echo "PASS: required native export found in $output."
   if ! readelf -h "$engine" > "$elf_header"; then
     echo "::error::readelf failed for $engine_name in $output."
     return 1

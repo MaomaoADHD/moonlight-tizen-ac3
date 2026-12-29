@@ -77,6 +77,8 @@ namespace MoonlightWmpHost
             [DataMember(Name = "packet_count")] internal long PacketCount;
             [DataMember(Name = "channels")] internal int Channels;
             [DataMember(Name = "sample_rate")] internal int SampleRate;
+            [DataMember(Name = "width")] internal int Width;
+            [DataMember(Name = "height")] internal int Height;
             [DataMember(Name = "codec_data_hex")] internal string CodecDataHex;
             [DataMember(Name = "packets")] internal LocalTestPacketIndex[] Packets;
         }
@@ -301,8 +303,6 @@ namespace MoonlightWmpHost
         private static readonly object SurroundUpmixRequestGate = new object();
         private static readonly Dictionary<ulong, SurroundUpmixPendingRequest> SurroundUpmixRequests =
             new Dictionary<ulong, SurroundUpmixPendingRequest>();
-        private static readonly SurroundUpmixFailureCoordinator SurroundUpmixFailure =
-            new SurroundUpmixFailureCoordinator();
         private static long _nextSurroundUpmixRequestId;
         private static Thread _worker;
         private static bool _workerActive;
@@ -1444,11 +1444,11 @@ namespace MoonlightWmpHost
                     case "toggle_stats":
                         ToggleStats(appId, remotePort, id);
                         return;
+                    case "reveal_video_window":
+                        RevealVideoWindow(appId, remotePort, id);
+                        return;
                     case "get_tv_audio_diagnostics":
                         GetTvAudioDiagnostics(bundle, appId, remotePort, id);
-                        return;
-                    case "get_surround_upmix_status":
-                        GetSurroundUpmixStatus(bundle, appId, remotePort, id);
                         return;
                     case "local_test_start":
                         StartLocalAudioTest(bundle, appId, remotePort, id);
@@ -1949,23 +1949,6 @@ namespace MoonlightWmpHost
             if (!queued) Respond(appId, remotePort, id, "ok", "{}");
         }
 
-        private static void GetSurroundUpmixStatus(Bundle bundle, string appId, string remotePort, string id)
-        {
-            if (!App.InitializeEngine(Arg(bundle, "engineVariant")))
-            {
-                Respond(appId, remotePort, id, "error", "{\"error\":\"native_engine_unavailable\"}");
-                return;
-            }
-            EngineApi engine = _engine;
-            if (engine == null)
-            {
-                Respond(appId, remotePort, id, "error", "{\"error\":\"native_engine_unavailable\"}");
-                return;
-            }
-            int status = engine.GetSurroundUpmixStatus();
-            Respond(appId, remotePort, id, "ok", "{\"status\":" + status.ToString(CultureInfo.InvariantCulture) + "}");
-        }
-
         private static void SetSurroundUpmixEnabled(Bundle bundle, string appId, string remotePort, string id)
         {
             if (!App.InitializeEngine(Arg(bundle, "engineVariant")))
@@ -2007,9 +1990,8 @@ namespace MoonlightWmpHost
 
         internal static void NativeSurroundUpmixCompleted(ulong requestId, int enabled, int success)
         {
-            // The native callback may run on the audio thread. It only queues work;
-            // dictionary access, native status queries and MessagePort sends happen
-            // on a managed ThreadPool worker.
+            // The native callback may run on the audio thread. It only queues the
+            // single result for this request; MessagePort sends happen on a worker.
             ThreadPool.QueueUserWorkItem(delegate(object state)
             {
                 var completion = (SurroundUpmixCompletion)state;
@@ -2023,28 +2005,25 @@ namespace MoonlightWmpHost
                     lock (SurroundUpmixRequestGate)
                     {
                         // Lookup and removal are one atomic ownership transfer. A
-                        // second completion or FAILED poll cannot claim this request.
+                        // duplicate native completion cannot claim this request.
                         if (!SurroundUpmixRequests.TryGetValue(completion.RequestId, out request))
                             return;
 
-                        EngineApi engine = _engine;
-                        int status = engine != null ? engine.GetSurroundUpmixStatus() : 16;
-                        bool finalSuccess = engine != null &&
-                            SurroundUpmixFailure.CompletionSucceeded(completion.Success, status) &&
-                            request.Enabled == (completion.Enabled != 0);
+                        bool finalSuccess = SurroundUpmixRequestResult.IsSuccessful(
+                            completion.Success, request.Enabled ? 1 : 0, completion.Enabled);
                         SurroundUpmixRequests.Remove(completion.RequestId);
                         requestRemoved = true;
 
                         if (finalSuccess)
                         {
                             responseStatus = "ok";
-                            responsePayload = "{\"status\":" +
-                                status.ToString(CultureInfo.InvariantCulture) + "}";
+                            responsePayload = "{\"enabled\":" +
+                                (request.Enabled ? "true" : "false") + "}";
                         }
                     }
 
                     // MessagePort delivery is outside the gate; it cannot stall
-                    // ownership transfer for other requests or the FAILED poll.
+                    // ownership transfer for other pending requests.
                     responseAttempted = true;
                     Respond(request.AppId, request.RemotePort, request.MessageId,
                         responseStatus, responsePayload);
@@ -2102,31 +2081,29 @@ namespace MoonlightWmpHost
             }
         }
 
-        private static void ResolvePendingSurroundUpmixRequestsAsFailed()
+        private static void RevealVideoWindow(string appId, string remotePort, string id)
         {
-            List<SurroundUpmixPendingRequest> failedRequests;
-            lock (SurroundUpmixRequestGate)
+            EngineApi engine = _engine;
+            if (engine == null)
             {
-                failedRequests = new List<SurroundUpmixPendingRequest>(SurroundUpmixRequests.Values);
-                SurroundUpmixRequests.Clear();
+                Respond(appId, remotePort, id, "error",
+                    "{\"error\":\"native_engine_unavailable\"}");
+                return;
             }
 
-            // MessagePort delivery can block or throw. Never hold the request gate
-            // while responding; the dispatcher attempts every claimed request and
-            // isolates each delivery exception so the FAILED event is still emitted.
-            SurroundUpmixPendingRequestDispatcher.Dispatch(
-                failedRequests,
-                delegate(SurroundUpmixPendingRequest request)
-                {
-                    Respond(request.AppId, request.RemotePort, request.MessageId, "error",
-                        "{\"error\":\"audio_processing_rejected\"}");
-                },
-                delegate(SurroundUpmixPendingRequest request, Exception ex)
-                {
-                    Log.Error("WMP could not reject pending surround upmix request: " + ex.Message);
-                });
+            try
+            {
+                engine.RevealVideoWindow();
+                Respond(appId, remotePort, id, "ok", "{\"scheduled\":true}");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("WMP video-window reveal failed: " + ex.Message);
+                Respond(appId, remotePort, id, "error",
+                    "{\"error\":\"video_window_reveal_failed\",\"message\":" +
+                    JsonQuote(ex.Message) + "}");
+            }
         }
-
 
         private static void ToggleStats(string appId, string remotePort, string id)
         {
@@ -2320,7 +2297,8 @@ namespace MoonlightWmpHost
                         ? stream.AudioOutputBitrateKbps : stream.AudioBitrateKbps;
                     text.Append("Audio bitrate: ")
                         .Append(displayedAudioBitrate.ToString(CultureInfo.InvariantCulture))
-                        .Append(" kbps\n");
+                        .Append(" kbps");
+                    text.Append("\n");
                 }
 
                 if (request.AudioEnabled != 0)
@@ -2340,9 +2318,7 @@ namespace MoonlightWmpHost
                 text.Append("Incoming bitrate from network: ")
                     .Append((stream.VideoBitrateKbps / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
                     .Append(" Mbps\n");
-            
 
-            
                 text.Append("Frames missing from stream: ")
                     .Append(stream.VideoFpsReceived > 0 && stream.NetworkDroppedPercentX100 >= 0 && stream.NetworkDroppedPercentX100 <= 10000
                         ? (stream.NetworkDroppedPercentX100 / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + "%"
@@ -2546,7 +2522,6 @@ namespace MoonlightWmpHost
                 }
 
                 _workerActive = true;
-                SurroundUpmixFailure.Reset();
                 _activeSessionId = request.SessionId;
                 _activeDebugMode = request.DebugMode != 0;
                 _stopRequested = false;
@@ -2604,7 +2579,8 @@ namespace MoonlightWmpHost
             if (index == null || index.Codec != expectedCodec || index.TimeUnit != "microseconds" ||
                 index.MediaSize != media.LongLength || index.Packets == null ||
                 index.PacketCount != index.Packets.LongLength || index.PacketCount <= 0 ||
-                (audio && (index.Channels != 6 || index.SampleRate != 48000)))
+                (audio && (index.Channels != 6 || index.SampleRate != 48000)) ||
+                (!audio && (index.Width <= 0 || index.Height <= 0 || index.Width > 16384 || index.Height > 16384)))
                 throw new InvalidDataException("Local-test index metadata does not match " + path);
 
             long expectedOffset = 0;
@@ -2808,6 +2784,8 @@ namespace MoonlightWmpHost
                         audioPtr, new UIntPtr((uint)audio.Length),
                         audioIndexPtr, new UIntPtr((uint)audioPackets.Length),
                         codec, 6, LocalTestOutputChannels(Arg(bundle, "audioConfig")), 48000,
+                        videoIndex.Width, videoIndex.Height,
+                        Arg(bundle, "surroundUpmixEnabled") == "true" ? 1 : 0,
                         codecDataPtr, new UIntPtr((uint)codecData.Length),
                         LocalTestPlaybackMode(Arg(bundle, "audioPlaybackMode")),
                         Arg(bundle, "dolbyEnabled") == "true" ? 1 : 0,
@@ -3350,7 +3328,9 @@ namespace MoonlightWmpHost
                     var streamInfo = new EngineApi.StreamInfo();
                     streamInfo.StructSize = Marshal.SizeOf(typeof(EngineApi.StreamInfo));
                     if (_engine.GetStreamInfo(ref streamInfo) != 0)
+                    {
                         streamInfo = new EngineApi.StreamInfo();
+                    }
                     lock (Gate) collectStats = _statsEnabled;
                     if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
 
@@ -3395,7 +3375,8 @@ namespace MoonlightWmpHost
                     lock (Gate) collectStats = _statsEnabled;
                     if (!collectStats) { nextStatsMessage = DateTime.UtcNow; continue; }
 
-                    string formattedStats = FormatStats(request, streamInfo, opusSoftwareDecodeAverageUs);
+                    string formattedStats = FormatStats(request, streamInfo,
+                        opusSoftwareDecodeAverageUs);
                     SendStatsUpdateIfEnabled(appId, remotePort, formattedStats);
 
                     if (stop.WaitOne(0)) break;
@@ -3623,16 +3604,6 @@ namespace MoonlightWmpHost
                         lastStartupSyncStatus = syncStatus;
                     }
 
-                    // Failure is persistent in the native processor. Poll only while
-                    // the control MessagePort exists; no native callback performs IPC.
-                    SurroundUpmixFailure.PollDetailed(_port != null,
-                        delegate { return _engine.GetSurroundUpmixStatus(); },
-                        delegate { return _engine.GetSurroundUpmixFailureDetail(); },
-                        ResolvePendingSurroundUpmixRequestsAsFailed,
-                        delegate(string detail)
-                        {
-                            Event(appId, remotePort, "surroundUpmixFailed", detail);
-                        });
                     if (!startupWatchdogRearmedAtVideoStart && _engine.VideoStartCompleted() != 0)
                     {
                         startupDeadline = DateTime.UtcNow.AddSeconds(StartupTimeoutSeconds);

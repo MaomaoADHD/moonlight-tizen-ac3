@@ -85,12 +85,13 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 ARCH="-mcpu=cortex-a53 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
 FLAGS="--sysroot=$SYSROOT $ARCH $OPT -std=gnu11 -Wall -Wextra -fPIC -DWMP_NUDGE_OBSERVER_ENABLE"
-INC="-I$MLT/common -I$C/src -I$OUT -I$HERE -I$MLT/h264bitstream -I$MLT/wmp/service/src -I$MLT/libgamestream -I$MLT/opus/include -I$MLT/opus/src -I$MLT/opus/silk -I$MLT/opus/celt -I$MLT/opus/silk/fixed -I$CRYPTO_PREFIX/include"
+INC="-I$MLT/common -I$C/src -I$OUT -I$HERE -I$MLT/wmp/service/src -I$MLT/libgamestream -I$CRYPTO_PREFIX/include"
 FFMPEG_INC="-I$FFMPEG_PREFIX/include"
 test -s "$FFMPEG_PREFIX/lib/libavcodec.a"
 test -s "$FFMPEG_PREFIX/lib/libavutil.a"
 test -s "$FFMPEG_PREFIX/lib/libswresample.a"
 test -s "$FFMPEG_PREFIX/lib/libavfilter.a"
+test -s "$FFMPEG_PREFIX/lib/libopus.a"
 
 # The same project-owned network-test algorithm is compiled into both backends.
 "$GCC" $FLAGS $INC -c "$MLT/common/network_test.c" -o "$OUT/network_test.o"
@@ -111,29 +112,13 @@ done
 "$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti $INC $FFMPEG_INC \
   -c "$HERE/opus_eac3_transcoder.cpp" -o "$OUT/opus_eac3_transcoder.o"
 
-# Build the vendored libopus sources for the native ARM engine. Reuse the
-# authoritative source list from the top-level CMake target.
-mkdir -p "$OUT/opus"
-OPUS_FLAGS="$FLAGS -DFIXED_POINT -DOPUS_BUILD -DHAVE_LRINT -DHAVE_LRINTF -DUSE_ALLOCA"
-OPUS_OBJECTS=""
-for src in $(sed -n '/add_library(opus STATIC/,/^)/p' "$MLT/CMakeLists.txt" | \
-             sed -n 's/^[[:space:]]*\(opus\/.*\.c\)$/\1/p'); do
-  obj="$OUT/opus/${src#opus/}.o"
-  mkdir -p "$(dirname "$obj")"
-  "$GCC" $OPUS_FLAGS $INC -c "$MLT/$src" -o "$obj"
-  OPUS_OBJECTS="$OPUS_OBJECTS $obj"
-done
-if [ -z "$OPUS_OBJECTS" ]; then
-  echo "ERROR: no vendored libopus sources found in CMakeLists.txt." >&2
-  exit 1
-fi
+# Shared asynchronous Opus -> E-AC-3 worker and the WMP-owned processor.
+"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti -pthread $INC $FFMPEG_INC \
+  -c "$MLT/common/audio_transcode_worker.cpp" -o "$OUT/audio_transcode_worker.o"
+"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti -pthread $INC $FFMPEG_INC \
+  -c "$HERE/wmp_opus_eac3_worker.cpp" -o "$OUT/wmp_opus_eac3_worker.o"
 
-"$AR" rcs "$OUT/libopus.a" $OPUS_OBJECTS
-
-# Reuse the repository's H.264 SPS parser for fixture-derived video dimensions.
-for src in h264_nal h264_sei h264_stream; do
-  "$GCC" $FLAGS $INC -c "$MLT/h264bitstream/$src.c" -o "$OUT/$src.o"
-done
+# FFmpeg's external libopus archive is shared with the engine; do not rebuild it here.
 
 # Project-owned, typed ESPlus ABI discovery and ADD/SET adapter layer.
 "$GCC" $FLAGS $INC -c "$MLT/wmp/service/src/wmp_esplus_abi.c" -o "$OUT/wmp_esplus_abi.o"
@@ -145,17 +130,18 @@ done
 "$GCC" --sysroot=$SYSROOT $ARCH $LOPT -shared -Wl,-soname,$ENGINE_SONAME \
   -Wl,--hash-style=both -Wl,--wrap=PltEncryptMessage \
   -o "$OUT/$ENGINE_BASENAME" \
-  "$OUT"/client_credentials.o "$OUT"/engine_api.o "$OUT"/engine_ui.o "$OUT"/libnetworktest.a "$OUT"/audio_route_policy.o "$OUT"/local_test_feeder.o "$OUT"/local_test_esplus.o "$OUT"/h264_nal.o "$OUT"/h264_sei.o "$OUT"/h264_stream.o "$OUT"/engine_pad.o "$OUT"/video_esplus.o "$OUT"/audio_opus.o \
+  "$OUT"/client_credentials.o "$OUT"/engine_api.o "$OUT"/engine_ui.o "$OUT"/libnetworktest.a "$OUT"/audio_route_policy.o "$OUT"/local_test_feeder.o "$OUT"/local_test_esplus.o "$OUT"/engine_pad.o "$OUT"/video_esplus.o "$OUT"/audio_opus.o \
   "$OUT"/engine_pulseaudio.o "$OUT"/esplus_player.o "$OUT"/nudge_obs.o "$OUT"/nudge_obs_queue.o "$OUT"/nudge_obs_transport.o "$OUT"/mldiag.o "$OUT"/ctlcrypto.o \
   "$OUT"/wmp_esplus_abi.o "$OUT"/wmp_esplus_adapter.o \
   "$OUT"/dolby_pcm_decoder.o \
   "$OUT"/opus_eac3_transcoder.o \
+  "$OUT"/audio_transcode_worker.o "$OUT"/wmp_opus_eac3_worker.o \
   "$DEPSBUILD"/obj/*.o "$DEPSBUILD"/gs/*.o \
   -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-in-shared-libs \
   -Wl,--exclude-libs,ALL -L"$CRYPTO_PREFIX/lib" \
   -L"$FFMPEG_PREFIX/lib" -lavfilter -lavcodec -lswresample -lavutil \
-  "$OUT"/libopus.a \
-  -lcurl -lssl -lcrypto -ldl -lpthread -lm -lstdc++ $DBGLIB
+  "$FFMPEG_PREFIX/lib/libopus.a" \
+  -lcurl -lssl -lcrypto -ldl -pthread -lpthread -lm -lstdc++ $DBGLIB
 
 # The managed WMP ServiceApplication loads this shared engine image through
 # ManualLoader. No native C ServiceApp executable is built or packaged.
@@ -170,8 +156,6 @@ for s in ml_engine_running ml_engine_wait ml_engine_stop \
          ml_engine_set_log_cb ml_engine_get_stats ml_engine_start_session_v2 ml_engine_last_error \
          ml_engine_start_session_config \
          ml_engine_video_ready ml_engine_video_start_completed ml_engine_video_sync_status ml_engine_low_latency_mode_active ml_engine_game_mode_active \
-         ml_engine_get_surround_upmix_status ml_engine_get_surround_upmix_failure_code \
-          ml_engine_get_surround_upmix_failure_diagnostic \
          ml_engine_set_surround_upmix_enabled \
          ml_engine_set_surround_upmix_callback \
          ml_engine_gamepad_arrival ml_engine_gamepad_state \

@@ -1,10 +1,25 @@
 (function(global) {
   'use strict';
-  var dialog, overlay, videoSpinner, spinnerOverlay, codecButton, playButton, stopButton, closeButton, errorPanel, audioWarning;
+  var dialog, overlay, videoSpinner, spinnerOverlay, codecButton, infoButton, infoPanel, playButton, stopButton, closeButton, errorPanel, audioWarning;
   var opened = false, busy = false, startPromise = null, monitorTimer = null;
   var operationPromise = null, closeRequested = false;
 
   function t(key) { return typeof global.t === 'function' ? global.t(key) : key; }
+  function hideInfoPanel() {
+    if (infoPanel) infoPanel.hidden = true;
+  }
+  function toggleInfoPanel() {
+    if (infoPanel) infoPanel.hidden = !infoPanel.hidden;
+  }
+  function handleDirectionalKey(event) {
+    if (!opened || !infoPanel || infoPanel.hidden) return;
+    var code = event.keyCode || event.which;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown' ||
+        event.key === 'ArrowLeft' || event.key === 'ArrowRight' ||
+        (code >= 37 && code <= 40)) hideInfoPanel();
+  }
+  global.addEventListener('keydown', handleDirectionalKey, true);
+  global.addEventListener('gamepadinputchanged', hideInfoPanel);
   function setSpinner(visible) {
     if (videoSpinner) videoSpinner.hidden = !visible;
     if (spinnerOverlay) spinnerOverlay.hidden = !visible;
@@ -75,12 +90,12 @@
       else clearError();
       setBusy(false);
       if (closeRequested) finishClose();
-      else focusNavigationControl(1);
+      else focusNavigationControl(2);
       return result;
     }).catch(function(error) {
       showError(error);
       setBusy(false);
-      focusNavigationControl(startPromise ? 2 : 1);
+      focusNavigationControl(startPromise ? 3 : 2);
       throw error;
     }).then(function(result) {
       operationPromise = null;
@@ -143,11 +158,11 @@
     startPromise.then(function() {
       if (!opened) return;
       setBusy(false); stopButton.disabled = false; codecButton.disabled = true;
-      focusNavigationControl(2);
+      focusNavigationControl(3);
       monitorPlayback();
     }).catch(function(error) {
       startPromise = null; setBusy(false); setSpinner(false); codecButton.disabled = false; showError(error);
-      focusNavigationControl(1);
+      focusNavigationControl(2);
     });
   }
 
@@ -157,6 +172,7 @@
   }
 
   function focusNavigationControl(index) {
+    if (index !== 1) hideInfoPanel();
     var id = navigationView.controls[index];
     var element = global.document.getElementById(id);
     if (!element || element.disabled) return false;
@@ -169,7 +185,7 @@
   function moveAcrossActionRow(step) {
     var index = navigationView.view.index;
     if (index === 0) return;
-    for (var candidate = index + step; candidate >= 1 && candidate <= 3; candidate += step) {
+    for (var candidate = index + step; candidate >= 1 && candidate <= 4; candidate += step) {
       if (focusNavigationControl(candidate)) return;
     }
   }
@@ -182,14 +198,14 @@
   }
 
   var navigationView = {
-    controls: ['selectLocalAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop', 'localAudioTestClose'],
+    controls: ['selectLocalAudioTestCodec', 'localAudioTestInfo', 'localAudioTestPlay', 'localAudioTestStop', 'localAudioTestClose'],
     view: {current: function() { return navigationView.controls[navigationView.view.index]; }, index: 0},
     up: function() {
       if (this.view.index > 0) focusNavigationControl(0);
     },
     down: function() {
       if (this.view.index !== 0) return;
-      for (var index = 1; index <= 3; index++) {
+      for (var index = 1; index <= 4; index++) {
         if (focusNavigationControl(index)) return;
       }
     },
@@ -226,6 +242,8 @@
     dialog = global.document.getElementById('localAudioTestDialog');
     overlay = global.document.getElementById('localAudioTestOverlay');
     codecButton = global.document.getElementById('selectLocalAudioTestCodec');
+    infoButton = global.document.getElementById('localAudioTestInfo');
+    infoPanel = global.document.getElementById('localAudioTestInfoPanel');
     playButton = global.document.getElementById('localAudioTestPlay');
     stopButton = global.document.getElementById('localAudioTestStop');
     closeButton = global.document.getElementById('localAudioTestClose');
@@ -233,8 +251,9 @@
     spinnerOverlay = global.document.getElementById('localAudioTestSpinnerOverlay');
     audioWarning = global.document.getElementById('localAudioTestAudioWarning');
     errorPanel = global.document.getElementById('localAudioTestError');
-    if (!dialog || !overlay || !global.MoonlightLocalAudioTest) return;
+    if (!dialog || !overlay || !infoButton || !infoPanel || !global.MoonlightLocalAudioTest) return;
     opened = true; closeRequested = false; startPromise = null; operationPromise = null;
+    hideInfoPanel();
     setBusy(false); clearError(); setSpinner(false);
     if (audioWarning) {
       var outputMode = typeof global.getTvAudioOutputMode === 'function'
@@ -243,7 +262,7 @@
     }
     global.fadeInUiElement(global.jQuery(overlay), 'flex');
     global.showUiDialog(dialog); global.isDialogOpen = true;
-    navigationView.view.index = 1;
+    navigationView.view.index = 2;
     Navigation.push(navigationView);
     prepareCodecMenuContainer();
     global.document.querySelectorAll('.localAudioTestCodecMenu .mdl-menu__item').forEach(function(item) {
@@ -252,6 +271,16 @@
         codecButton.textContent = item.textContent;
       };
     });
+    infoButton.onclick = toggleInfoPanel;
+    if (!dialog._localAudioTestInfoDismissHandler) {
+      dialog.addEventListener('click', function(event) {
+        if (infoPanel && !infoPanel.hidden && !infoButton.contains(event.target)) hideInfoPanel();
+      });
+      dialog.addEventListener('focusin', function(event) {
+        if (infoPanel && !infoPanel.hidden && !infoButton.contains(event.target)) hideInfoPanel();
+      });
+      dialog._localAudioTestInfoDismissHandler = true;
+    }
     playButton.onclick = play;
     stopButton.onclick = function() { stopPlayback(false).catch(function() {}); };
     closeButton.onclick = close;

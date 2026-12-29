@@ -195,6 +195,63 @@ pkg-config --exists libavfilter libavcodec libavutil libswresample opus || {
     exit 1
 }
 
+# Exercise the real production OpusDolbyTranscoder through synchronous Submit().
+# This test deliberately does not instantiate EMSS or connect the production
+# audio callback; it validates codec ownership, real Opus/E-AC-3 processing,
+# asynchronous upmix control, and synchronous caller-thread delivery.
+WORKER_FFMPEG_TEST_BINARY="$WORK_DIR/audio_transcode_worker_ffmpeg_test"
+c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
+    -DMOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS \
+    -I"$ROOT/wasm" \
+    -I"$ROOT/moonlight-common-c/src" \
+    -I"$OPUS_PREFIX/include" \
+    -I"$PREFIX/include" \
+    "$ROOT/tests/audio_transcode_worker_ffmpeg_test.cpp" \
+    "$ROOT/wasm/audio_transcode_worker.cpp" \
+    "$ROOT/wasm/opus_dolby_transcode_processor.cpp" \
+    "$ROOT/wasm/opus_dolby_transcoder.cpp" \
+    -o "$WORKER_FFMPEG_TEST_BINARY" \
+    $(pkg-config --static --cflags --libs libavfilter libavcodec libavutil libswresample) \
+    $(pkg-config --static --cflags --libs opus) \
+    -lm -pthread
+
+"$WORKER_FFMPEG_TEST_BINARY"
+echo "PASS: real FFmpeg Opus -> E-AC-3 processor runs synchronously on the Submit caller"
+# Exercise the production EMSS Opus->PCM decoder through the same bounded,
+# synchronous transcode path used by the Opus->E-AC-3 route.
+PCM_WORKER_TEST_BINARY="$WORK_DIR/audio_transcode_worker_pcm_ffmpeg_test"
+c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
+    -I"$ROOT/wasm" \
+    -I"$ROOT/moonlight-common-c/src" \
+    -I"$OPUS_PREFIX/include" \
+    -I"$PREFIX/include" \
+    "$ROOT/tests/audio_transcode_worker_pcm_ffmpeg_test.cpp" \
+    "$ROOT/wasm/audio_transcode_worker.cpp" \
+    "$ROOT/wasm/opus_pcm_transcode_processor.cpp" \
+    "$ROOT/wasm/dolby_decoder.cpp" \
+    -o "$PCM_WORKER_TEST_BINARY" \
+    $(pkg-config --static --cflags --libs libavfilter libavcodec libavutil libswresample) \
+    $(pkg-config --static --cflags --libs opus) \
+    -lm -pthread
+
+# The PCM path also verifies that a later Submit is delivered synchronously after an idle gap.
+"$PCM_WORKER_TEST_BINARY"
+echo "PASS: real FFmpeg Opus -> PCM decoder runs synchronously on the Submit caller"
+
+# Compile the production WMP wrapper too: it shares the synchronous worker
+# implementation but retains its independent ESPlus rejection FIFO.
+c++ -std=c++17 -Wall -Wextra -D__STDC_CONSTANT_MACROS -fsyntax-only \
+    -I"$ROOT/wmp/engine/mlclient" \
+    -I"$ROOT/common" \
+    -I"$ROOT/moonlight-common-c/src" \
+    -I"$OPUS_PREFIX/include" \
+    -I"$PREFIX/include" \
+    "$ROOT/wmp/engine/mlclient/wmp_opus_eac3_worker.cpp"
+
+if [[ "${FFMPEG_TEST_ONLY_WORKER_FFMPEG:-0}" == "1" ]]; then
+    exit 0
+fi
+
 
 # Phase 1: a fully autonomous reference machine. It generates Sunshine-shaped
 # 5.1 Opus multistream packets with libopus, decodes them with libopus, encodes

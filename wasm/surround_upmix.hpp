@@ -14,12 +14,39 @@ extern "C" {
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <functional>
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+#include <chrono>
+#endif
 
 class SurroundUpmixFilter {
 public:
   using OutputCallback = std::function<bool(AVFrame*, int)>;
+
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+  struct Diagnostics {
+    uint64_t initializeCalls = 0;
+    uint64_t initializeFailures = 0;
+    uint64_t graphBuildUs = 0;
+    uint64_t graphConfigUs = 0;
+    uint64_t frameSetupUs = 0;
+    uint64_t sourceSubmitUs = 0;
+    uint64_t drainUs = 0;
+    uint64_t outputFrames = 0;
+    uint64_t outputSamples = 0;
+    int lastInitializeError = 0;
+    int lastSourceResult = 0;
+    int lastSinkResult = 0;
+  };
+
+  bool PrepareForTest(const AVFrame* input) {
+    return m_Graph != nullptr || Initialize(input);
+  }
+
+  const Diagnostics& GetDiagnostics() const { return m_Diagnostics; }
+#endif
 
   SurroundUpmixFilter() = default;
   ~SurroundUpmixFilter() { Cleanup(); }
@@ -34,8 +61,17 @@ public:
     if (!Matches(input)) return false;
 
     m_PendingSamples += input->nb_samples;
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    const auto sourceStart = std::chrono::steady_clock::now();
+#endif
     const int result = av_buffersrc_add_frame_flags(
       m_Source, input, AV_BUFFERSRC_FLAG_KEEP_REF);
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    m_Diagnostics.sourceSubmitUs += static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - sourceStart).count());
+    m_Diagnostics.lastSourceResult = result;
+#endif
     if (result < 0) return false;
     return Drain(output, 0);
   }
@@ -81,7 +117,10 @@ private:
   }
 
   bool Initialize(const AVFrame* input) {
-    if ((input->ch_layout.nb_channels != 2 &&
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    ++m_Diagnostics.initializeCalls;
+#endif
+    if (input == nullptr || (input->ch_layout.nb_channels != 2 &&
          input->ch_layout.nb_channels != 6 &&
          input->ch_layout.nb_channels != 8) ||
         input->ch_layout.order != AV_CHANNEL_ORDER_NATIVE ||
@@ -126,6 +165,9 @@ private:
     AVFilterGraph* graph = avfilter_graph_alloc();
     AVFilterContext *source = nullptr, *pan = nullptr,
       *surround = nullptr, *sink = nullptr;
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    const auto graphBuildStart = std::chrono::steady_clock::now();
+#endif
     int result = graph == nullptr ? AVERROR(ENOMEM) :
       avfilter_graph_create_filter(&source, avfilter_get_by_name("abuffer"),
         "upmix_input", sourceArgs, nullptr, graph);
@@ -151,20 +193,42 @@ private:
     if (result >= 0) result = avfilter_link(source, 0, pan, 0);
     if (result >= 0) result = avfilter_link(pan, 0, surround, 0);
     if (result >= 0) result = avfilter_link(surround, 0, sink, 0);
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    m_Diagnostics.graphBuildUs += static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - graphBuildStart).count());
+    const auto graphConfigStart = std::chrono::steady_clock::now();
+#endif
     if (result >= 0) result = avfilter_graph_config(graph, nullptr);
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    m_Diagnostics.graphConfigUs += static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - graphConfigStart).count());
+#endif
 
     av_channel_layout_uninit(&target);
     if (result < 0) {
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+      m_Diagnostics.lastInitializeError = result;
+      ++m_Diagnostics.initializeFailures;
+#endif
       avfilter_graph_free(&graph);
       return false;
     }
 
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    const auto frameSetupStart = std::chrono::steady_clock::now();
+#endif
     AVFrame* sinkFrame = av_frame_alloc();
     AVFrame* silenceFrame = av_frame_alloc();
     if (sinkFrame == nullptr || silenceFrame == nullptr) {
       av_frame_free(&sinkFrame);
       av_frame_free(&silenceFrame);
       avfilter_graph_free(&graph);
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+      m_Diagnostics.lastInitializeError = AVERROR(ENOMEM);
+      ++m_Diagnostics.initializeFailures;
+#endif
       return false;
     }
 
@@ -178,6 +242,10 @@ private:
       av_frame_free(&sinkFrame);
       av_frame_free(&silenceFrame);
       avfilter_graph_free(&graph);
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+      m_Diagnostics.lastInitializeError = AVERROR(EINVAL);
+      ++m_Diagnostics.initializeFailures;
+#endif
       return false;
     }
 
@@ -190,12 +258,24 @@ private:
     m_InputRate = input->sample_rate;
     if (av_channel_layout_copy(&m_InputLayout, &input->ch_layout) < 0) {
       Cleanup();
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+      m_Diagnostics.lastInitializeError = AVERROR(ENOMEM);
+      ++m_Diagnostics.initializeFailures;
+#endif
       return false;
     }
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    m_Diagnostics.frameSetupUs += static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - frameSetupStart).count());
+#endif
     return true;
   }
 
   bool Drain(const OutputCallback& output, int maximumRealSamples) {
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    const auto drainStart = std::chrono::steady_clock::now();
+#endif
     int realRemaining = maximumRealSamples;
     while (true) {
       AVFrame* frame = m_SinkFrame;
@@ -203,13 +283,24 @@ private:
       av_frame_unref(frame);
       const int result = av_buffersink_get_frame(m_Sink, frame);
       if (result == AVERROR(EAGAIN) || result == AVERROR_EOF) {
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+        m_Diagnostics.lastSinkResult = result;
+#endif
         av_frame_unref(frame);
         break;
       }
       if (result < 0) {
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+        m_Diagnostics.lastSinkResult = result;
+#endif
         av_frame_unref(frame);
         return false;
       }
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+      ++m_Diagnostics.outputFrames;
+      m_Diagnostics.outputSamples += static_cast<uint64_t>(frame->nb_samples);
+      m_Diagnostics.lastSinkResult = result;
+#endif
       const int validSamples = maximumRealSamples > 0
         ? std::min(frame->nb_samples, realRemaining)
         : frame->nb_samples;
@@ -221,6 +312,11 @@ private:
       if (maximumRealSamples > 0) realRemaining -= validSamples;
       av_frame_unref(frame);
     }
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+    m_Diagnostics.drainUs += static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - drainStart).count());
+#endif
     return true;
   }
 
@@ -234,4 +330,7 @@ private:
   int m_InputRate = 0;
   int m_PendingSamples = 0;
   uint64_t m_OutputLayout = 0;
+#if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
+  Diagnostics m_Diagnostics;
+#endif
 };

@@ -6,46 +6,49 @@ const path = require('path');
 const vm = require('vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
-const handlerStart = source.indexOf('function resetSurroundUpmixFailureState() {');
-const statusStart = source.indexOf('\nfunction getSurroundUpmixStatus() {', handlerStart);
-const setterStart = source.indexOf('function setSurroundUpmixEnabled(enabled) {', statusStart);
-const stopStart = source.indexOf('\nfunction requestManualStreamStop() {', setterStart);
+const menuStart = source.indexOf('function streamMenuDialog() {');
+const menuEnd = source.indexOf('\nfunction createStreamMenuDialog(', menuStart);
+assert.ok(menuStart >= 0 && menuEnd > menuStart);
+assert.ok(!/getSurroundUpmixStatus|sendMessage|ESPlusPlayerTransport/.test(source.slice(menuStart, menuEnd)),
+  'opening the menu must never query either backend');
+assert.ok(!source.includes('getSurroundUpmixStatus'),
+  'JavaScript must not expose or call a backend status getter');
 
-assert.ok(handlerStart >= 0 && statusStart > handlerStart &&
-  setterStart > statusStart && stopStart > setterStart,
-  'the upmix failure handler, status reader and setter must remain present');
+const handlerStart = source.indexOf('function resetSurroundUpmixSessionState() {');
+const stopStart = source.indexOf('\nfunction requestManualStreamStop()', handlerStart);
+assert.ok(handlerStart >= 0 && stopStart > handlerStart);
+const handlers = source.slice(handlerStart, stopStart);
 
-const upmixFunctions = source.slice(handlerStart, stopStart);
-const buttonState = {disabled: false, ariaDisabled: null, label: ''};
+const button = {disabled: false, ariaDisabled: null, label: ''};
 const snackbars = [];
 const messageCalls = [];
+const emssRequests = [];
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return {promise, resolve, reject};
+}
+
 const context = {
-  surroundUpmixFailed: false,
-  surroundUpmixFailureReason: null,
-  surroundUpmixFailureDiagnostic: null,
+  surroundUpmixRequestPending: false,
+  surroundUpmixRequestGeneration: 0,
+  surroundUpmixLastStatus: 0,
   performanceStatsCollectionRequested: false,
   window: {
     _activeStreamingEngine: 'EMSS',
-    MoonlightPlatformProbe: {
-      getApplicationBackend: function() { return 'WASM'; }
-    },
-    ESPlusPlayerTransport: {
-      getSurroundUpmixStatus: function() {
-        return Promise.resolve({status: 'ok', payload: {status: 19}});
-      }
-    }
+    MoonlightPlatformProbe: {getApplicationBackend: function() { return 'WASM'; }}
   },
-  isNativeApplicationBackendRequired: function() {
-    return context.window.MoonlightPlatformProbe.getApplicationBackend() === 'WMP';
-  },
+  isNativeApplicationBackendRequired: function() { return false; },
   t: function(key) { return key; },
   snackbarLog: function(message) { snackbars.push(message); },
-  sendKeysMenuOption: function(id, label) { return {id: id, text: label, action: function() {}}; },
+  sendKeysMenuOption: function(id, label) { return {id, text: label, action: function() {}}; },
   sendMessage: function(name, args) {
-    messageCalls.push({name: name, args: args});
-    if (name === 'getSurroundUpmixStatus') return Promise.resolve(3);
-    if (name === 'setSurroundUpmixEnabled') return Promise.resolve(true);
-    return Promise.reject(new Error('Unexpected message: ' + name));
+    messageCalls.push({name, args});
+    if (name !== 'setSurroundUpmixEnabled')
+      return Promise.reject(new Error('Unexpected backend message: ' + name));
+    const request = deferred();
+    emssRequests.push(request);
+    return request.promise;
   },
   isPerformanceStatsOverlayVisible: function() { return false; },
   togglePerformanceStatsOverlay: function() {},
@@ -54,148 +57,113 @@ const context = {
     assert.strictEqual(selector, '#streamMenuToggleSurroundUpmix');
     return {
       length: 1,
-      prop: function(name, value) { buttonState[name] = value; return this; },
+      prop: function(name, value) { button[name] = value; return this; },
       attr: function(name, value) {
-        if (name === 'aria-disabled') buttonState.ariaDisabled = value;
-        else buttonState[name] = value;
+        if (name === 'aria-disabled') button.ariaDisabled = value;
+        else button[name] = value;
         return this;
       },
-      find: function() {
-        return {text: function(value) { buttonState.label = value; }};
-      }
+      find: function() { return {text: function(value) { button.label = value; }}; }
     };
   },
-  Promise: Promise,
-  Number: Number
+  Promise
 };
-
 vm.createContext(context);
-vm.runInContext(upmixFunctions, context, {filename: 'wasm/platform/index.js'});
+vm.runInContext(handlers, context, {filename: 'wasm/platform/index.js'});
 
-function findUpmixOption(status, requestedAudioConfig) {
-  var group = context.getStreamMenuOptions(status, requestedAudioConfig).filter(function(item) {
-    return item.group === 'upmix';
-  })[0];
-  return group && group.option;
+function upmixOption(audioConfig) {
+  return context.getStreamMenuOptions(context.surroundUpmixLastStatus, audioConfig)
+    .filter(item => item.group === 'upmix')[0]?.option;
 }
 
-context.window._activeStreamingEngine = 'WEBAUDIO';
-assert.strictEqual(findUpmixOption(3, '51Surround'), undefined,
-  'Web Audio must not expose an upmix control that its decoder path cannot apply');
-context.window._activeStreamingEngine = 'EMSS';
-const emssOption = findUpmixOption(3, '51Surround');
-assert.ok(emssOption,
-  'EMSS must show the control for a host-negotiated multichannel session');
-assert.strictEqual(emssOption.disabled, false,
-  'EMSS enables the control when FFmpeg converts between multichannel layouts');
-emssOption.action();
-assert.ok(messageCalls.some(function(call) {
-  return call.name === 'setSurroundUpmixEnabled' && call.args[0] === true;
-}), 'the EMSS menu action must send the runtime upmix enable request');
-const emssDisableOption = findUpmixOption(7, '51Surround');
-assert.strictEqual(emssDisableOption.text, 'Disable surround upmix');
-emssDisableOption.action();
-assert.ok(messageCalls.some(function(call) {
-  return call.name === 'setSurroundUpmixEnabled' && call.args[0] === false;
-}), 'the EMSS menu action must also send the runtime upmix disable request');
+async function run() {
+  assert.strictEqual(upmixOption('Stereo'), undefined,
+    'the control is hidden when the requested host layout is stereo');
+  context.window._activeStreamingEngine = 'WEBAUDIO';
+  assert.strictEqual(upmixOption('51Surround'), undefined,
+    'Web Audio must not expose an unsupported upmix control');
 
-const emssPassthroughOption = findUpmixOption(1, '51Surround');
-assert.ok(emssPassthroughOption,
-  'EMSS must show the control for multichannel host input even when audio is passed directly');
-assert.strictEqual(emssPassthroughOption.disabled, true,
-  'EMSS passthrough must leave the visible control disabled');
-const emssDownmixOption = findUpmixOption(1, 'Stereo');
-assert.ok(emssDownmixOption,
-  'EMSS must keep the control visible when FFmpeg converts multichannel input to stereo');
-assert.strictEqual(emssDownmixOption.disabled, true,
-  'a conversion with fewer than six output channels must not enable the filter');
-assert.strictEqual(findUpmixOption(0, '51Surround'), undefined,
-  'EMSS must hide the control when the host sends fewer than six channels');
+  context.window._activeStreamingEngine = 'EMSS';
+  let option = upmixOption('51Surround');
+  assert.ok(option && !option.disabled,
+    'the initial confirmed state is disabled and the multichannel control is available');
 
-context.window._activeStreamingEngine = 'ESPLUSPLAYER';
-const wmpAvailableOption = findUpmixOption(3, 'Unknown');
-assert.ok(wmpAvailableOption,
-  'WMP visibility must not be reconstructed from the requested output layout');
-assert.strictEqual(wmpAvailableOption.disabled, false,
-  'WMP enables the control for an active multichannel FFmpeg conversion');
-const wmpPassthroughOption = findUpmixOption(1, '51Surround');
-assert.ok(wmpPassthroughOption,
-  'WMP must show the control for multichannel host input with direct passthrough');
-assert.strictEqual(wmpPassthroughOption.disabled, true,
-  'WMP passthrough must leave the visible control disabled');
-assert.strictEqual(findUpmixOption(0, '51Surround'), undefined,
-  'WMP must hide the control when the host sends fewer than six channels');
+  const failedRequest = option.action();
+  assert.strictEqual(context.surroundUpmixRequestPending, true,
+    'JavaScript marks the request pending synchronously');
+  assert.strictEqual(button.disabled, true,
+    'the button is disabled before backend processing begins');
+  assert.strictEqual(button.ariaDisabled, 'true');
+  assert.strictEqual(upmixOption('51Surround').disabled, true,
+    'reopening the menu during a request shows a disabled button');
+  await Promise.resolve();
+  assert.strictEqual(emssRequests.length, 1);
+  assert.deepStrictEqual(messageCalls.map(call => call.name), ['setSurroundUpmixEnabled'],
+    'the only backend message is the explicit user request');
 
-const availableOption = findUpmixOption(3, '51Surround');
-assert.strictEqual(availableOption.disabled, false,
-  'a supported and available upmix control starts enabled');
-assert.ok(findUpmixOption(3, '71Surround'),
-  'the host multichannel layout, not the requested output layout, controls visibility');
+  emssRequests[0].reject(new Error('simulated backend rejection'));
+  await failedRequest;
+  assert.strictEqual(context.surroundUpmixRequestPending, false);
+  assert.strictEqual(context.surroundUpmixLastStatus & 4, 0,
+    'a failed request leaves the previous confirmed state unchanged');
+  assert.strictEqual(button.disabled, false);
 
-const terminalBitOption = findUpmixOption(19, '51Surround');
-assert.strictEqual(terminalBitOption.disabled, true,
-  'native status bit 16 makes the control terminal and disabled');
-assert.strictEqual(terminalBitOption.text, 'Surround upmix unavailable');
+  option = upmixOption('51Surround');
+  const enableRequest = option.action();
+  await Promise.resolve();
+  assert.strictEqual(emssRequests.length, 2);
+  emssRequests[1].resolve('applied');
+  await enableRequest;
+  assert.strictEqual(context.surroundUpmixLastStatus & 4, 4,
+    'only the asynchronous success response changes the cached enabled state');
+  assert.strictEqual(button.label, 'Disable surround upmix');
 
-context.handleSurroundUpmixFailure(4);
-assert.strictEqual(context.surroundUpmixFailed, true,
-  'the event sets terminal state for the current page/session');
-assert.strictEqual(context.surroundUpmixFailureReason, 4);
-assert.strictEqual(buttonState.disabled, true,
-  'an already-open Stream Menu button is disabled immediately');
-assert.strictEqual(buttonState.ariaDisabled, 'true');
-assert.strictEqual(buttonState.label, 'Surround upmix unavailable');
-assert.deepStrictEqual(snackbars, ['Surround upmix failed (4)']);
+  const disableRequest = upmixOption('51Surround').action();
+  await Promise.resolve();
+  emssRequests[2].resolve('applied');
+  await disableRequest;
+  assert.strictEqual(context.surroundUpmixLastStatus & 4, 0);
+  assert.strictEqual(button.label, 'Enable surround upmix');
 
-context.resetSurroundUpmixFailureState();
-assert.strictEqual(context.surroundUpmixFailed, false,
-  'a new WMP session clears the previous session terminal state');
-assert.strictEqual(context.surroundUpmixFailureReason, null);
-assert.strictEqual(context.surroundUpmixFailureDiagnostic, null);
+  // A late response from a previous session must not overwrite the new session cache.
+  const staleRequest = upmixOption('51Surround').action();
+  await Promise.resolve();
+  const staleIndex = emssRequests.length - 1;
+  context.resetSurroundUpmixSessionState();
+  const currentRequest = context.setSurroundUpmixEnabled(true);
+  await Promise.resolve();
+  const currentIndex = emssRequests.length - 1;
+  assert.ok(currentIndex > staleIndex);
+  emssRequests[staleIndex].resolve('applied');
+  await staleRequest;
+  assert.strictEqual(context.surroundUpmixRequestPending, true);
+  emssRequests[currentIndex].resolve('applied');
+  await currentRequest;
+  assert.strictEqual(context.surroundUpmixLastStatus & 4, 4);
+  assert.strictEqual(context.surroundUpmixRequestPending, false);
 
-context.handleSurroundUpmixFailure(6, 138, -22);
-assert.strictEqual(context.surroundUpmixFailureReason, 6);
-assert.strictEqual(context.surroundUpmixFailureDiagnostic, '6:138:-22');
-assert.strictEqual(snackbars[1], 'Surround upmix failed (6:138:-22)',
-  'structured diagnostic must be visible in the snackbar');
-
-context.resetSurroundUpmixFailureState();
-context.handleSurroundUpmixFailure(6, 133, -22);
-assert.strictEqual(context.surroundUpmixFailureDiagnostic, '6:133:-22');
-assert.strictEqual(snackbars[2], 'Surround upmix failed (6:133:-22)',
-  'an individual option-set stage is preserved in the snackbar');
-
-context.resetSurroundUpmixFailureState();
-context.handleSurroundUpmixFailure(0);
-assert.strictEqual(context.surroundUpmixFailureReason, 0,
-  'a zero failure reason is retained as a valid numeric reason');
-assert.strictEqual(snackbars[3], 'Surround upmix failed',
-  'reason zero displays the translated failure message without a numeric suffix');
-
-context.resetSurroundUpmixFailureState();
-context.handleSurroundUpmixFailure(7);
-assert.strictEqual(snackbars[4], 'Surround upmix failed (7)',
-  'a non-zero failure reason remains visible in the translated message');
-context.resetSurroundUpmixFailureState();
-
-
-context.window._activeStreamingEngine = 'EMSS';
-context.getSurroundUpmixStatus().then(function(status) {
-  assert.strictEqual(status, 3,
-    'EMSS status is read through the WASM message bridge');
+  // WMP follows exactly the same JavaScript pending/cache contract.
   context.window._activeStreamingEngine = 'ESPLUSPLAYER';
-  return context.getSurroundUpmixStatus();
-}).then(function(status) {
-  assert.strictEqual(status & 16, 16,
-    'a native status response containing bit 16 persists terminal state');
-  return context.setSurroundUpmixEnabled(true).then(function() {
-    throw new Error('terminal upmix must reject new enable requests');
-  }, function(error) {
-    assert.ok(/failed for this session/.test(error.message));
-  });
-}).then(function() {
-  console.log('PASS: terminal upmix status, open-menu disablement and request guard');
-}).catch(function(error) {
+  const nativeResponse = deferred();
+  context.window.ESPlusPlayerTransport = {
+    setSurroundUpmixEnabled: function(enabled) {
+      assert.strictEqual(enabled, false);
+      return nativeResponse.promise;
+    }
+  };
+  const nativeRequest = context.setSurroundUpmixEnabled(false);
+  assert.strictEqual(context.surroundUpmixRequestPending, true,
+    'WMP is also pending immediately after the user request');
+  assert.strictEqual(button.disabled, true);
+  nativeResponse.resolve({status: 'ok', payload: {enabled: false}});
+  await nativeRequest;
+  assert.strictEqual(context.surroundUpmixLastStatus & 4, 0,
+    'WMP completion updates the same cached state from its single response');
+
+  console.log('PASS: request-only upmix state, asynchronous result cache, pending menu lock and zero menu queries');
+}
+
+run().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -9,6 +9,17 @@
 
 #include "../engine/mlclient/video_esplus.c"
 
+/* This video-only harness leaves the shared audio FIFO empty. */
+int AudEsplus_PeekPendingAudioPts(uint64_t *pts_ns)
+{
+    (void)pts_ns;
+    return 0;
+}
+int AudEsplus_SubmitPendingAudio(void)
+{
+    return 0;
+}
+
 int video_mock_init(void);
 void video_mock_destroy(void);
 void video_mock_release(void);

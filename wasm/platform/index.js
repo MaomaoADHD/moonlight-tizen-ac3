@@ -2,9 +2,9 @@
 // Build-time logging controls. The release build stays quiet unless DEBUG_MODE is injected by CI.
 var DEBUG_MODE = false;
 var LOG_SHOW_PRIVATE_DATA = false;
-var surroundUpmixFailed = false;
-var surroundUpmixFailureReason = null;
-var surroundUpmixFailureDiagnostic = null;
+var surroundUpmixRequestPending = false;
+var surroundUpmixRequestGeneration = 0;
+var surroundUpmixLastStatus = 0;
 
 // Keep normal runtime logs limited to the small set of lifecycle events useful to users.
 (function installRuntimeLogPolicy() {
@@ -7592,7 +7592,14 @@ function scheduleStreamTransitionHideAfterVideoReady() {
           // This is the terminal WMP startup success boundary: the playback
           // clock has advanced and the animated transition is now display:none.
           if (typeof markStreamingEngineVideoReady === 'function') markStreamingEngineVideoReady();
-
+          // The Wayland surface becomes opaque only after this exact afterHidden
+          // boundary; native code then lowers it after its separate foreground hold.
+          if (window.ESPlusPlayerTransport &&
+              typeof window.ESPlusPlayerTransport.revealVideoWindow === 'function') {
+            window.ESPlusPlayerTransport.revealVideoWindow().catch(function(error) {
+              console.warn('[ESPlusPlayer] Could not reveal the video window after startup transition:', error);
+            });
+          }
         }
         if (typeof onPerformanceStatsStreamTransitionHidden === 'function') {
           onPerformanceStatsStreamTransitionHidden();
@@ -8890,46 +8897,29 @@ function sendKeysMenuOption(id, keysLabel, keyCodes) {
   };
 }
 
-// The native processor resets FAILED at each new WMP session. Mirror that
-// boundary so a later session can offer the control again.
-function resetSurroundUpmixFailureState() {
-  surroundUpmixFailed = false;
-  surroundUpmixFailureReason = null;
-  surroundUpmixFailureDiagnostic = null;
+// A filter toggle can only change through a user request. Every new stream
+// starts from the backend's default disabled state.
+function resetSurroundUpmixSessionState() {
+  // A new stream invalidates any late completion from the previous session.
+  ++surroundUpmixRequestGeneration;
+  surroundUpmixRequestPending = false;
+  surroundUpmixLastStatus = 0;
+  updateSurroundUpmixButton();
 }
 
-// A FAILED upmix is terminal for the current native session. Keep it locally as
-// well as in the native status bit so a stale menu snapshot cannot re-enable it.
-function handleSurroundUpmixFailure(reason, stage, avError) {
-  if (surroundUpmixFailed && surroundUpmixFailureReason !== null) return;
-  surroundUpmixFailed = true;
-  surroundUpmixFailureReason = Number.isFinite(Number(reason)) ? Number(reason) : 0;
-  var stageValue = Number(stage);
-  var avErrorValue = Number(avError);
-  surroundUpmixFailureDiagnostic = surroundUpmixFailureReason !== 0 &&
-    Number.isInteger(stageValue) && stageValue > 0 &&
-    Number.isInteger(avErrorValue)
-      ? String(surroundUpmixFailureReason) + ':' + String(stageValue) + ':' + String(avErrorValue)
-      : String(surroundUpmixFailureReason);
+// Local ESPlus tests consume the same confirmed state as the streaming UI.
+// This is deliberately a cache read; it must never query either backend.
+window.getCachedSurroundUpmixEnabled = function() {
+  return (surroundUpmixLastStatus & 4) !== 0;
+};
 
-  var button = $('#streamMenuToggleSurroundUpmix');
-  if (button.length) {
-    button.prop('disabled', true).attr('aria-disabled', 'true');
-    button.find('.stream-menu-option__label').text(t('Surround upmix unavailable'));
-  }
-  var failureMessage = t('Surround upmix failed');
-  if (surroundUpmixFailureReason !== 0) {
-    failureMessage += ' (' + surroundUpmixFailureDiagnostic + ')';
-  }
-  snackbarLog(failureMessage);
-}
-
-function getStreamMenuOptions(surroundStatus) {
-  if (surroundUpmixFailed) surroundStatus |= 16;
+function getStreamMenuOptions(surroundStatus, requestedAudioConfig) {
+  var multichannelRequested = requestedAudioConfig === '51Surround' ||
+    requestedAudioConfig === '71Surround';
   var supportsSurroundUpmixControl = isNativeApplicationBackendRequired() ||
     window._activeStreamingEngine === 'ESPLUSPLAYER' ||
     window._activeStreamingEngine === 'EMSS';
-  var showSurroundUpmix = supportsSurroundUpmixControl && !!(surroundStatus & 1);
+  var showSurroundUpmix = supportsSurroundUpmixControl && multichannelRequested;
   return [
     { group: 'keys', icon: 'keyboard', option: sendKeysMenuOption('streamMenuSendWin', 'WIN', [0x5B]) },
     { group: 'keys', icon: 'keyboard', option: sendKeysMenuOption('streamMenuSendAltTab', 'ALT + TAB', [0xA4, 0x09]) },
@@ -8956,21 +8946,16 @@ function getStreamMenuOptions(surroundStatus) {
       icon: 'spatial_tracking',
       option: {
         id: 'streamMenuToggleSurroundUpmix',
-        text: t((surroundStatus & 16) ? 'Surround upmix unavailable' :
-          ((surroundStatus & 4) ? 'Disable surround upmix' : 'Enable surround upmix')),
-        disabled: !(surroundStatus & 2) || !!(surroundStatus & 8) || !!(surroundStatus & 16),
+        text: t((surroundStatus & 4) ? 'Disable surround upmix' : 'Enable surround upmix'),
+        disabled: surroundUpmixRequestPending,
         action: function() {
           var enable = !(surroundStatus & 4);
-          var isWmpEngine = isNativeApplicationBackendRequired() ||
-            window._activeStreamingEngine === 'ESPLUSPLAYER';
-          setSurroundUpmixEnabled(enable).then(function() {
-            snackbarLog(enable ? 'Audio upmix enabled' : 'Audio upmix disabled');
-          }).catch(function() {
-            // WMP reports terminal processing failures through its native failure event.
-            // EMSS has no equivalent event, so report its rejected request here.
-            if (!isWmpEngine) {
-              snackbarLog(t('Surround upmix failed'));
+          return setSurroundUpmixEnabled(enable).then(function(result) {
+            if (result !== null) {
+              snackbarLog(enable ? 'Audio upmix enabled' : 'Audio upmix disabled');
             }
+          }).catch(function() {
+            snackbarLog(t('Surround upmix failed'));
           });
         }
       }
@@ -8989,69 +8974,68 @@ function getStreamMenuOptions(surroundStatus) {
   ].filter(function(option) { return option !== null; });
 }
 
-function getSurroundUpmixStatus() {
-  if (isNativeApplicationBackendRequired() || window._activeStreamingEngine === 'ESPLUSPLAYER') {
-    if (!window.ESPlusPlayerTransport ||
-        typeof window.ESPlusPlayerTransport.getSurroundUpmixStatus !== 'function') {
-      return Promise.reject(new Error('Native surround upmix status is unavailable.'));
-    }
-    return window.ESPlusPlayerTransport.getSurroundUpmixStatus().then(function(response) {
-      var payload = response && response.payload;
-      if (typeof payload === 'string') {
-        try { payload = JSON.parse(payload); } catch (error) { payload = null; }
-      }
-      if (!response || response.status !== 'ok' || !payload || !Number.isFinite(Number(payload.status))) {
-        throw new Error('Native surround upmix status request failed.');
-      }
-      var status = Number(payload.status);
-      if (status & 16) surroundUpmixFailed = true;
-      return status | (surroundUpmixFailed ? 16 : 0);
-    });
+function updateSurroundUpmixButton() {
+  var button = $('#streamMenuToggleSurroundUpmix');
+  if (!button.length) return;
+  var disabled = surroundUpmixRequestPending;
+  button.prop('disabled', disabled).attr('aria-disabled', disabled ? 'true' : 'false');
+  if (!surroundUpmixRequestPending) {
+    button.find('.stream-menu-option__label').text(t(
+      (surroundUpmixLastStatus & 4) ? 'Disable surround upmix' : 'Enable surround upmix'));
   }
-  // EMSS exposes the same status through the WASM message bridge. The native
-  // application backend and WMP streaming engine use their dedicated transport.
-  if (typeof sendMessage !== 'function') {
-    return Promise.reject(new Error('Surround upmix status channel is unavailable.'));
-  }
-  return sendMessage('getSurroundUpmixStatus', []).then(function(status) {
-    status = Number(status);
-    if (!Number.isFinite(status)) {
-      throw new Error('Surround upmix status response is invalid.');
-    }
-    if (status & 16) surroundUpmixFailed = true;
-    return status | (surroundUpmixFailed ? 16 : 0);
-  });
 }
 
 function setSurroundUpmixEnabled(enabled) {
-  if (surroundUpmixFailed) {
-    return Promise.reject(new Error('Surround upmix has failed for this session.'));
+  if (surroundUpmixRequestPending) {
+    return Promise.reject(new Error('A surround upmix request is already pending.'));
   }
-  if (isNativeApplicationBackendRequired() || window._activeStreamingEngine === 'ESPLUSPLAYER') {
+
+  var isNativeEngine = isNativeApplicationBackendRequired() ||
+    window._activeStreamingEngine === 'ESPLUSPLAYER';
+  var requestGeneration = ++surroundUpmixRequestGeneration;
+  surroundUpmixRequestPending = true;
+  updateSurroundUpmixButton();
+
+  var request;
+  if (isNativeEngine) {
     if (!window.ESPlusPlayerTransport ||
         typeof window.ESPlusPlayerTransport.setSurroundUpmixEnabled !== 'function') {
-      return Promise.reject(new Error('Native surround upmix control is unavailable.'));
+      request = Promise.reject(new Error('Native surround upmix control is unavailable.'));
+    } else {
+      request = window.ESPlusPlayerTransport.setSurroundUpmixEnabled(enabled).then(function(response) {
+        var payload = response && response.payload;
+        if (typeof payload === 'string') {
+          try { payload = JSON.parse(payload); } catch (error) { payload = null; }
+        }
+        if (!response || response.status !== 'ok' || !payload ||
+            payload.enabled !== !!enabled) {
+          throw new Error('Native audio processing did not confirm the requested upmix state.');
+        }
+        return true;
+      });
     }
-    return window.ESPlusPlayerTransport.setSurroundUpmixEnabled(enabled).then(function(response) {
-      var payload = response && response.payload;
-      if (typeof payload === 'string') {
-        try { payload = JSON.parse(payload); } catch (error) { payload = null; }
-      }
-      if (!response || response.status !== 'ok' || !payload || !Number.isFinite(Number(payload.status))) {
-        throw new Error('Native surround upmix request failed.');
-      }
-      var status = Number(payload.status);
-      if (!(status & 2) || !!(status & 4) !== !!enabled || (status & 8)) {
-        throw new Error('Native audio processing did not confirm the requested upmix state.');
-      }
-      return status;
+  } else if (typeof sendMessage === 'function') {
+    request = sendMessage('setSurroundUpmixEnabled', [enabled]).then(function() {
+      return true;
     });
+  } else {
+    request = Promise.reject(new Error('Surround upmix request channel is unavailable.'));
   }
-  if (typeof sendMessage !== 'function') {
-    return Promise.reject(new Error('Surround upmix request channel is unavailable.'));
-  }
-  return sendMessage('setSurroundUpmixEnabled', [enabled]).then(function() {
+
+  return request.then(function() {
+    if (requestGeneration !== surroundUpmixRequestGeneration) return null;
+    surroundUpmixLastStatus = enabled
+      ? (surroundUpmixLastStatus | 4)
+      : (surroundUpmixLastStatus & ~4);
+    surroundUpmixRequestPending = false;
+    updateSurroundUpmixButton();
     return true;
+  }, function(error) {
+    if (requestGeneration !== surroundUpmixRequestGeneration) return null;
+    // Keep the last confirmed state. A failed request never changes the cache.
+    surroundUpmixRequestPending = false;
+    updateSurroundUpmixButton();
+    throw error;
   });
 }
 
@@ -9106,15 +9090,10 @@ function preloadStreamMenuFonts() {
 function streamMenuDialog() {
   if (isDialogOpen || streamMenuDialogOpening) return;
   streamMenuDialogOpening = true;
-  getSurroundUpmixStatus().then(function(status) {
-    streamMenuDialogOpening = false;
-    var requestedAudioConfig = configSummarySnapshot && configSummarySnapshot.audioConfig;
-    if (isInGame && !isDialogOpen) createStreamMenuDialog(status, requestedAudioConfig);
-  }).catch(function(error) {
-    streamMenuDialogOpening = false;
-    console.error('[index.js] Could not query surround upmix capability:', error);
-    if (isInGame && !isDialogOpen) createStreamMenuDialog(0);
-  });
+  var requestedAudioConfig = configSummarySnapshot && configSummarySnapshot.audioConfig;
+  if (isInGame && !isDialogOpen) createStreamMenuDialog(
+    surroundUpmixLastStatus, requestedAudioConfig);
+  streamMenuDialogOpening = false;
 }
 
 function createStreamMenuDialog(surroundStatus, requestedAudioConfig) {

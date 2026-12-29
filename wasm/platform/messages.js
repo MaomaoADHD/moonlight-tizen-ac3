@@ -192,11 +192,6 @@ const SyncFunctions = {
   'makeCert': (...args) => Module.makeCert(...args),
   // cert, privateKey, myUniqueid
   'httpInit': (...args) => Module.httpInit(...args),
-  // no parameters; return the native status through the synchronous message contract
-  'getSurroundUpmixStatus': (...args) => ({
-    type: 'resolve',
-    ret: Module.getSurroundUpmixStatus(...args)
-  }),
   /* host, httpPort, width, height, fps, bitrate, rikey, rikeyid, appversion, gfeversion, rtspurl, serverCodecModeSupport,
   EMSS framePacing, optimizeGames, rumbleFeedback, mouseEmulation, flipABfaceButtons, flipXYfaceButtons, audioBackend,
   audioConfig, opticalOutputEnabled, audioSync, audioJitter, playHostAudio, decryptHostAudio, videoCodec, hdrMode,
@@ -228,6 +223,10 @@ const SyncFunctions = {
     // Use only the explicitly selected engine. An unknown/unavailable preference
     // must fail closed; it must never be interpreted as permission to use EMSS.
     const activeStreamingEngine = getSelectedStreamingEngine(args);
+    if (activeStreamingEngine !== 'ESPLUSPLAYER' &&
+        typeof window.resetSurroundUpmixSessionState === 'function') {
+      window.resetSurroundUpmixSessionState();
+    }
     window._ambilightStreamStartRequested = false;
     window._ambilightStartedForCurrentStream = false;
     window._ambilightStartPromise = null;
@@ -1284,6 +1283,8 @@ function ensurePerformanceStatsOverlayElements() {
   engineValue.className = 'performance-stats-value';
   var engineValueText = document.createTextNode('');
   engineValue.appendChild(engineValueText);
+  var engineCpuText = document.createTextNode('');
+  engineValue.appendChild(engineCpuText);
   var engineWarningSeparator = document.createElement('span');
   engineWarningSeparator.className = 'performance-stats-tv-audio-warning-separator';
   engineWarningSeparator.style.display = 'none';
@@ -1494,7 +1495,7 @@ function ensurePerformanceStatsOverlayElements() {
     hardwareMetrics:hardwareMetricsGauges,hardwareMetricsTitle:hardwareMetricsTitle,
     encryptionStatus:encryptionStatus,
     encryptionStatusSlot:encryptionStatusSlot,
-    engineLabelText:engineLabelText,engineValueText:engineValueText,
+    engineLabelText:engineLabelText,engineValueText:engineValueText,engineCpuText:engineCpuText,
     tvAudioWarning:engineWarning,tvAudioWarningSeparator:engineWarningSeparator,
     slowOpusIndicator:slowOpusIndicator,pillsRow:pillsRow
   };
@@ -1783,6 +1784,44 @@ function handlePerformanceStatsGraphMessage(message) {
   }
 }
 
+function updatePerformanceStatsTvCpu() {
+  var elements = performanceStatsOverlayElements;
+  if (!elements || !elements.engineCpuText) return;
+
+  // The overlay already receives a statistics snapshot roughly once per second.
+  // Query only on that demand; never keep a separate CPU polling timer running.
+  var requestId = (window._performanceStatsTvCpuRequestId || 0) + 1;
+  window._performanceStatsTvCpuRequestId = requestId;
+  var clearValue = function() {
+    if (window._performanceStatsTvCpuRequestId === requestId &&
+        performanceStatsOverlayElements === elements) {
+      elements.engineCpuText.nodeValue = '';
+    }
+  };
+
+  if (typeof tizen === 'undefined' || !tizen.systeminfo ||
+      typeof tizen.systeminfo.getPropertyValue !== 'function') {
+    clearValue();
+    return;
+  }
+
+  try {
+    tizen.systeminfo.getPropertyValue('CPU', function(cpu) {
+      if (window._performanceStatsTvCpuRequestId !== requestId ||
+          performanceStatsOverlayElements !== elements) return;
+      if (!cpu || typeof cpu.load !== 'number' || !isFinite(cpu.load) ||
+          cpu.load < 0 || cpu.load > 1) {
+        elements.engineCpuText.nodeValue = '';
+        return;
+      }
+      elements.engineCpuText.nodeValue = ' [CPU: ' +
+        Math.round(cpu.load * 100) + '%]';
+    }, clearValue);
+  } catch (error) {
+    clearValue();
+  }
+}
+
 function handlePerformanceStatsSnapshotComplete() {
   if (performanceStatsStreamTerminated || !performanceStatsSnapshotComplete) return;
 
@@ -1803,6 +1842,7 @@ function handlePerformanceStatsSnapshotComplete() {
   try {
     var elements = ensurePerformanceStatsOverlayElements();
     if (!elements) return;
+    updatePerformanceStatsTvCpu();
 
     var initialStatsText = [performanceStatsSessionInfoText || '', snapshot.statsText || '']
       .filter(function(part) { return part !== ''; }).join('\n');
@@ -4043,6 +4083,7 @@ function handleMessage(msg) {
     } else if (performanceStatsOverlayVisible) {
       var statsElements = ensurePerformanceStatsOverlayElements();
       if (statsElements) {
+        updatePerformanceStatsTvCpu();
         var combinedStatsText = [performanceStatsSessionInfoText || '', sourceStatsText]
           .filter(function(part) { return part !== ''; }).join('\n');
         renderPerformanceStatsText(statsElements.text,

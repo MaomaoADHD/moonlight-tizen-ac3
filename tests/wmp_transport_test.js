@@ -41,7 +41,9 @@ const commonNetworkTestHeader = fs.readFileSync(path.join(__dirname, '../common/
 const mdnsBrowserJs = fs.readFileSync(path.join(__dirname, '../wasm/static/js/mdns-browser/main.js'), 'utf8');
 
 const audioOpus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/audio_opus.c'), 'utf8');
+// Keep the retry FIFO contract coupled to the real EMSS delivery implementation.
 const auddecSource = fs.readFileSync(path.join(__dirname, '../wasm/auddec.cpp'), 'utf8');
+const transcodeWorkerSource = fs.readFileSync(path.join(__dirname, '../common/audio_transcode_worker.cpp'), 'utf8');
 const settingsJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
 const wmpTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/wmp_transport.js'), 'utf8');
 const emssMain = fs.readFileSync(path.join(__dirname, '../wasm/main.cpp'), 'utf8');
@@ -337,6 +339,34 @@ assert.ok(engineApi.includes('decoded_rendered_delta=%lld') &&
   engineApi.includes('(long long)combined_decoded - (long long)combined_rendered'),
   'persistent pipeline telemetry must expose the signed decoded/rendered interval delta');
 
+assert.ok(transcodeWorkerSource.includes('process and deliver on the Submit caller') &&
+  !transcodeWorkerSource.includes('inputQueue') &&
+  !transcodeWorkerSource.includes('MaxPendingPackets') &&
+  !transcodeWorkerSource.includes('GetBufferUtilizationPercent') &&
+  !auddecSource.includes('GetTranscodeBufferUsagePercent') &&
+  !emssPlayer.includes('AudDecGetTranscodeBufferUsagePercent'),
+  'experimental pre-FFmpeg input buffering and its utilization metric must be fully removed');
+assert.ok(auddecSource.includes('kAudioRetryDirectLimitNs = 100000000ull') &&
+  auddecSource.includes('kAudioRetryFfmpegLimitNs = 200000000ull') &&
+  auddecSource.includes('kAudioRetryBudget = 16') &&
+  auddecSource.includes('appendResult(pending.track, pending.packet)') && auddecSource.includes('target->AppendPacket(value).operation_result') &&
+  auddecSource.includes('s_AudioRetryQueue') &&
+  auddecSource.includes('OperationResult::kAppendBufferFull') &&
+  auddecSource.includes('OperationResult::kAppendInvalidTrackState') &&
+  auddecSource.includes('OperationResult::kAppendIgnored') &&
+  auddecSource.includes('s_AudioRetryOverflowValid'),
+  'EMSS must retain transiently rejected packets in order, retry at most 16 times, and use the 100/200ms route-dependent duration budget');
+assert.ok(audioOpus.includes('#define AUDIO_PENDING_RETRY_BUDGET 16u') &&
+  audioOpus.includes('return audio_ffmpeg_conversion_active() ? 200000000ull : 100000000ull;'),
+  'WMP retry FIFO must keep its 16-retry budget and double its duration limit only when FFmpeg is active');
+
+assert.ok(!engineApiHeader.includes('audio_transcode_buffer_utilization_percent') &&
+  !engineApi.includes('audio_transcode_buffer_utilization_percent') &&
+  !engineApi.includes('wmp_opus_eac3_worker_buffer_utilization_percent') &&
+  !engineApiCs.includes('AudioTranscodeBufferUtilizationPercent') &&
+  !hostProtocol.includes('AudioTranscodeBufferUtilizationPercent'),
+  'experimental audio input-buffer utilization must be absent from native snapshots and the overlay');
+
 assert.ok(engineApi.includes('g_sc.supportedVideoFormats = hdr ? VIDEO_FORMAT_AV1_MAIN10 : VIDEO_FORMAT_AV1_MAIN8;') &&
   !engineApi.includes('AV1 not supported by the video sink') &&
   engineApi.includes('(VIDEO_FORMAT_H265_MAIN10 | VIDEO_FORMAT_AV1_MAIN10)') &&
@@ -426,7 +456,7 @@ const transportConsumerStart = videoEsplus.indexOf('static void *video_transport
 const transportConsumerEnd = videoEsplus.indexOf('static int video_transport_start', transportConsumerStart);
 const transportConsumer = sliceRequired(videoEsplus, transportConsumerStart, transportConsumerEnd, "ESPlus video transport consumer");
 const pauseBranchStart = transportConsumer.indexOf('if (s_video_transport_paused ||');
-const pauseBranchEnd = transportConsumer.indexOf('if (s_video_transport_transitioning || !video_transport_peek', pauseBranchStart);
+const pauseBranchEnd = transportConsumer.indexOf('if (s_video_transport_transitioning) {', pauseBranchStart);
 const pauseBranch = sliceRequired(transportConsumer, pauseBranchStart, pauseBranchEnd, "ESPlus pause branch");
 const interruptedSubmitStart = transportConsumer.indexOf('if (transition_aborted) {');
 const interruptedSubmitEnd = transportConsumer.indexOf('if (backpressure_timeout) {', interruptedSubmitStart);
@@ -752,16 +782,20 @@ assert.ok(audioOpus.includes('if (audio_ffmpeg_conversion_active() &&') &&
   audioOpus.includes('(uint64_t)packet->size, __ATOMIC_RELAXED') &&
   audioOpus.includes('(uint64_t)samples * (uint64_t)s_channel_count * sizeof(*pcm)'),
   'WMP must measure accepted FFmpeg output packets for both encoded and PCM routes');
-const ffmpegPcmAppendIndex = auddecSource.indexOf('if (!AppendAudioPacket(&g_Instance->m_AudioTrack, pcmPacket))');
-const ffmpegPcmOutputCountIndex = auddecSource.indexOf('SaturatingAtomicAdd(g_Instance->m_AudioBytesOutput,', ffmpegPcmAppendIndex);
-assert.ok(ffmpegPcmAppendIndex >= 0 && ffmpegPcmOutputCountIndex > ffmpegPcmAppendIndex &&
-  auddecSource.slice(ffmpegPcmAppendIndex, ffmpegPcmOutputCountIndex).includes('return;') &&
-  auddecSource.slice(ffmpegPcmOutputCountIndex, auddecSource.indexOf(');', ffmpegPcmOutputCountIndex) + 2)
-    .includes('s_DolbyPcm.size() * sizeof(int16_t)') &&
+const ffmpegPcmWorkerStart = auddecSource.indexOf(
+  'std::make_unique<OpusPcmTranscodeProcessor>(config, control)');
+const ffmpegPcmWorkerEnd = auddecSource.indexOf(
+  'LogAudioTranscodeWorkerStatistics("Opus->PCM", stats);', ffmpegPcmWorkerStart);
+const ffmpegPcmWorker = sliceRequired(
+  auddecSource, ffmpegPcmWorkerStart, ffmpegPcmWorkerEnd,
+  'FFmpeg Opus-to-PCM EMSS worker callback');
+assert.ok(ffmpegPcmWorker.includes('const bool appended = AppendAudioPacket(') &&
+  ffmpegPcmWorker.includes('&resources->track, packet, resources, outputBytes);') &&
+  ffmpegPcmWorker.includes('return appended && context->IsValid();') &&
   emssPlayer.includes('const bool audioTranscoding = audioEnabled && audioTrackRegistered &&') &&
   emssPlayer.includes('const float audioBitrate = audioTranscoding\n      ? stats.receivedAudioOutputBitrateKbps : stats.receivedAudioBitrateKbps;') &&
   emssPlayer.includes('append("Audio input: %s (%.0f kbps)\\n"'),
-  'EMSS must report the input codec and incoming bitrate, and count the bytes of successfully appended FFmpeg PCM output for all conversions');
+  'EMSS must report the input codec and incoming bitrate, and count FFmpeg output only when EMSS accepts or retains the packet');
 assert.ok(esplusPlayer.includes('case WMP_ESPLUS_AUDIO_MIME_EAC3: registered_codec = 3;') &&
   esplusPlayer.includes('case WMP_ESPLUS_AUDIO_MIME_PCM_S16LE: registered_codec = 4;'),
   'ESPlus StreamInfo must identify the registered output codec for conversion detection');
@@ -934,8 +968,6 @@ let remotePortNotReadyAttempts = 0;
 let remotePortRequests = 0;
 let nextNativeResponse = null;
 let nextNativeChunkedResponse = null;
-let resolveUpmixStatusRequestSent = null;
-let heldUpmixStatusResponse = null;
 let runningServiceContexts = [];
 let killedServiceContexts = [];
 let launchedServiceCount = 0;
@@ -997,8 +1029,8 @@ const remotePort = {
             ? {count: 2, hostCount: 0}
             : request.command === 'toggle_stats'
               ? {enabled: true}
-              : request.command === 'get_surround_upmix_status'
-                ? {status: 2}
+              : request.command === 'set_surround_upmix_enabled'
+                ? {enabled: request.arg_enabled === '1'}
                 : {service: 'ready', engine: 'libmlengine', sessionState: 'idle', running: false,
              workerActive: false, playbackClockAvailable: true, libraryLoaded: true,
              esplus: 'symbols_detected', streamApi: 'set'};
@@ -1030,20 +1062,6 @@ const remotePort = {
       ? nextNativeResponse
       : {status: 'ok', payload};
     if (request.command === 'start_session') nextNativeResponse = null;
-    if (request.command === 'get_surround_upmix_status' && resolveUpmixStatusRequestSent) {
-      heldUpmixStatusResponse = function() {
-        messageListener([
-          {key: 'protocol', value: request.protocol},
-          {key: 'id', value: request.id},
-          {key: 'type', value: 'response'},
-          {key: 'status', value: nativeResponse.status},
-          {key: 'payload', value: JSON.stringify(nativeResponse.payload)}
-        ]);
-      };
-      resolveUpmixStatusRequestSent();
-      resolveUpmixStatusRequestSent = null;
-      return;
-    }
     Promise.resolve().then(() => {
       if (request.command === 'get_new_logs') {
         ['native stage RTSP complete', 'video submit #1 status=ok'].forEach(line => {
@@ -1067,11 +1085,11 @@ const remotePort = {
 };
 
 const handledEvents = [];
-let upmixFailureStateResetCount = 0;
+let upmixSessionStateResetCount = 0;
 const windowEventListeners = Object.create(null);
 const window = {
-  resetSurroundUpmixFailureState() {
-    upmixFailureStateResetCount++;
+  resetSurroundUpmixSessionState() {
+    upmixSessionStateResetCount++;
   },
   DEBUG_MODE: true,
   MoonlightPlatformProbe: {
@@ -1243,57 +1261,11 @@ vm.runInNewContext(source, transportContext);
   assert.strictEqual(pendingMessages.length, messagesAfterSessionCertificate,
     'rejected persistent operations must never reach the native service');
 
-  // The unsolicited terminal event carries its reason in detail and must not
-  // consume or resolve an unrelated request that is still pending.
-  const upmixFailureReasons = [];
-  window.handleSurroundUpmixFailure = function(code, stage, avError) {
-    upmixFailureReasons.push([code, stage, avError]);
-  };
-  const upmixStatusRequestSent = new Promise(function(resolve) {
-    resolveUpmixStatusRequestSent = resolve;
-  });
-  const pendingUpmixStatus = window.ESPlusPlayerTransport.getSurroundUpmixStatus();
-  await upmixStatusRequestSent;
-  const upmixStatusRequest = pendingMessages[pendingMessages.length - 1];
-  assert.strictEqual(upmixStatusRequest.command, 'get_surround_upmix_status');
-  messageListener([
-    {key: 'protocol', value: 'moonlight-wmp/1'},
-    {key: 'type', value: 'event'},
-    {key: 'event', value: 'surroundUpmixFailed'},
-    {key: 'detail', value: '3'}
-  ]);
-  assert.deepStrictEqual(upmixFailureReasons, [[3, undefined, undefined]],
-    'surroundUpmixFailed must preserve the legacy decimal reason format');
-  messageListener([
-    {key: 'protocol', value: 'moonlight-wmp/1'},
-    {key: 'type', value: 'event'},
-    {key: 'event', value: 'surroundUpmixFailed'},
-    {key: 'detail', value: '6:115:-22'}
-  ]);
-  assert.deepStrictEqual(upmixFailureReasons, [
-    [3, undefined, undefined],
-    [6, 115, -22]
-  ], 'structured detail must forward code, stage and signed AVERROR');
-  assert.strictEqual(typeof heldUpmixStatusResponse, 'function',
-    'the test must hold the real request response while the event is delivered');
-  heldUpmixStatusResponse();
-  const upmixStatusResponse = await pendingUpmixStatus;
-  assert.strictEqual(upmixStatusResponse.status, 'ok',
-    'the unsolicited failure event must not steal a pending request response');
+  assert.ok(!source.includes('get_surround_upmix_status'),
+    'the WMP transport must not expose a status-query command');
+  assert.ok(!source.includes('wmpSurroundUpmixStatus'),
+    'the WMP transport must not forward unsolicited status snapshots');
 
-  // A legacy client without the new UI callback must safely ignore the event.
-  delete window.handleSurroundUpmixFailure;
-  const handledBeforeUnknownFailure = handledEvents.length;
-  assert.doesNotThrow(function() {
-    messageListener([
-      {key: 'protocol', value: 'moonlight-wmp/1'},
-      {key: 'type', value: 'event'},
-      {key: 'event', value: 'surroundUpmixFailed'},
-      {key: 'detail', value: '6:115:-22'}
-    ]);
-  }, 'a client without a failure-event handler must ignore the event without throwing');
-  assert.strictEqual(handledEvents.length, handledBeforeUnknownFailure,
-    'an unknown failure event must not be forwarded into unrelated legacy message handling');
   assert.deepStrictEqual(pendingMessages.slice(0, 2).map(message => message.command),
     ['ping', 'probe_esplus'],
     'preflight must load the selected backend and verify ESPlus without starting playback/session commands');
@@ -1334,11 +1306,24 @@ vm.runInNewContext(source, transportContext);
     fullRange: false
   });
   assert.strictEqual(start.payload.accepted, true);
-  assert.strictEqual(upmixFailureStateResetCount, 1,
+  assert.strictEqual(upmixSessionStateResetCount, 1,
     'starting a new WMP session must reset the previous terminal upmix state');
+
+  const upmixResponsePromise = window.ESPlusPlayerTransport.setSurroundUpmixEnabled(true);
+  await new Promise(resolve => setImmediate(resolve));
+  const upmixRequestMessage = pendingMessages.slice().reverse()
+    .find(message => message.command === 'set_surround_upmix_enabled');
+  assert.ok(upmixRequestMessage,
+    'the WMP transport must dispatch the explicit toggle request');
+  assert.strictEqual(upmixRequestMessage.arg_enabled, '1');
+  const upmixResponse = await upmixResponsePromise;
+  assert.deepStrictEqual(upmixResponse.payload, {enabled: true},
+    'the WMP transport resolves the single asynchronous result with the applied state');
   assert.strictEqual(killedServiceContexts.length, killedBeforeFirstStream,
     'start_session must reuse the WMP service prepared before host negotiation, without restarting its process');
-  const startMessage = pendingMessages[pendingMessages.length - 1];
+  const startMessage = pendingMessages.slice().reverse()
+    .find(message => message.command === 'start_session');
+  assert.ok(startMessage, 'the accepted stream request must remain identifiable after the upmix command');
   assert.strictEqual(startMessage.command, 'start_session');
   assert.strictEqual(startMessage.arg_host, '192.168.0.10');
   assert.strictEqual(startMessage.arg_rikey, '00112233445566778899aabbccddeeff');
@@ -1659,8 +1644,9 @@ vm.runInNewContext(source, transportContext);
     .map(message => message.command);
   assert.deepStrictEqual(
     foregroundCommands,
-    ['probe_esplus', 'make_cert', 'get_surround_upmix_status',
-      'start_session', 'start_session', 'probe_esplus', 'stop_session', 'toggle_stats'],
+    ['probe_esplus', 'make_cert',
+      'start_session', 'set_surround_upmix_enabled', 'start_session',
+      'probe_esplus', 'stop_session', 'toggle_stats'],
     'foreground functional commands must retain their relative order independently of lifecycle pings and passive diagnostic polling'
   );
   assert.ok(pendingMessages.some(message => message.command === 'get_new_logs'),

@@ -196,7 +196,9 @@ namespace MoonlightWmpHost
             IntPtr videoData, UIntPtr videoSize, IntPtr videoIndex, UIntPtr videoCount,
             IntPtr audioData, UIntPtr audioSize, IntPtr audioIndex, UIntPtr audioCount,
             int audioCodec, int audioChannels, int requestedOutputChannels,
-            int audioSampleRate, IntPtr audioCodecData, UIntPtr audioCodecDataSize,
+            int audioSampleRate, int videoSourceWidth, int videoSourceHeight,
+            int surroundUpmixEnabled,
+            IntPtr audioCodecData, UIntPtr audioCodecDataSize,
             int audioPlaybackMode, int dolbyEnabled, int dolbyChannelLayout,
             int legacyModeEnabled, int gameModeEnabled,
             int audioSyncEnabled, int videoSyncEnabled,
@@ -239,16 +241,6 @@ namespace MoonlightWmpHost
         internal delegate int AudioProcessingRouteFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate int SurroundUpmixStatusFn();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate int SurroundUpmixFailureCodeFn();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate int SurroundUpmixFailureDiagnosticFn(
-            out int failureCode, out int failureStage, out int failureAvError);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int SetSurroundUpmixEnabledFn(int enabled, ulong requestId);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -289,6 +281,9 @@ namespace MoonlightWmpHost
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int VideoSyncStatusFn();
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate void RevealVideoWindowFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate void SetPerformanceStatsEnabledFn(int enabled);
@@ -427,9 +422,6 @@ namespace MoonlightWmpHost
         internal readonly GamepadStateFn GamepadState;
         internal readonly ActiveAudioCodecFn GetActiveAudioCodec;
         internal readonly AudioProcessingRouteFn GetAudioProcessingRoute;
-        internal readonly SurroundUpmixStatusFn GetSurroundUpmixStatus;
-        internal readonly SurroundUpmixFailureCodeFn GetSurroundUpmixFailureCode;
-        internal readonly SurroundUpmixFailureDiagnosticFn GetSurroundUpmixFailureDiagnostic;
         internal readonly SetSurroundUpmixEnabledFn SetSurroundUpmixEnabled;
         internal readonly AudioQualityFn GetRequestedAudioQuality;
         internal readonly AudioQualityFn GetHostReportedAudioQuality;
@@ -443,6 +435,7 @@ namespace MoonlightWmpHost
         internal readonly GameModeActiveFn GetGameModeActive;
         internal readonly LegacyModeActiveFn GetLegacyModeActive;
         internal readonly VideoSyncStatusFn VideoSyncStatus;
+        internal readonly RevealVideoWindowFn RevealVideoWindow;
         internal readonly SetPerformanceStatsEnabledFn SetPerformanceStatsEnabled;
         internal readonly LastErrorFn LastError;
         internal readonly StartSessionConfigFn StartSessionConfig;
@@ -515,12 +508,6 @@ namespace MoonlightWmpHost
                 resolve, "ml_engine_get_active_audio_codec");
             GetAudioProcessingRoute = Bind<AudioProcessingRouteFn>(
                 resolve, "ml_engine_get_audio_processing_route");
-            GetSurroundUpmixStatus = Bind<SurroundUpmixStatusFn>(
-                resolve, "ml_engine_get_surround_upmix_status");
-            GetSurroundUpmixFailureCode = BindOptional<SurroundUpmixFailureCodeFn>(
-                resolve, "ml_engine_get_surround_upmix_failure_code");
-            GetSurroundUpmixFailureDiagnostic = BindOptional<SurroundUpmixFailureDiagnosticFn>(
-                resolve, "ml_engine_get_surround_upmix_failure_diagnostic");
             SetSurroundUpmixEnabled = Bind<SetSurroundUpmixEnabledFn>(
                 resolve, "ml_engine_set_surround_upmix_enabled");
             _setSurroundUpmixCallback = Bind<SetSurroundUpmixCallbackFn>(
@@ -547,6 +534,8 @@ namespace MoonlightWmpHost
                 resolve, "ml_engine_legacy_mode_active");
             VideoSyncStatus = Bind<VideoSyncStatusFn>(
                 resolve, "ml_engine_video_sync_status");
+            RevealVideoWindow = Bind<RevealVideoWindowFn>(
+                resolve, "ml_engine_reveal_video_window");
             SetPerformanceStatsEnabled = Bind<SetPerformanceStatsEnabledFn>(
                 resolve, "ml_engine_set_performance_stats_enabled");
             LastError = Bind<LastErrorFn>(resolve, "ml_engine_last_error");
@@ -651,30 +640,6 @@ namespace MoonlightWmpHost
             int code = LastError(bytes, bytes.Length);
             diagnostic = ReadUtf8(bytes);
             return code;
-        }
-
-        // Newer native engines expose code, stage and the original FFmpeg error.
-        // Fall back to the legacy code-only getter for older packaged engines.
-        internal string GetSurroundUpmixFailureDetail()
-        {
-            int legacyCode = GetSurroundUpmixFailureCode != null
-                ? GetSurroundUpmixFailureCode() : 0;
-            if (legacyCode == 0)
-                return "0";
-
-            if (GetSurroundUpmixFailureDiagnostic != null)
-            {
-                int code, stage, avError;
-                if (GetSurroundUpmixFailureDiagnostic(
-                        out code, out stage, out avError) == 0 &&
-                    code == legacyCode && stage > 0)
-                {
-                    return code.ToString(CultureInfo.InvariantCulture) + ":" +
-                        stage.ToString(CultureInfo.InvariantCulture) + ":" +
-                        avError.ToString(CultureInfo.InvariantCulture);
-                }
-            }
-            return legacyCode.ToString(CultureInfo.InvariantCulture);
         }
 
         private static T Bind<T>(Func<string, IntPtr> resolve, string name)

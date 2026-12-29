@@ -2291,26 +2291,59 @@ int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
 } while (0)
 
 static int s_window_reveal_requested;
+#define ESPLUS_WINDOW_FOREGROUND_HOLD_MS 200u
 
 static void *window_reveal_main(void *arg)
 {
     (void)arg;
     if (s_win && p_ecore_wl2_window_alpha_set) {
-        /* Keep the native surface active during ESPlus startup; only move it
-         * behind the HTML UI once the first video packet has been accepted. */
-        if (p_ecore_wl2_window_lower)
-            ecore_wl2_window_lower(s_win);
+        /* Reveal the native surface in the foreground and flush it separately.
+         * The compositor gets a visible, unobscured interval before we lower it. */
         ecore_wl2_window_alpha_set(s_win, 1);
         if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Wayland video window lowered and revealed (alpha=1)");
+        MLT("Wayland video window revealed in foreground (alpha=1)");
     }
+    return NULL;
+}
+
+static void *window_lower_main(void *arg)
+{
+    (void)arg;
+    if (s_win && p_ecore_wl2_window_lower) {
+        ecore_wl2_window_lower(s_win);
+        if (s_disp) ecore_wl2_display_flush(s_disp);
+        MLT("Wayland video window lowered after foreground hold");
+    }
+    return NULL;
+}
+
+static void *window_lower_delayed_worker(void *arg)
+{
+    struct timespec delay;
+    (void)arg;
+    delay.tv_sec = ESPLUS_WINDOW_FOREGROUND_HOLD_MS / 1000u;
+    delay.tv_nsec = (long)(ESPLUS_WINDOW_FOREGROUND_HOLD_MS % 1000u) * 1000000L;
+    while (nanosleep(&delay, &delay) != 0 && errno == EINTR) {}
+
+    if (ecore_main_loop_thread_safe_call_sync)
+        ecore_main_loop_thread_safe_call_sync(window_lower_main, NULL);
+    else
+        MLT("Wayland video window lower skipped: Ecore thread-safe callback unavailable");
+    /* The reveal call transfers its native-call lifetime reference to us. */
+    esplus_native_call_leave();
     return NULL;
 }
 
 void esplus_reveal_window(void)
 {
+    pthread_t worker;
+    pthread_attr_t attr;
+    int attr_ready = 0;
+    int create_result = -1;
+
     if (!esplus_native_call_enter()) return;
-    if (!s_win || !p_ecore_wl2_window_alpha_set) {
+    if (!s_win || !p_ecore_wl2_window_alpha_set ||
+        !ecore_main_loop_thread_safe_call_sync) {
         esplus_native_call_leave();
         return;
     }
@@ -2318,10 +2351,28 @@ void esplus_reveal_window(void)
         esplus_native_call_leave();
         return;
     }
-    if (ecore_main_loop_thread_safe_call_sync)
-        ecore_main_loop_thread_safe_call_sync(window_reveal_main, NULL);
-    else
-        __atomic_store_n(&s_window_reveal_requested, 0, __ATOMIC_RELEASE);
+
+    /* First make the surface opaque and commit it while it is still foreground. */
+    ecore_main_loop_thread_safe_call_sync(window_reveal_main, NULL);
+
+    if (p_ecore_wl2_window_lower) {
+        if (pthread_attr_init(&attr) == 0) {
+            attr_ready = 1;
+            if (pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) == 0)
+                create_result = pthread_create(&worker, &attr,
+                                               window_lower_delayed_worker, NULL);
+        }
+        if (attr_ready) pthread_attr_destroy(&attr);
+        if (create_result == 0) {
+            /* The worker releases the lifecycle reference after the second flush. */
+            MLT("Wayland video window lower scheduled after %u ms",
+                ESPLUS_WINDOW_FOREGROUND_HOLD_MS);
+            return;
+        }
+
+        MLT("Wayland video window delayed lower worker unavailable; lowering immediately");
+        ecore_main_loop_thread_safe_call_sync(window_lower_main, NULL);
+    }
     esplus_native_call_leave();
 }
 

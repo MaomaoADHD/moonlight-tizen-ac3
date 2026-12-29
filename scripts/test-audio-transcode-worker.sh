@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BINARY="$(mktemp /tmp/audio-transcode-worker-test.XXXXXX)"
+trap 'rm -f "$BINARY"' EXIT
+c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
+  -I"$ROOT/wasm" \
+  "$ROOT/wasm/audio_transcode_worker.cpp" \
+  "$ROOT/tests/audio_transcode_worker_test.cpp" \
+  -o "$BINARY"
+"$BINARY"
+echo "PASS: synchronous audio processing and delivery on the Submit caller"

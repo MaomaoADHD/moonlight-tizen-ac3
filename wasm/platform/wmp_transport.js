@@ -874,26 +874,6 @@
           global.handleNetworkTestProgress(networkTestToken, message.detail || '');
         return;
       }
-      if (message.event === 'surroundUpmixFailed') {
-        // This is session state, not a response to any pending request. Keep
-        // its reason separate from request IDs and forward only to new UI code.
-        var failureDetail = String(message.detail || '');
-        var structuredFailure = /^(\d+):(\d+):(-?\d+)$/.exec(failureDetail);
-        var failureReason = /^\d+$/.test(failureDetail)
-          ? Number(failureDetail)
-          : (structuredFailure ? Number(structuredFailure[1]) : 0);
-        if (typeof global.handleSurroundUpmixFailure === 'function') {
-          if (structuredFailure) {
-            global.handleSurroundUpmixFailure(
-              Number(structuredFailure[1]),
-              Number(structuredFailure[2]),
-              Number(structuredFailure[3]));
-          } else {
-            global.handleSurroundUpmixFailure(failureReason);
-          }
-        }
-        return;
-      }
       if (/^streamTerminated:/.test(String(message.event || ''))) {
         nativeTerminationEventSeen = true;
         if (unexpectedServiceExitReported) return;
@@ -1582,7 +1562,7 @@
     if (command === 'make_cert' || command === 'http_init' || command === 'open_url')
       return 'persistent-or-session';
     if (command === 'start_session' || command === 'stop_session' ||
-        command === 'toggle_stats' || command === 'get_surround_upmix_status' ||
+        command === 'toggle_stats' || command === 'reveal_video_window' ||
         command === 'set_surround_upmix_enabled') return 'session';
     if (command === 'release_session' || command === 'cancel_request' ||
         command === 'cancel_network_test') return 'cleanup';
@@ -1669,7 +1649,6 @@
       command === 'cancel_network_test' || command === 'pair' ||
       command === 'cancel_request' || command === 'probe_esplus' ||
       command === 'stun' || command === 'wake_on_lan' || command === 'probe_host' ||
-      command === 'get_surround_upmix_status' ||
       command === 'set_surround_upmix_enabled' ||
       command === 'local_test_start' || command === 'local_test_stop' ||
       command === 'local_test_status';
@@ -3002,10 +2981,10 @@
     getStatus: function() { return request('get_status'); },
     getLogs: function() { return request('get_new_logs'); },
     toggleStats: function() { return request('toggle_stats'); },
+    revealVideoWindow: function() { return request('reveal_video_window'); },
     getTvAudioDiagnostics: function(expectedChannels) {
       return request('get_tv_audio_diagnostics', {expectedChannels: expectedChannels});
     },
-    getSurroundUpmixStatus: function() { return request('get_surround_upmix_status'); },
     startLocalTest: function(parameters) {
       return request('local_test_start', parameters || {});
     },
@@ -3016,8 +2995,8 @@
     },
     probeEsplus: function() { return request('probe_esplus'); },
     startStream: function(parameters) {
-      if (typeof global.resetSurroundUpmixFailureState === 'function') {
-        global.resetSurroundUpmixFailureState();
+      if (typeof global.resetSurroundUpmixSessionState === 'function') {
+        global.resetSurroundUpmixSessionState();
       }
       // A new stream request must not inherit input permission from an older
       // session while native startup is still in progress.

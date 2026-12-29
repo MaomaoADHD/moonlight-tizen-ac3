@@ -181,12 +181,16 @@
     if (!transport || typeof transport.beginLocalTest !== 'function' ||
         typeof transport.startLocalTest !== 'function')
       throw new Error('ESPlus local-test transport is unavailable');
+    if (typeof global.getCachedSurroundUpmixEnabled !== 'function')
+      return Promise.reject(new Error('The cached surround upmix state is unavailable'));
+    var surroundUpmixEnabled = !!global.getCachedSurroundUpmixEnabled();
     return transport.beginLocalTest().then(function(result) {
       activeWmpLease = result.lease;
       return transport.startLocalTest({
         audioCodec: codecId,
         audioPlaybackMode: settings.audioPlaybackMode,
         audioConfig: settings.audioConfig,
+        surroundUpmixEnabled: surroundUpmixEnabled,
         dolbyEnabled: !!settings.dolbyEnabled,
         dolbyChannelLayout: settings.dolbyChannelLayout,
         legacyModeEnabled: !!(settings.legacyModeEnabled != null ? settings.legacyModeEnabled : settings.legacyMode),

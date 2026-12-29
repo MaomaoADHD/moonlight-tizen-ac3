@@ -160,6 +160,7 @@ const windowObject = {
   tizen: tizen,
   Module: moduleApi,
   ESPlusPlayerTransport: transport,
+  getCachedSurroundUpmixEnabled: function() { return true; },
   setTimeout: function(callback) { callback(); return 1; },
   configSummarySnapshot: {
     streamingEngine: 'EMSS', audioBackend: 'EMSS',
@@ -242,6 +243,8 @@ async function main() {
   assert.strictEqual(startCall.start.audioCodec, 1);
   assert.strictEqual(startCall.start.audioPlaybackMode, 'WMP_DIRECT');
   assert.strictEqual(startCall.start.dolbyEnabled, true);
+  assert.strictEqual(startCall.start.surroundUpmixEnabled, true,
+    'ESPlus local test must receive the JavaScript cached upmix state');
   assert.ok(!Object.prototype.hasOwnProperty.call(startCall.start, 'opticalOutputEnabled'));
   assert.ok(!Object.prototype.hasOwnProperty.call(startCall.start, 'dolbyPassthroughEnabled'));
   assert.strictEqual(startCall.start.dolbyChannelLayout, 'Back');
@@ -292,7 +295,8 @@ async function main() {
   }
   const dialogIds = [
     'localAudioTestBtn', 'localAudioTestDialog', 'localAudioTestOverlay',
-    'selectLocalAudioTestCodec', 'localAudioTestPlay', 'localAudioTestStop',
+    'selectLocalAudioTestCodec', 'localAudioTestInfo', 'localAudioTestInfoPanel',
+    'localAudioTestPlay', 'localAudioTestStop',
     'localAudioTestClose', 'localAudioTestSpinner', 'localAudioTestSpinnerOverlay',
     'localAudioTestAudioWarning', 'localAudioTestError'
   ];
@@ -380,11 +384,11 @@ async function main() {
   assert.strictEqual(nav.view.current(), 'selectLocalAudioTestCodec',
     'Up from Play must return to the codec selector');
   nav.down();
-  assert.strictEqual(nav.view.current(), 'localAudioTestPlay',
-    'Down from the selector must enter the action row on Play');
+  assert.strictEqual(nav.view.current(), 'localAudioTestInfo',
+    'Down from the selector must enter the action row on Info');
   nav.right();
-  assert.strictEqual(nav.view.current(), 'localAudioTestClose',
-    'Right must skip the disabled Stop button while idle');
+  assert.strictEqual(nav.view.current(), 'localAudioTestPlay',
+    'Right from Info must focus Play');
   nav.right();
   assert.strictEqual(nav.view.current(), 'localAudioTestClose',
     'Right at the end of the action row must not wrap');
@@ -394,6 +398,9 @@ async function main() {
   assert.strictEqual(nav.view.current(), 'selectLocalAudioTestCodec');
   dialogElements.localAudioTestStop.disabled = false;
   nav.down();
+  assert.strictEqual(nav.view.current(), 'localAudioTestInfo');
+  nav.right();
+  assert.strictEqual(nav.view.current(), 'localAudioTestPlay');
   nav.right();
   assert.strictEqual(nav.view.current(), 'localAudioTestStop',
     'Stop must join horizontal navigation when enabled');

@@ -36,7 +36,7 @@ int esplus_create_open(void);
 int esplus_set_video_info(const wmp_esplus_video_info_t *info);
 int esplus_set_audio_info(const wmp_esplus_audio_info_t *info);
 int esplus_set_window(int width, int height);
-/* Reveal the initially transparent video window after the first video submit. */
+/* Reveal at the completed startup-transition boundary, then lower after a short foreground hold. */
 void esplus_reveal_window(void);
 int esplus_prepare(void);
 void esplus_video_preroll_ready(void);
@@ -107,6 +107,11 @@ typedef struct {
 size_t esplus_audio_buffer_status_drain(
     esplus_audio_buffer_status_event_t *events, size_t capacity);
 uint64_t esplus_audio_buffer_status_dropped(void);
+
+/* Shared A/V scheduler bridge: audio FIFO head inspection and submission. */
+int AudEsplus_PeekPendingAudioPts(uint64_t *pts_ns);
+int AudEsplus_SubmitPendingAudio(void);
+void VidEsplus_NotifyAudioQueued(void);
 
 wmp_esplus_submit_result_t esplus_submit(const wmp_esplus_packet_t *packet);
 wmp_esplus_submit_result_t esplus_submit_video(

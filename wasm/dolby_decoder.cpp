@@ -22,7 +22,7 @@ DolbySoftwareDecoder::~DolbySoftwareDecoder() {
   Cleanup();
 }
 
-void DolbySoftwareDecoder::SetUpmixEnabled(bool enabled) {
+bool DolbySoftwareDecoder::SetUpmixEnabled(bool enabled) {
   const bool available = m_InputChannels >= 6 && m_OutputChannels >= 6;
   const bool nextEnabled = enabled && available;
   const bool wasEnabled = m_UpmixEnabled.load(std::memory_order_acquire);
@@ -31,6 +31,7 @@ void DolbySoftwareDecoder::SetUpmixEnabled(bool enabled) {
     m_MatrixResetRequested.store(true, std::memory_order_release);
   }
   m_UpmixEnabled.store(nextEnabled, std::memory_order_release);
+  return !enabled || available;
 }
 
 bool DolbySoftwareDecoder::InitializeOpus(
@@ -307,10 +308,14 @@ bool DolbySoftwareDecoder::Decode(
   std::vector<int16_t>& pcm,
   int& samplesPerChannel,
   uint32_t skipSamples,
-  uint32_t discardPaddingSamples
+  uint32_t discardPaddingSamples,
+  bool* upmixApplied,
+  bool* upmixStateApplied
 ) {
   pcm.clear();
   samplesPerChannel = 0;
+  if (upmixApplied != nullptr) *upmixApplied = false;
+  if (upmixStateApplied != nullptr) *upmixStateApplied = false;
   if (m_CodecContext == nullptr || m_Frame == nullptr || data == nullptr || size <= 0) {
     return false;
   }
@@ -342,6 +347,7 @@ bool DolbySoftwareDecoder::Decode(
     return false;
   }
 
+  bool manualUpmixProcessed = false;
   while (true) {
     const int receiveResult = avcodec_receive_frame(m_CodecContext, m_Frame);
     if (receiveResult == AVERROR(EAGAIN) || receiveResult == AVERROR_EOF) {
@@ -388,6 +394,7 @@ bool DolbySoftwareDecoder::Decode(
         return false;
       }
 #endif
+      if (manualUpmix && samplesPerChannel > 0) manualUpmixProcessed = true;
       av_frame_unref(m_Frame);
       continue;
     }
@@ -432,7 +439,15 @@ bool DolbySoftwareDecoder::Decode(
     samplesPerChannel += convertedSamples;
   }
 
-  // A valid packet may produce no decoded samples yet. The caller handles empty PCM.
+  // Report two distinct facts: whether the DSP filter actually processed
+  // samples, and whether the requested enabled/disabled state has taken effect.
+  // A decoded bypass packet confirms a disable request, but is not an upmix.
+  if (upmixApplied != nullptr)
+    *upmixApplied = upmixEnabled && manualUpmixProcessed;
+  if (upmixStateApplied != nullptr)
+    *upmixStateApplied = upmixEnabled
+      ? manualUpmixProcessed
+      : (samplesPerChannel > 0);
   return true;
 }
 
