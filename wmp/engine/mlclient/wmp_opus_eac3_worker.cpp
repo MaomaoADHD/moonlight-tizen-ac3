@@ -73,8 +73,6 @@ public:
       return false;
     }
 
-    }
-
     const bool applyUpmix =
         m_Control->upmixPending.exchange(false, std::memory_order_acq_rel);
     const uint64_t requestId = applyUpmix
