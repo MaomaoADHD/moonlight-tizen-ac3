@@ -348,7 +348,7 @@ assert.ok(transcodeWorkerSource.includes('process and deliver on the Submit call
 assert.ok(auddecSource.includes('kAudioRetryDirectLimitNs = 100000000ull') &&
   auddecSource.includes('kAudioRetryFfmpegLimitNs = 200000000ull') &&
   auddecSource.includes('kAudioRetryBudget = 16') &&
-  auddecSource.includes('pending.track->AppendPacket(pending.packet)') &&
+  auddecSource.includes('appendResult(pending.track, pending.packet)') && auddecSource.includes('target->AppendPacket(value).operation_result') &&
   auddecSource.includes('s_AudioRetryQueue') &&
   auddecSource.includes('OperationResult::kAppendBufferFull') &&
   auddecSource.includes('OperationResult::kAppendInvalidTrackState') &&
