@@ -81,7 +81,6 @@ private:
   std::vector<int16_t> m_Pcm;
   int m_SampleCount = 0;
   int64_t m_NextOutputPtsUs = 0;
-  bool m_HaveSourceArrival = false;
   bool m_HaveOutputPts = false;
   bool m_Initialized = false;
 };
