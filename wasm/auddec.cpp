@@ -348,7 +348,7 @@ static bool AppendAudioPacket(
   if (s_AudioRetryQueue.empty() && !s_AudioRetryOverflowValid &&
       retries < kAudioRetryBudget && track->AppendPacket(packet)) {
     if (outputBytes) {
-      SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.dataSize));
+      SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.data_size));
     }
     return true;
   }
@@ -363,7 +363,8 @@ static bool AppendAudioPacket(
     pending.contextSlot = std::move(contextSlot);
     pending.track = track;
     pending.packet = packet;
-    pending.payload.assign(packet.data, packet.data + packet.dataSize);
+    pending.payload.assign(static_cast<const unsigned char*>(packet.data),
+        static_cast<const unsigned char*>(packet.data) + packet.data_size);
     pending.packet.data = pending.payload.data();
     pending.outputBytes = std::move(outputBytes);
     pending.durationNs = durationNs;
