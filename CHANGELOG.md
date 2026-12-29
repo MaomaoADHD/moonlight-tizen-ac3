@@ -2,6 +2,12 @@
 
 All notable changes to the independently maintained fidoboy Moonlight Tizen fork are recorded here.
 
+## v2.1.2
+
+### Fixed
+- **Input Device Control Channel:** An issue with receiving and sending controls to the host during streaming sessions has been resolved. Remote control inputs should no longer interfere with physical keyboard inputs.
+- **Virtual Sound Mixing Switch:** The button to enable or disable surround sound emulation with stereo inputs was incorrectly displayed as enabled when it should not have been in the broadcast menu.
+
 ## v2.1.1
 
 ### Added
