@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -12,11 +11,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-
-// GCC/Clang's compile-time atomic capability builtin is available in both
-// the C++14 native WMP toolchain and the C++17 WASM toolchain.
-static_assert(__atomic_always_lock_free(sizeof(uint32_t), 0),
-    "Audio transcode utilization snapshots require lock-free 32-bit atomics");
 
 struct AudioTranscodeInput {
   std::vector<uint8_t> data;
@@ -122,8 +116,8 @@ public:
   // processing fails, output expires, delivery fails, or the worker stops.
   bool Submit(AudioTranscodeInput input);
   Statistics GetStatistics() const;
-  // Percentage of the session age budget represented by the oldest queued or
-  // currently processing input. Returns zero when FFmpeg has no pending work.
+  // Percentage of input-queue capacity occupied by packets waiting for FFmpeg.
+  // The in-flight input consumes an admission slot but is not queued backlog.
   int GetBufferUtilizationPercent() const;
 
 private:
@@ -147,8 +141,6 @@ private:
     Statistics statistics;
     bool activeInput = false;
     Clock::time_point activeInputArrivedAt{};
-    // Lock-free millisecond timestamp of the oldest queued/active input; 0 means idle.
-    std::atomic<uint32_t> oldestPendingArrivalMs{0};
     bool started = false;
     bool accepting = false;
     bool stopRequested = false;
@@ -158,8 +150,6 @@ private:
     bool workerExited = false;
   };
 
-  // Caller holds State::mutex. Publishes only a compact timestamp; readers never lock the worker.
-  static void PublishPendingWorkSnapshotLocked(const std::shared_ptr<State>& state);
   static void ProcessingThread(std::shared_ptr<State> state);
   static void Complete(const std::shared_ptr<State>& state,
                        uint64_t token, bool success);
