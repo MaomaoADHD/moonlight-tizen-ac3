@@ -41,7 +41,6 @@ bool OpusPcmTranscodeProcessor::Initialize() {
         m_Control->m_UpmixEnabled.load(std::memory_order_acquire));
   }
   m_NextOutputPtsUs = 0;
-  m_SourceArrivedAt = {};
   m_HaveSourceArrival = false;
   m_HaveOutputPts = false;
   m_Initialized = true;
@@ -93,7 +92,6 @@ bool OpusPcmTranscodeProcessor::Process(
     !deferUpmixRequest && m_Control->IsRequestAccepted();
 
   if (!m_HaveSourceArrival) {
-    m_SourceArrivedAt = input.arrivedAt;
     m_HaveSourceArrival = true;
   }
   if (!m_HaveOutputPts) {
@@ -123,8 +121,6 @@ bool OpusPcmTranscodeProcessor::Process(
   if (packet.durationUs <= 0) return false;
   packet.sessionId = input.sessionId;
   packet.generation = input.generation;
-  packet.producedAt = AudioTranscodeWorker::Clock::now();
-  packet.sourceArrivedAt = m_SourceArrivedAt;
   // Opus->PCM emits the decoded samples for this packet directly. Once
   // emitted, the next packet starts a new source-age span.
   m_HaveSourceArrival = false;
