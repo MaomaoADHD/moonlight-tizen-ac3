@@ -572,7 +572,7 @@ int main() {
   staleControl->RequestUpmixEnabled(true, 103, kSessionId, 42);
   AudioTranscodeWorker staleWorker(
     std::make_unique<OpusDolbyTranscodeProcessor>(fixture.configuration, staleControl),
-    [](AudioTranscodeOutput&& packet) { return !packet.data.empty(); }, limits);
+    [](AudioTranscodeOutput&& packet) { return !packet.data.empty(); });
   assert(staleWorker.Start());
   AudioTranscodeInput reopenedInput;
   reopenedInput.data = fixture.packets[0];
