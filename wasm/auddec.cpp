@@ -352,7 +352,7 @@ static bool AppendAudioPacket(
     }
     ntp = std::chrono::steady_clock::now() - s_firstAppend;
     if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
-      ClLogMessage("Dropping audio packet after retry FIFO to avoid audio overflow: "
+      MoonlightInstance::ClLogMessage("Dropping audio packet after retry FIFO to avoid audio overflow: "
         "PTS=%.03f NTP=%.03f estimated-end=%.03f\n",
         value.pts.count(), ntp.count(), s_estimatedAudioEnd.count());
       return false;
@@ -928,6 +928,7 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       return;
     }
 
+    const char* codecName = LiIsEac3AudioNegotiated() ? "E-AC-3" : "AC-3";
     const TimeStamp packetPts = s_pktPts;
     s_pktPts += kDolbyFrameDuration;
 
