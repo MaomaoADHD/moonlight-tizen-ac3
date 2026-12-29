@@ -69,7 +69,7 @@ void AudioTranscodeWorker::Stop() {
       }
     }
     state->inputQueue.clear();
-    }
+  }
   state->changed.notify_all();
 
   // Completion may dispatch to JS. Never invoke it while holding worker mutex.
