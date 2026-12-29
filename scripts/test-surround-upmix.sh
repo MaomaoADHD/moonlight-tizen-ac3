@@ -198,7 +198,7 @@ pkg-config --exists libavfilter libavcodec libavutil libswresample opus || {
 # Exercise the real production OpusDolbyTranscoder through synchronous Submit().
 # This test deliberately does not instantiate EMSS or connect the production
 # audio callback; it validates codec ownership, real Opus/E-AC-3 processing,
-# asynchronous upmix control, and independent delivery-thread ownership.
+# asynchronous upmix control, and synchronous caller-thread delivery.
 WORKER_FFMPEG_TEST_BINARY="$WORK_DIR/audio_transcode_worker_ffmpeg_test"
 c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
     -DMOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS \
@@ -236,6 +236,16 @@ c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
 
 "$PCM_WORKER_TEST_BINARY"
 echo "PASS: real FFmpeg Opus -> PCM decoder runs synchronously on the Submit caller"
+
+# Compile the production WMP wrapper too: it shares the synchronous worker
+# implementation but retains its independent ESPlus rejection FIFO.
+c++ -std=c++17 -Wall -Wextra -D__STDC_CONSTANT_MACROS -fsyntax-only \
+    -I"$ROOT/wmp/engine/mlclient" \
+    -I"$ROOT/common" \
+    -I"$ROOT/moonlight-common-c/src" \
+    -I"$OPUS_PREFIX/include" \
+    -I"$PREFIX/include" \
+    "$ROOT/wmp/engine/mlclient/wmp_opus_eac3_worker.cpp"
 
 if [[ "${FFMPEG_TEST_ONLY_WORKER_FFMPEG:-0}" == "1" ]]; then
     exit 0
