@@ -361,9 +361,9 @@ static bool AppendAudioPacket(
       break;
     }
     if (result == samsung::wasm::OperationResult::kAppendIgnored) {
-      // A stale Samsung session must never be replayed into the new track.
+      // Samsung explicitly marks old-session packets as ignored, not errors.
       ClearAudioRetryQueueLocked();
-      return false;
+      return true;
     }
 
     // Permanent append errors discard that packet; newer packets may proceed.
@@ -381,6 +381,10 @@ static bool AppendAudioPacket(
       if (outputBytes) {
         SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.data_size));
       }
+      return true;
+    }
+    if (result == samsung::wasm::OperationResult::kAppendIgnored) {
+      ClearAudioRetryQueueLocked();
       return true;
     }
     if (!isRetryable(result)) return false;
