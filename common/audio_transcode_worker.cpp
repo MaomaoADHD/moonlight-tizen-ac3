@@ -53,7 +53,10 @@ void AudioTranscodeWorker::Stop() {
   }
 
   if (processor) {
-    processor->Cleanup();
+    try {
+      processor->Cleanup();
+    } catch (...) {
+    }
     processor.reset();
   }
   try {
