@@ -42,6 +42,7 @@ const mdnsBrowserJs = fs.readFileSync(path.join(__dirname, '../wasm/static/js/md
 
 const audioOpus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/audio_opus.c'), 'utf8');
 const auddecSource = fs.readFileSync(path.join(__dirname, '../wasm/auddec.cpp'), 'utf8');
+const transcodeWorkerSource = fs.readFileSync(path.join(__dirname, '../common/audio_transcode_worker.cpp'), 'utf8');
 const settingsJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
 const wmpTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/wmp_transport.js'), 'utf8');
 const emssMain = fs.readFileSync(path.join(__dirname, '../wasm/main.cpp'), 'utf8');
@@ -336,6 +337,23 @@ assert.ok(engineApi.includes('ESPlus pipeline: depth_ms=%d avg_decode_us=%u avg_
 assert.ok(engineApi.includes('decoded_rendered_delta=%lld') &&
   engineApi.includes('(long long)combined_decoded - (long long)combined_rendered'),
   'persistent pipeline telemetry must expose the signed decoded/rendered interval delta');
+
+assert.ok(transcodeWorkerSource.includes('process and deliver on the Submit caller') &&
+  !transcodeWorkerSource.includes('inputQueue') &&
+  !transcodeWorkerSource.includes('MaxPendingPackets') &&
+  !transcodeWorkerSource.includes('GetBufferUtilizationPercent') &&
+  !auddecSource.includes('GetTranscodeBufferUsagePercent') &&
+  !emssPlayer.includes('AudDecGetTranscodeBufferUsagePercent'),
+  'experimental pre-FFmpeg input buffering and its utilization metric must be fully removed');
+assert.ok(auddecSource.includes('kAudioRetryDirectLimitNs = 100000000ull') &&
+  auddecSource.includes('kAudioRetryFfmpegLimitNs = 200000000ull') &&
+  auddecSource.includes('kAudioRetryBudget = 16') &&
+  auddecSource.includes('pending.track->AppendPacket(pending.packet)') &&
+  auddecSource.includes('s_AudioRetryQueue'),
+  'EMSS must retain rejected packets in a bounded FIFO with 16 retries and a 100/200ms route-dependent limit');
+assert.ok(audioOpus.includes('#define AUDIO_PENDING_RETRY_BUDGET 16u') &&
+  audioOpus.includes('return audio_ffmpeg_conversion_active() ? 200000000ull : 100000000ull;'),
+  'WMP retry FIFO must keep its 16-retry budget and double its duration limit only when FFmpeg is active');
 
 assert.ok(!engineApiHeader.includes('audio_transcode_buffer_utilization_percent') &&
   !engineApi.includes('audio_transcode_buffer_utilization_percent') &&
