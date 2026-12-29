@@ -195,7 +195,7 @@ pkg-config --exists libavfilter libavcodec libavutil libswresample opus || {
     exit 1
 }
 
-# Exercise the real production OpusDolbyTranscoder behind the isolated worker.
+# Exercise the real production OpusDolbyTranscoder through synchronous Submit().
 # This test deliberately does not instantiate EMSS or connect the production
 # audio callback; it validates codec ownership, real Opus/E-AC-3 processing,
 # asynchronous upmix control, and independent delivery-thread ownership.
@@ -216,9 +216,9 @@ c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
     -lm -pthread
 
 "$WORKER_FFMPEG_TEST_BINARY"
-echo "PASS: real FFmpeg Opus -> E-AC-3 processor runs exclusively on the worker thread"
+echo "PASS: real FFmpeg Opus -> E-AC-3 processor runs synchronously on the Submit caller"
 # Exercise the production EMSS Opus->PCM decoder through the same bounded,
-# single-owner worker used by the Opus->E-AC-3 route.
+# synchronous transcode path used by the Opus->E-AC-3 route.
 PCM_WORKER_TEST_BINARY="$WORK_DIR/audio_transcode_worker_pcm_ffmpeg_test"
 c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
     -I"$ROOT/wasm" \
@@ -235,7 +235,7 @@ c++ -std=c++17 -O2 -Wall -Wextra -D__STDC_CONSTANT_MACROS \
     -lm -pthread
 
 "$PCM_WORKER_TEST_BINARY"
-echo "PASS: real FFmpeg Opus -> PCM decoder runs exclusively on the worker thread"
+echo "PASS: real FFmpeg Opus -> PCM decoder runs synchronously on the Submit caller"
 
 if [[ "${FFMPEG_TEST_ONLY_WORKER_FFMPEG:-0}" == "1" ]]; then
     exit 0
