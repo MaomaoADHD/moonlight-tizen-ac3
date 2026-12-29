@@ -633,6 +633,21 @@ bool MoonlightInstance::GetAudioTrackIdentity(
   return true;
 }
 
+bool MoonlightInstance::GetAudioTrackAppendContext(
+    samsung::wasm::ElementaryMediaTrack* track,
+    std::shared_ptr<void>& owner,
+    std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>>& contextSlot) {
+  if (track == nullptr) return false;
+  auto resources = std::atomic_load_explicit(
+    &m_AudioTrackResources, std::memory_order_acquire);
+  if (!resources || &resources->track != track) return false;
+  auto slot = m_AudioTrackContextSlot;
+  if (!slot) return false;
+  owner = std::move(resources);
+  contextSlot = std::move(slot);
+  return true;
+}
+
 void MoonlightInstance::InvalidateAudioTrackContext() {
   std::lock_guard<std::mutex> contextLock(m_AudioTrackContextMutex);
   // A pending EMSS upmix operation belongs to the track generation being
