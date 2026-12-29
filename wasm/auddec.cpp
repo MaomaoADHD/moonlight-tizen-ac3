@@ -100,7 +100,7 @@ static void NotifySurroundUpmixStatus() {
   if (s_AudioBackend == AudioBackend::Emss &&
       s_HostAudioInputChannels.load(std::memory_order_acquire) >= 6) status |= 1;
   if (AudDecIsSurroundUpmixAvailable()) status |= 2;
-  if (g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire)) status |= 4;
+  if (g_Instance->IsSurroundUpmixEnabled()) status |= 4;
   PostToJsAsync("SurroundUpmixStatusMsg: " + std::to_string(status));
 }
 
