@@ -134,7 +134,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- wasm/static/res/local-audio-test-poster.png res/LFE-SBR-video.h264 res/LFE-SBR-audio.eac3 res/LFE-SBR-audio.opus res/LFE-SBR-video-index.json res/LFE-SBR-eac3-index.json res/LFE-SBR-opus-index.json res/LFE-SBR-audio.ac3 res/LFE-SBR-ac3-index.json
+          git add -- wasm/static/res/local-audio-test-poster.png res/LFE-SBR-video.h264 res/LFE-SBR-audio.eac3 res/LFE-SBR-audio.opus res/LFE-SBR-video-index.json res/LFE-SBR-eac3-index.json res/LFE-SBR-opus-index.json
           if git diff --cached --quiet; then
             echo "Generated resources are already up to date."
             exit 0
