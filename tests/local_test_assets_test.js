@@ -53,6 +53,44 @@ assert.ok(streamMessagesSource.includes('window._streamTransitionHiddenForSessio
   /var streamTransitionWasHiddenAtTermination = window\._streamTransitionHiddenForSession === true;[\s\S]{0,260}window\._streamTransitionHiddenForSession = false;/.test(streamMessagesSource),
   'the controls become inactive as soon as stream termination starts');
 
+// WMP owns physical keyboard events; the remote-controller path must only
+// translate Samsung remote events whose KeyboardEvent.code is absent/unknown.
+const forwardedRemoteKeys = [];
+const remoteControllerContext = {
+  tvKey: {
+    KEY_UP: 38, KEY_DOWN: 40, KEY_LEFT: 37, KEY_RIGHT: 39,
+    KEY_ENTER: 13, KEY_REMOTE_ENTER: 32, KEY_RETURN: 10009
+  },
+  window: {
+    _streamTransitionHiddenForSession: true,
+    _activeStreamingEngine: 'ESPLUSPLAYER',
+    ESPlusPlayerTransport: {
+      sendKey: function(key, action, modifiers) {
+        forwardedRemoteKeys.push([key, action, modifiers]);
+      }
+    }
+  },
+  isDialogOpen: false,
+  console: {warn: function() {}}
+};
+vm.runInNewContext(remoteControllerSource, remoteControllerContext);
+[ [32, 'Space'], [13, 'Enter'], [37, 'ArrowLeft'] ].forEach(function(input) {
+  remoteControllerContext.remoteControllerHandler({
+    keyCode: input[0],
+    code: input[1],
+    preventDefault: function() {}
+  });
+});
+assert.deepStrictEqual(forwardedRemoteKeys, [],
+  'physical Space, Enter and arrow keys must not be reinterpreted as Samsung remote keys by WMP');
+remoteControllerContext.remoteControllerHandler({
+  keyCode: 32,
+  code: 'Unidentified',
+  preventDefault: function() {}
+});
+assert.deepStrictEqual(forwardedRemoteKeys, [[13, 3, 0], [13, 4, 0]],
+  'Samsung remote Enter must still be forwarded when the browser does not identify a physical key');
+
 const videoData = Uint8Array.from([1, 2, 3, 4]);
 const eac3Data = Uint8Array.from([5, 6, 7]);
 const opusData = Uint8Array.from([8, 9, 10, 11]);
