@@ -128,10 +128,8 @@ static int g_test_worker_started;
 static uint64_t g_test_worker_upmix_request_id;
 
 int wmp_opus_eac3_worker_start(const void *opus_configuration,
-                               int output_channels,
-                               uint32_t input_max_age_us)
+                               int output_channels)
 {
-    (void)input_max_age_us;
     if (g_test_worker_started) return -1;
     if (opus_eac3_transcoder_init(opus_configuration, output_channels) != 0)
         return -1;
@@ -792,7 +790,7 @@ static void test_sustained_audio_backpressure_recovers(const audio_test_layout_t
 
     assert(g_submit_count == 0);
     assert(s_audio_pending_count != 0);
-    assert(s_audio_pending_duration_ns <= AUDIO_PENDING_MAX_DURATION_NS);
+    assert(s_audio_pending_duration_ns <= audio_pending_max_duration_ns());
     assert(s_audio_fifo_diag.queue_dropped != 0);
 
     /* Once ESPlus accepts packets again, the retained FIFO must drain in order
