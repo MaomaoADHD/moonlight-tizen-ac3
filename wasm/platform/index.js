@@ -1095,7 +1095,7 @@ const UPDATE_TIMESTAMP = 'lastUpdateCheck'; // Use the update check timestamp ke
 const UPDATE_VERSION = 'latestUpdateVersion'; // // Use the update version key to cache the latest version found
 const UPDATE_INTERVAL = 24 * 60 * 60 * 1000; // Automatic check for updates interval is set to 24 hours
 const TV_STORE_APP_ID = 'A2STVStore.Store';
-const TV_STORE_CATALOG_APP = 'Moonlight Enhanced (AC-3)';
+const MOONLIGHT_APPLICATION_ID = 'MoonLightS.MoonlightWasm';
 var startupUpdateCheckPending = false;
 var startupUpdateCheckTimeout = null;
 
@@ -5258,7 +5258,7 @@ function openMoonlightInTvStore() {
       return false;
     }
 
-    var data = [new tizen.ApplicationControlData('app', [TV_STORE_CATALOG_APP])];
+    var data = [new tizen.ApplicationControlData('app', [MOONLIGHT_APPLICATION_ID])];
     var control = new tizen.ApplicationControl(
       'http://tizen.org/appcontrol/operation/default', null, null, null, data
     );
