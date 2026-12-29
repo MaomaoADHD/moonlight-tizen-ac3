@@ -850,7 +850,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   // If native Dolby was not negotiated, keep the Dolby output requirement by
   // decoding incoming Opus and encoding AC-3/E-AC-3 locally with FFmpeg.
   if (g_Instance->m_OpusToDolbyTranscode.load()) {
-    const auto sampleArrivedAt = AudioTranscodeWorker::Clock::now();
     if (s_AudioBackend != AudioBackend::Emss || !g_Instance->m_AudioStarted ||
         sampleData == nullptr || sampleLength <= 0) {
       return;
@@ -875,7 +874,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       s_pktPts).count();
     input.sessionId = lease.SessionId();
     input.generation = lease.Generation();
-    input.arrivedAt = sampleArrivedAt;
     s_pktPts += s_frameDuration;
 
     auto worker = std::atomic_load_explicit(
@@ -893,7 +891,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   }
 
   if (s_OpusPcmDecoderInitialized) {
-    const auto sampleArrivedAt = AudioTranscodeWorker::Clock::now();
     if (!g_Instance->m_AudioStarted || !g_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire) ||
         sampleData == nullptr || sampleLength <= 0) {
       return;
@@ -914,7 +911,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     input.ptsUs = std::chrono::duration_cast<std::chrono::microseconds>(s_pktPts).count();
     input.sessionId = lease.SessionId();
     input.generation = lease.Generation();
-    input.arrivedAt = sampleArrivedAt;
     s_pktPts += s_frameDuration;
     auto worker = std::atomic_load_explicit(&s_OpusPcmWorker, std::memory_order_acquire);
     if (!worker || !worker->Submit(std::move(input)))
