@@ -215,17 +215,11 @@ std::shared_ptr<WmpOpusDolbyTranscodeProcessor::Control> s_Control;
 extern "C" int wmp_opus_eac3_worker_start(
     const void* opusConfiguration, int outputChannels,
     uint32_t inputMaxAgeUs) {
-  if (opusConfiguration == nullptr || inputMaxAgeUs == 0) return -1;
+  (void)inputMaxAgeUs;
+  if (opusConfiguration == nullptr) return -1;
   const auto* opus =
       static_cast<const OPUS_MULTISTREAM_CONFIGURATION*>(opusConfiguration);
   if (opus->sampleRate <= 0 || opus->samplesPerFrame <= 0) return -1;
-
-  AudioTranscodeWorker::Limits limits;
-  limits.inputMaxAge = std::chrono::microseconds(inputMaxAgeUs);
-  limits.inputPacketDuration = std::chrono::microseconds(
-      (static_cast<int64_t>(opus->samplesPerFrame) * 1000000LL +
-       opus->sampleRate - 1) / opus->sampleRate);
-  if (limits.MaxPendingPackets() == 0) return -1;
 
   std::lock_guard<std::mutex> lock(s_WorkerMutex);
   if (s_Worker) return -1;
@@ -246,7 +240,7 @@ extern "C" int wmp_opus_eac3_worker_start(
               packet.generation) == 0;
         };
     s_Worker.reset(new AudioTranscodeWorker(
-        std::move(processor), std::move(delivery), limits));
+        std::move(processor), std::move(delivery)));
   } catch (...) {
     s_Worker.reset();
     s_Control.reset();
@@ -300,13 +294,6 @@ extern "C" void wmp_opus_eac3_worker_stop(void) {
   std::lock_guard<std::mutex> lock(s_WorkerMutex);
   s_Worker.reset();
   s_Control.reset();
-}
-
-extern "C" int wmp_opus_eac3_worker_buffer_utilization_percent(void) {
-  // The stats overlay must never wait for worker startup, submission, or retirement.
-  std::unique_lock<std::mutex> lock(s_WorkerMutex, std::try_to_lock);
-  if (!lock.owns_lock()) return -1;
-  return s_Worker ? s_Worker->GetBufferUtilizationPercent() : -1;
 }
 
 extern "C" int wmp_opus_eac3_worker_set_upmix_enabled(int enabled) {
