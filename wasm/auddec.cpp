@@ -254,8 +254,13 @@ static void PromoteAudioRetryOverflowLocked() {
   const uint64_t limitNs = AudioRetryDurationLimitNs();
   if (s_AudioRetryOverflow.durationNs > limitNs ||
       s_AudioRetryDurationNs > limitNs - s_AudioRetryOverflow.durationNs) return;
-  s_AudioRetryDurationNs += s_AudioRetryOverflow.durationNs;
-  s_AudioRetryQueue.push_back(std::move(s_AudioRetryOverflow));
+  try {
+    s_AudioRetryQueue.push_back(std::move(s_AudioRetryOverflow));
+  } catch (...) {
+    DropAudioRetryOverflowLocked();
+    return;
+  }
+  s_AudioRetryDurationNs += s_AudioRetryQueue.back().durationNs;
   s_AudioRetryOverflow = PendingEmssAudioPacket{};
   s_AudioRetryOverflowValid = false;
 }
