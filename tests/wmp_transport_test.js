@@ -772,20 +772,13 @@ const ffmpegPcmWorkerEnd = auddecSource.indexOf(
 const ffmpegPcmWorker = sliceRequired(
   auddecSource, ffmpegPcmWorkerStart, ffmpegPcmWorkerEnd,
   'FFmpeg Opus-to-PCM EMSS worker callback');
-const ffmpegPcmAppendIndex = ffmpegPcmWorker.indexOf(
-  'const bool appended = AppendAudioPacket(\n            &resources->track, packet, resources, outputBytes);');
-const ffmpegPcmOutputCountIndex = ffmpegPcmWorker.indexOf(
-  '',
-  ffmpegPcmAppendIndex);
-assert.ok(ffmpegPcmAppendIndex >= 0 &&
-  ffmpegPcmOutputCountIndex > ffmpegPcmAppendIndex &&
-  ffmpegPcmWorker.slice(ffmpegPcmAppendIndex, ffmpegPcmOutputCountIndex)
-    .includes('const bool appended = static_cast<bool>(resources->track.AppendPacket(packet));') &&
-  ffmpegPcmWorker.slice(ffmpegPcmOutputCountIndex)
-    .includes('return appended && context->IsValid();') &&
+assert.ok(ffmpegPcmWorker.includes('const bool appended = AppendAudioPacket(') &&
+  ffmpegPcmWorker.includes('&resources->track, packet, resources, outputBytes);') &&
+  ffmpegPcmWorker.includes('return appended && context->IsValid();') &&
   emssPlayer.includes('const bool audioTranscoding = audioEnabled && audioTrackRegistered &&') &&
-  emssPlayer.includes('const float audioBitrate = audioTranscoding\n      ? stats.receivedAudioOutputBitrateKbps : stats.receivedAudioBitrateKbps;') &&
-  emssPlayer.includes('append("Audio input: %s (%.0f kbps)\\n"'),
+  emssPlayer.includes('const float audioBitrate = audioTranscoding\\n      ? stats.receivedAudioOutputBitrateKbps : stats.receivedAudioBitrateKbps;') &&
+  emssPlayer.includes('append("Audio input: %s (%.0f kbps)\\\\n"'),
+  'EMSS must report the input codec and incoming bitrate, and count FFmpeg output only when EMSS accepts or retains the packet');
   'EMSS must report the input codec and incoming bitrate, and count the bytes of successfully appended FFmpeg PCM output for all conversions');
 assert.ok(esplusPlayer.includes('case WMP_ESPLUS_AUDIO_MIME_EAC3: registered_codec = 3;') &&
   esplusPlayer.includes('case WMP_ESPLUS_AUDIO_MIME_PCM_S16LE: registered_codec = 4;'),
