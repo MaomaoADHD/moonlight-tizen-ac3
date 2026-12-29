@@ -928,7 +928,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       return;
     }
 
-    const char* codecName = LiIsEac3AudioNegotiated() ? "E-AC-3" : "AC-3";
     const TimeStamp packetPts = s_pktPts;
     s_pktPts += kDolbyFrameDuration;
 
