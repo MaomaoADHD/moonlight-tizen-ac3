@@ -67,7 +67,7 @@ const dialogSource = fs.readFileSync(
 );
 assert.match(
   dialogSource,
-  /navigationView\.view\.index = 1;\s*Navigation\.push\(navigationView\);/,
+  /navigationView\.view\.index = 2;\s*Navigation\.push\(navigationView\);/,
   'Opening the sound-test dialog must still initialize Play as its default focus'
 );
 const navigationViewStart = dialogSource.indexOf('var navigationView = {');
