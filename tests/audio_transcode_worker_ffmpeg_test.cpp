@@ -411,10 +411,6 @@ int main() {
 
   std::mutex outputMutex;
   std::vector<std::vector<uint8_t>> delivered;
-  AudioTranscodeWorker::Limits limits;
-  limits.inputMaxAge = 100ms;
-  limits.inputPacketDuration = 5ms;
-
   AudioTranscodeWorker worker(
       std::move(audited),
       [&](AudioTranscodeOutput&& packet) {
@@ -425,7 +421,7 @@ int main() {
         std::lock_guard<std::mutex> lock(outputMutex);
         delivered.push_back(std::move(packet.data));
         return true;
-      }, limits);
+      });
 
   g_FirstAttemptControl = control.get();
   assert(worker.Start());
