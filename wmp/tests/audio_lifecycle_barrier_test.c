@@ -1086,6 +1086,13 @@ static bool test_audio_pending_duration_limit(void)
     s_audio_pending_pts_rebase_to_clock = 0;
     pthread_mutex_unlock(&s_audio_pending_lock);
 
+    audio_clear_ffmpeg_conversion();
+    ok = ok && audio_pending_max_duration_ns() == 100000000ull;
+    audio_publish_ffmpeg_conversion(2, 6, audio_set_opus_eac3_upmix);
+    ok = ok && audio_pending_max_duration_ns() == 200000000ull;
+    audio_clear_ffmpeg_conversion();
+    ok = ok && audio_pending_max_duration_ns() == 100000000ull;
+
     /* 129 half-millisecond packets exceed the former fixed 128-packet cap. */
     for (unsigned i = 0; i < 129; ++i) {
         pthread_mutex_lock(&s_audio_pending_lock);
