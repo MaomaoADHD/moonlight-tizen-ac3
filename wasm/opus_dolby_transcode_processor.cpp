@@ -58,7 +58,6 @@ bool OpusDolbyTranscodeProcessor::Initialize() {
   }
   m_FirstInputPtsUs = 0;
   m_NextOutputPtsUs = 0;
-  m_HaveSourceArrival = false;
   m_HaveInputPts = false;
   m_HaveOutputPts = false;
   m_Initialized = true;
@@ -116,8 +115,6 @@ bool OpusDolbyTranscodeProcessor::Process(
   const bool upmixRequestAccepted =
     !deferUpmixRequest && m_Control->IsRequestAccepted();
 
-  if (!m_HaveSourceArrival) {
-    m_HaveSourceArrival = true;
   }
 
   std::vector<std::vector<uint8_t>> encodedPackets;
@@ -167,8 +164,6 @@ bool OpusDolbyTranscodeProcessor::Process(
     packet.durationUs = durationUs;
     packet.sessionId = input.sessionId;
     packet.generation = input.generation;
-    packet.producedAt = AudioTranscodeWorker::Clock::now();
-    packet.sourceArrivedAt = m_SourceArrivedAt;
     m_NextOutputPtsUs += durationUs;
     output.push_back(std::move(packet));
   }
@@ -202,8 +197,6 @@ void OpusDolbyTranscodeProcessor::Cleanup() {
   m_OutputFrameSamples = 0;
   m_FirstInputPtsUs = 0;
   m_NextOutputPtsUs = 0;
-  m_SourceArrivedAt = {};
-  m_HaveSourceArrival = false;
   m_HaveInputPts = false;
   m_HaveOutputPts = false;
   m_Initialized = false;
