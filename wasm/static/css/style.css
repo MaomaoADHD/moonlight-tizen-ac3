@@ -3919,7 +3919,7 @@ html:not(.streaming-active) body * {
     padding: 32px 48px;
     overflow: auto;
     color: var(--theme-text-primary);
-    background-color: var(--theme-background-dark, #1A1C24);
+    background-color: var(--theme-background);
     pointer-events: none;
 }
 .local-audio-test-info-panel[hidden] { display: none !important; }
