@@ -212,7 +212,6 @@ void AudioTranscodeWorker::ProcessingThread(std::shared_ptr<State> state) {
           std::lock_guard<std::mutex> lock(state->mutex);
           state->activeInput = false;
           state->activeInputArrivedAt = Clock::time_point{};
-          AudioTranscodeWorker::PublishPendingWorkSnapshotLocked(state);
         }
       } activeInputGuard{state};
 
