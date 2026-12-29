@@ -417,6 +417,7 @@ static void DecodeAndScheduleFrame(const unsigned char* sampleData, int sampleLe
 }
 
 int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int arFlags) {
+  ClearAudioRetryQueue();
   ClLogMessage("MoonlightInstance::AudDecInit\n");
 
   g_Instance->m_SurroundUpmixEnabled.store(false, std::memory_order_release);
