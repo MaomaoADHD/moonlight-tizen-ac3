@@ -83,7 +83,7 @@ public:
             m_Control->upmixEnabled.load(std::memory_order_acquire));
       } catch (...) {
         if (requestId != 0) CompleteRequest(requestId, false);
-          return false;
+        return false;
       }
     }
 
