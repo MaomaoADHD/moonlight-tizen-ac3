@@ -7,6 +7,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ### Added
 - **Sound test:** A panel has been added to perform local sound tests using the playback settings in Moonlight to verify the 5.1 discrete output.
 - **Statistics overlay:** Several indicators have been added to alert users to settings that could potentially be incompatible with surround sound output.
+- **TV-Store:** Better [TV-Store](https://github.com/Apps2Samsung/TV-Store) integration to update Moonlight without the need of a connected computer.
 
 ### Changed
 - **Diagnosis:** Moonlight now checks the audio output mode currently configured on the TV and warns of potential incompatibilities if surround sound output is selected, as the current settings could cause it to fail. The active settings can also be viewed in the System Information panel under the “About” section in Moonlight's settings.

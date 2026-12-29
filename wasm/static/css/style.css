@@ -853,9 +853,13 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 }
 #updateAppBtn {
     background-color: var(--theme-surface);
-    right: 52px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    flex-shrink: 0;
     height: 50px;
-    padding: 0 20px;
+    padding: 0 28px;
     border-radius: 8px;
     opacity: 0;
     transform: translateY(-10px);
@@ -866,7 +870,15 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     background-color: var(--theme-surface);
     box-shadow: 0 0 2px 3px rgba(239, 191, 4, 1);
 }
+#updateAppBtn .navigation-button-icons {
+    display: inline-block;
+    flex: 0 0 1em;
+    margin-right: 10px;
+}
 #updateAppBtnText {
+    display: inline-block;
+    white-space: nowrap;
+    flex: 0 0 auto;
     font-size: 1.3rem;
     font-weight: 700;
     letter-spacing: 0.5px;
@@ -1046,6 +1058,35 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 #updateAppDialogContent:focus {
     outline: 2px solid var(--theme-accent-80);
     outline-offset: -2px;
+}
+
+/* Keep update actions horizontal and give both buttons identical dimensions. */
+#updateAppDialog > .mdl-dialog__actions {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: stretch;
+    padding: 8px 8px 16px;
+}
+#updateAppDialog > .mdl-dialog__actions > button {
+    box-sizing: border-box;
+    width: auto;
+    min-width: 0;
+    min-height: 58px;
+    height: auto;
+    flex: 1 1 0;
+    margin: 0 8px 12px;
+    padding: 14px 14px;
+    line-height: 1.25;
+    white-space: normal;
+}
+
+/* Keep the TV-Store icon aligned with its label and visually separated. */
+#updateInTvStore .update-tv-store-icon {
+    font-size: 21px;
+    line-height: 1;
+    vertical-align: middle;
+    margin-right: 8px;
 }
 /* Keep the navigation guide and dynamic warnings within the viewport as well. */
 #navGuideDialog,
