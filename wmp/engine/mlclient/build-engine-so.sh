@@ -157,7 +157,7 @@ for s in ml_engine_running ml_engine_wait ml_engine_stop \
          ml_engine_start_session_config \
          ml_engine_video_ready ml_engine_video_start_completed ml_engine_video_sync_status ml_engine_low_latency_mode_active ml_engine_game_mode_active \
          ml_engine_set_surround_upmix_enabled \
-         ml_engine_set_surround_upmix_callback \
+         ml_engine_set_surround_upmix_callback ml_engine_set_surround_upmix_status_callback \
          ml_engine_gamepad_arrival ml_engine_gamepad_state \
          ml_engine_local_esplus_test_start ml_engine_local_esplus_test_stop \
          ml_engine_local_esplus_test_state ml_engine_local_esplus_test_get_error \
