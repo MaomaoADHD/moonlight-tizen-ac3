@@ -1,0 +1,168 @@
+name: Generate local test media
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - canary
+    paths:
+      - "scripts/generate-local-test-media.py"
+      - ".github/workflows/generate-local-test-media.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: generate-local-test-media-canary
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    name: Generate and publish local test media and preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out canary
+        uses: actions/checkout@v7
+        with:
+          ref: canary
+          fetch-depth: 0
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg
+
+      - name: Generate media and packet indexes from the original MP4
+        run: python3 scripts/generate-local-test-media.py
+
+      - name: Validate the six packaged resources and browser poster
+        run: |
+          set -euo pipefail
+          files=(
+            wasm/static/res/local-audio-test-poster.png
+            res/LFE-SBR-video.h264
+            res/LFE-SBR-audio.eac3
+            res/LFE-SBR-audio.opus
+            res/LFE-SBR-video-index.json
+            res/LFE-SBR-eac3-index.json
+            res/LFE-SBR-opus-index.json
+          )
+          for file in "${files[@]}"; do
+            test -s "$file"
+          done
+          poster_info="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 wasm/static/res/local-audio-test-poster.png)"
+          test "$poster_info" = "png,1280,720"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          pairs = [
+              ("res/LFE-SBR-video.h264", "res/LFE-SBR-video-index.json"),
+              ("res/LFE-SBR-audio.eac3", "res/LFE-SBR-eac3-index.json"),
+              ("res/LFE-SBR-audio.opus", "res/LFE-SBR-opus-index.json"),
+          ]
+          for media_name, index_name in pairs:
+              media = Path(media_name)
+              index = json.loads(Path(index_name).read_text(encoding="utf-8"))
+              assert index["media_size"] == media.stat().st_size, (media_name, index_name)
+              assert index["packet_count"] == len(index["packets"]), index_name
+              assert index["packet_count"] > 0, index_name
+              assert index["packets"][0]["pos"] == 0, index_name
+              assert index["packets"][-1]["pos"] + index["packets"][-1]["size"] == media.stat().st_size, index_name
+              print(f"{media_name}: {media.stat().st_size} bytes, {index['packet_count']} packets")
+          video = json.loads(Path("res/LFE-SBR-video-index.json").read_text(encoding="utf-8"))
+          assert video["width"] == 1280 and video["height"] == 720
+          assert video["frame_rate"] == "10"
+          assert video["frame_rate_conversion"] == "none"
+          assert video["packet_count"] > 100
+          assert all(packet["duration_us"] in (100000, 100001)
+                     for packet in video["packets"])
+          opus = json.loads(Path("res/LFE-SBR-opus-index.json").read_text(encoding="utf-8"))
+          assert opus["opus_head"]["channels"] == 6
+          assert opus["sample_rate"] == 48000 and opus["channels"] == 6
+          assert opus["channel_layout"] == "5.1"
+          eac3 = json.loads(Path("res/LFE-SBR-eac3-index.json").read_text(encoding="utf-8"))
+          assert eac3["sample_rate"] == 48000 and eac3["channels"] == 6
+          assert eac3["channel_layout"] == "5.1(side)"
+          for codec, index in (("eac3", eac3), ("opus", opus)):
+              coded_duration = 32000 if codec == "eac3" else 5000
+              rate = index["sample_rate"]
+              expected_offset = 0
+              previous_pts = None
+              for number, packet in enumerate(index["packets"]):
+                  assert packet["pos"] == expected_offset, (codec, number, packet)
+                  assert packet["size"] > 0
+                  expected_offset += packet["size"]
+                  assert packet["duration_us"] > 0
+                  if previous_pts is not None:
+                      assert packet["pts_us"] >= previous_pts, (codec, number)
+                  previous_pts = packet["pts_us"]
+                  trim = int(packet.get("skip_samples", 0)) + int(
+                      packet.get("discard_padding_samples", 0))
+                  expected_duration = coded_duration - (
+                      trim * 1_000_000 + rate // 2
+                  ) // rate
+                  assert packet["duration_us"] == expected_duration, (codec, number, packet)
+              assert expected_offset == index["media_size"]
+          assert opus["packets"][-1].get("discard_padding_samples", 0) > 0
+          assert all(packet["duration_us"] == 5000
+                     for packet in opus["packets"][:-1])
+          assert opus["opus_head"]["pre_skip"] == int.from_bytes(
+              bytes.fromhex(opus["codec_data_hex"])[10:12], "little")
+          video_end = video["packets"][-1]["pts_us"] + video["packets"][-1]["duration_us"]
+          audio_ends = {}
+          for codec, index in (("eac3", eac3), ("opus", opus)):
+              audio_start = index["packets"][0]["pts_us"]
+              audio_end = index["packets"][-1]["pts_us"] + index["packets"][-1]["duration_us"]
+              assert abs(audio_start - video["packets"][0]["pts_us"]) <= 10000, (
+                  codec, "audio/video start mismatch", audio_start)
+              assert abs(audio_end - video_end) <= 20000, (
+                  codec, "audio/video end mismatch", audio_end, video_end)
+              audio_ends[codec] = audio_end
+          assert abs(audio_ends["eac3"] - audio_ends["opus"]) <= 10000, audio_ends
+          PY
+
+      - name: Exercise generated resources through the real ESPlus integration harness
+        run: bash wmp/tests/local_test_esplus_engine_integration.sh
+
+      - name: Exercise the WebApp local-test asset bridge
+        run: node tests/local_test_assets_test.js
+
+      - name: Commit the six WGT resources and WebApp poster
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- wasm/static/res/local-audio-test-poster.png res/LFE-SBR-video.h264 res/LFE-SBR-audio.eac3 res/LFE-SBR-audio.opus res/LFE-SBR-video-index.json res/LFE-SBR-eac3-index.json res/LFE-SBR-opus-index.json
+          if git diff --cached --quiet; then
+            echo "Generated resources are already up to date."
+            exit 0
+          fi
+          git diff --cached --check
+          git commit -m "Generate local A/V test media resources"
+
+          # canary may advance while FFmpeg and the harnesses are running.
+          # Rebase this asset-only commit onto the latest remote tip before
+          # pushing. Never force-push: a conflict in one of the six generated
+          # files must stop the workflow rather than overwrite newer content.
+          for attempt in 1 2 3 4 5; do
+            echo "Publishing generated assets (attempt ${attempt}/5)"
+            git fetch origin canary
+            if ! git rebase origin/canary; then
+              git rebase --abort || true
+              echo "::error::Generated media conflicts with newer canary content; refusing to overwrite it."
+              exit 1
+            fi
+
+            if git push origin HEAD:canary; then
+              echo "Generated media published successfully."
+              exit 0
+            fi
+
+            echo "canary advanced during publication; retrying against its latest tip."
+            sleep $((attempt * 2))
+          done
+
+          echo "::error::Could not publish generated media after five attempts."
+          exit 1

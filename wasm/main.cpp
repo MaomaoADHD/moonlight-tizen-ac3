@@ -1,4 +1,5 @@
 #include "moonlight_wasm.hpp"
+#include "audio_emss_track_context.hpp"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -8,6 +9,10 @@
 
 #include <pairing.h>
 #include <iostream>
+#include <utility>
+#include <memory>
+#include <new>
+#include <mutex>
 
 extern char* g_UniqueId;
 extern "C" int NegotiatedVideoFormat;
@@ -40,7 +45,6 @@ MoonlightInstance* g_Instance;
 MoonlightInstance::MoonlightInstance()
   : m_AudioBackend(AudioBackend::Emss),
     m_AudioJitterMs(0),
-    m_OpusDecoder(NULL),
     m_MouseLocked(false),
     m_MouseLastPosX(-1),
     m_MouseLastPosY(-1),
@@ -63,9 +67,7 @@ MoonlightInstance::MoonlightInstance()
     m_MediaElement("wasm_module"),
     m_Source(nullptr),
     m_SourceListener(this),
-    m_AudioTrackListener(this),
     m_VideoTrackListener(this),
-    m_AudioTrack(),
     m_VideoTrack(),
     m_ConnectionCancelled(false),
     m_StopThread(0),
@@ -76,6 +78,7 @@ MoonlightInstance::MoonlightInstance()
     }
 
 MoonlightInstance::~MoonlightInstance() {
+  InvalidateAudioTrackContext();
   {
     std::lock_guard<std::mutex> workerLock(m_PerformanceStatsWorkerMutex);
     std::lock_guard<std::mutex> dispatchLock(m_PerformanceStatsDispatchMutex);
@@ -320,14 +323,20 @@ void MoonlightInstance::ReportUnexpectedEmssSourceClose(const char* trackName, b
 }
 
 void MoonlightInstance::CloseMediaSource() {
-  // Set before calling Samsung's API, which may invoke track callbacks inline.
+  // Set before invalidation or Samsung's close operation; a concurrent track-open
+  // callback must not publish a fresh delivery context during teardown.
   m_SourceCloseRequested.store(true, std::memory_order_release);
+  m_AudioStarted.store(false, std::memory_order_release);
+  InvalidateAudioTrackContext();
   if (!m_Source) {
     m_EmssReadyState = EmssReadyState::kDetached;
     m_AudioStarted = false;
     m_VideoStarted = false;
     m_AudioSessionId = 0;
+    m_AudioSessionIdKnown.store(false, std::memory_order_release);
     m_VideoSessionId = 0;
+    std::atomic_store_explicit(&m_AudioTrackResources,
+      std::shared_ptr<AudioTrackResources>{}, std::memory_order_release);
     m_SourceAttached = false;
     return;
   }
@@ -342,14 +351,22 @@ void MoonlightInstance::CloseMediaSource() {
   }
 
   m_Source->Close([](samsung::wasm::OperationResult err) {
-    g_Instance->m_AudioTrack = samsung::wasm::ElementaryMediaTrack();
-    g_Instance->m_VideoTrack = samsung::wasm::ElementaryMediaTrack();
-
-    // The operation callback alone is not proof that the source reached
-    // ReadyState::kClosed. SourceListener::OnSourceClosed owns that barrier.
-    std::unique_lock<std::mutex> lock(g_Instance->m_Mutex);
-    g_Instance->m_SourceCloseCallbackCompleted.store(true, std::memory_order_release);
-    g_Instance->m_SourceClosedCV.notify_all();
+    std::shared_ptr<MoonlightInstance::AudioTrackResources> retiredAudioTrack;
+    {
+      std::unique_lock<std::mutex> lock(g_Instance->m_Mutex);
+      retiredAudioTrack = std::atomic_exchange_explicit(
+        &g_Instance->m_AudioTrackResources,
+        std::shared_ptr<MoonlightInstance::AudioTrackResources>{},
+        std::memory_order_acq_rel);
+      g_Instance->m_VideoTrack = samsung::wasm::ElementaryMediaTrack();
+      // The operation callback alone is not proof that the source reached
+      // ReadyState::kClosed. SourceListener::OnSourceClosed owns that barrier.
+      g_Instance->m_SourceCloseCallbackCompleted.store(true, std::memory_order_release);
+      g_Instance->m_SourceClosedCV.notify_all();
+    }
+    // A worker delivery lease may still own this bundle. Release only this
+    // instance's reference after leaving the state mutex.
+    retiredAudioTrack.reset();
   });
 
   // Require both independent completion signals: the source must actually
@@ -364,14 +381,20 @@ void MoonlightInstance::CloseMediaSource() {
 
   // Detach before releasing the C++ source object.
   m_MediaElement.SetSrc(nullptr);
-  m_Source.reset();
-  ClLogMessage("EMSS source object destroyed successfully\n");
+  {
+    std::lock_guard<std::mutex> sourceLock(m_Mutex);
+    m_Source.reset();
+  }
+  ClLogMessage("EMSS source detached; outstanding audio delivery retains shared resources until retirement\n");
 
   m_EmssReadyState = EmssReadyState::kDetached;
   m_AudioStarted = false;
   m_VideoStarted = false;
   m_AudioSessionId = 0;
+  m_AudioSessionIdKnown.store(false, std::memory_order_release);
   m_VideoSessionId = 0;
+  std::atomic_store_explicit(&m_AudioTrackResources,
+    std::shared_ptr<AudioTrackResources>{}, std::memory_order_release);
   m_SourceAttached = false;
 }
 
@@ -754,7 +777,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   const EmssRenderingMode selectedRenderingMode = EmssRenderingMode::kMediaElement;
   PostToJs("Selecting the rendering mode to: RENDERING_MODE_MEDIA_ELEMENT");
 
-  m_Source = std::make_unique<samsung::wasm::ElementaryMediaStreamSource>(
+  m_Source = std::make_shared<samsung::wasm::ElementaryMediaStreamSource>(
     selectedLatencyMode,
     selectedRenderingMode
   );
@@ -1052,68 +1075,96 @@ void toggleStats() {
 static std::atomic<int> g_SurroundUpmixCallbackId{-1};
 static std::atomic<bool> g_SurroundUpmixRequested{false};
 static std::atomic<bool> g_SurroundUpmixPreviousEnabled{false};
+static std::atomic<uint64_t> g_SurroundUpmixRequestToken{0};
+static std::atomic<uint64_t> g_NextSurroundUpmixRequestToken{1};
+static std::mutex g_SurroundUpmixRequestMutex;
 
-int getSurroundUpmixStatus() {
-  if (g_Instance == nullptr) return 0;
-  const bool visible = AudDecHasMultichannelInput();
-  const bool available = AudDecIsSurroundUpmixAvailable();
-  int status = visible ? 1 : 0;
-  if (available) status |= 2;
-  if (g_Instance->IsSurroundUpmixEnabled()) status |= 4;
-  if (g_SurroundUpmixCallbackId.load(std::memory_order_acquire) != -1) status |= 8;
-  return status;
-}
+struct SurroundUpmixTimeoutContext {
+  uint64_t requestToken;
+};
 
-void AudDecCompleteSurroundUpmixRequestForPacket(int callbackId, bool success) {
-  if (callbackId <= 0) return;
-  int expected = callbackId;
-  if (!g_SurroundUpmixCallbackId.compare_exchange_strong(
-        expected, -1, std::memory_order_acq_rel)) return;
-
-  if (success && g_Instance != nullptr) {
-    const bool enabled = g_SurroundUpmixRequested.load(std::memory_order_acquire);
-    g_Instance->SetSurroundUpmixEnabled(enabled);
-    PostPromiseMessageAsync(callbackId, "resolve", "applied");
-  } else {
-    AudDecSetSurroundUpmixEnabled(
-      g_SurroundUpmixPreviousEnabled.load(std::memory_order_acquire));
-    PostPromiseMessageAsync(callbackId, "reject", "audio_processing_rejected");
+static void SurroundUpmixRequestTimeout(void* context) {
+  std::unique_ptr<SurroundUpmixTimeoutContext> timeout(
+    static_cast<SurroundUpmixTimeoutContext*>(context));
+  if (timeout) {
+    AudDecCompleteSurroundUpmixRequest(timeout->requestToken, false);
   }
 }
 
-void AudDecCompleteSurroundUpmixRequest(bool success) {
-  const int callbackId = g_SurroundUpmixCallbackId.load(std::memory_order_acquire);
-  AudDecCompleteSurroundUpmixRequestForPacket(callbackId, success);
+void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success) {
+  if (requestToken == 0) return;
+  std::lock_guard<std::mutex> requestLock(g_SurroundUpmixRequestMutex);
+  uint64_t expectedToken = requestToken;
+  if (!g_SurroundUpmixRequestToken.compare_exchange_strong(
+        expectedToken, 0, std::memory_order_acq_rel)) return;
+
+  // Keep the request slot reserved until its result and any rollback have been
+  // published. Otherwise a new request could race the old operation's cleanup.
+  int callbackId = g_SurroundUpmixCallbackId.load(std::memory_order_acquire);
+  if (callbackId <= 0 ||
+      !g_SurroundUpmixCallbackId.compare_exchange_strong(
+        callbackId, -2, std::memory_order_acq_rel)) return;
+
+  const bool requested = g_SurroundUpmixRequested.load(std::memory_order_acquire);
+  const bool previous = g_SurroundUpmixPreviousEnabled.load(std::memory_order_acquire);
+  if (success && g_Instance != nullptr) {
+    g_Instance->SetSurroundUpmixEnabled(requested);
+    PostPromiseMessageAsync(callbackId, "resolve", "applied");
+  } else {
+    // Restore the last confirmed state. The control object publishes this
+    // change immediately; the FFmpeg owner applies it on its next iteration.
+    AudDecSetSurroundUpmixEnabled(previous, 0);
+    PostPromiseMessageAsync(callbackId, "reject", "audio_processing_rejected");
+  }
+  g_SurroundUpmixCallbackId.store(-1, std::memory_order_release);
 }
 
-int AudDecCaptureSurroundUpmixRequest() {
-  return g_SurroundUpmixCallbackId.load(std::memory_order_acquire);
+void AudDecCompleteSurroundUpmixRequest(bool success) {
+  const uint64_t requestToken =
+    g_SurroundUpmixRequestToken.load(std::memory_order_acquire);
+  AudDecCompleteSurroundUpmixRequest(requestToken, success);
 }
 
 void setSurroundUpmixEnabled(int enabled, int callbackId) {
   if (callbackId <= 0) return;
-  if (g_Instance == nullptr || !(getSurroundUpmixStatus() & 2)) {
+  std::unique_lock<std::mutex> requestLock(g_SurroundUpmixRequestMutex);
+  if (g_Instance == nullptr || !AudDecIsSurroundUpmixAvailable()) {
     PostPromiseMessageAsync(callbackId, "reject", "upmix_unavailable");
     return;
   }
 
-  int expected = -1;
+  int expectedCallback = -1;
   if (!g_SurroundUpmixCallbackId.compare_exchange_strong(
-        expected, -2, std::memory_order_acq_rel)) {
+        expectedCallback, -2, std::memory_order_acq_rel)) {
     PostPromiseMessageAsync(callbackId, "reject", "upmix_request_pending");
     return;
   }
 
   const bool active = enabled != 0;
+  const uint64_t requestToken =
+    g_NextSurroundUpmixRequestToken.fetch_add(1, std::memory_order_relaxed);
   g_SurroundUpmixPreviousEnabled.store(
-    g_Instance->IsSurroundUpmixEnabled(),
-    std::memory_order_release);
+    g_Instance->IsSurroundUpmixEnabled(), std::memory_order_release);
   g_SurroundUpmixRequested.store(active, std::memory_order_release);
-  AudDecSetSurroundUpmixEnabled(active);
+  g_SurroundUpmixRequestToken.store(requestToken, std::memory_order_release);
   g_SurroundUpmixCallbackId.store(callbackId, std::memory_order_release);
-  // Cleanup may have raced the request while the sentinel was reserved.
-  if (!(getSurroundUpmixStatus() & 2))
-    AudDecCompleteSurroundUpmixRequestForPacket(callbackId, false);
+
+  if (!AudDecSetSurroundUpmixEnabled(active, requestToken)) {
+    requestLock.unlock();
+    AudDecCompleteSurroundUpmixRequest(requestToken, false);
+    return;
+  }
+
+  auto* timeout = new (std::nothrow) SurroundUpmixTimeoutContext{requestToken};
+  if (timeout == nullptr) {
+    requestLock.unlock();
+    AudDecCompleteSurroundUpmixRequest(requestToken, false);
+    return;
+  }
+  requestLock.unlock();
+  // Browser event-loop timer: independent of the FFmpeg worker and any
+  // synchronous EMSS AppendPacket call it may currently be blocked in.
+  emscripten_async_call(SurroundUpmixRequestTimeout, timeout, 2000);
 }
 
 void stun(int callbackId) {
@@ -1216,7 +1267,6 @@ EMSCRIPTEN_BINDINGS(handle_message) {
   emscripten::function("stopStream", &stopStream);
   emscripten::function("cancelRequest", &cancelRequest);
   emscripten::function("toggleStats", &toggleStats);
-  emscripten::function("getSurroundUpmixStatus", &getSurroundUpmixStatus);
   emscripten::function("setSurroundUpmixEnabled", &setSurroundUpmixEnabled);
   emscripten::function("stun", &stun);
   emscripten::function("pair", &pair);

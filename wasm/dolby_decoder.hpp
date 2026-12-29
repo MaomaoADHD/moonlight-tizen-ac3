@@ -28,12 +28,15 @@ public:
   DolbySoftwareDecoder(const DolbySoftwareDecoder&) = delete;
   DolbySoftwareDecoder& operator=(const DolbySoftwareDecoder&) = delete;
 
-  void SetUpmixEnabled(bool enabled);
+  bool SetUpmixEnabled(bool enabled);
   bool Initialize(bool eac3, int outputChannels, bool useBackSurround);
   bool InitializeOpus(int sampleRate, int inputChannels, int outputChannels,
     int streams, int coupledStreams, const uint8_t* mapping,
-    DolbyOpusOutputLayout outputLayout);
-  bool Decode(const uint8_t* data, int size, std::vector<int16_t>& pcm, int& samplesPerChannel);
+    DolbyOpusOutputLayout outputLayout, uint16_t preSkipSamples = 0);
+  bool Decode(const uint8_t* data, int size, std::vector<int16_t>& pcm,
+    int& samplesPerChannel, uint32_t skipSamples = 0,
+    uint32_t discardPaddingSamples = 0, bool* upmixApplied = nullptr,
+    bool* upmixStateApplied = nullptr);
   void Cleanup();
 
 private:

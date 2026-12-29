@@ -1,0 +1,74 @@
+name: Test audio transcode worker
+# Validates worker, lifecycle, context, and real FFmpeg paths without building a WGT.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - experiment/shared-av-scheduler
+    paths:
+      - "CMakeLists.txt"
+      - "wasm/auddec.cpp"
+      - "wasm/dolby_decoder.*"
+      - "wasm/platform/index.js"
+      - "wasm/main.cpp"
+      - "wasm/moonlight_wasm.hpp"
+      - "wasm/wasmplayer.cpp"
+      - "wasm/audio_transcode_worker.*"
+      - "wasm/audio_transcode_session.*"
+      - "wasm/audio_emss_track_lifecycle.*"
+      - "wasm/audio_emss_track_context.*"
+      - "wasm/opus_dolby_transcode_processor.*"
+      - "wasm/opus_dolby_transcoder.*"
+      - "wasm/opus_pcm_transcode_processor.*"
+      - "tests/audio_transcode_worker_ffmpeg_test.cpp"
+      - "tests/audio_transcode_worker_pcm_ffmpeg_test.cpp"
+      - "scripts/test-surround-upmix.sh"
+      - "ffmpeg/**"
+      - "opus/**"
+      - "tests/audio_transcode_worker_test.cpp"
+      - "tests/emss_opus_upmix_integration_test.cpp"
+      - "tests/surround_upmix_ui_test.js"
+      - "tests/surround_upmix_request_contract_test.js"
+      - "tests/audio_transcode_session_test.cpp"
+      - "tests/audio_emss_track_lifecycle_test.cpp"
+      - "tests/audio_emss_track_context_test.cpp"
+      - "scripts/test-audio-emss-track-lifecycle.sh"
+      - "scripts/test-audio-emss-track-context.sh"
+      - "scripts/test-audio-transcode-session.sh"
+      - "scripts/test-audio-transcode-worker.sh"
+      - ".github/workflows/test-audio-transcode-worker.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audio-transcode-worker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-audio-transcode-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compile and run audio session lifecycle tests
+        run: bash scripts/test-audio-transcode-session.sh
+      - name: Compile and run EMSS audio-track lifecycle tests
+        run: bash scripts/test-audio-emss-track-lifecycle.sh
+      - name: Compile and run direct EMSS track-context lifecycle tests
+        run: bash scripts/test-audio-emss-track-context.sh
+      - name: Compile and run isolated worker tests
+        run: bash scripts/test-audio-transcode-worker.sh
+      - name: Verify asynchronous Surround Upmix menu behavior
+        run: node tests/surround_upmix_ui_test.js
+      - name: Verify session-scoped backend request contract
+        run: node tests/surround_upmix_request_contract_test.js
+      - name: Build pinned FFmpeg/libopus and test production transcoder on worker
+        env:
+          JOBS: 2
+          FFMPEG_TEST_ONLY_WORKER_FFMPEG: "1"
+        run: bash scripts/test-surround-upmix.sh

@@ -2,6 +2,7 @@
 #include <chrono>
 #include <memory>
 #include <queue>
+#include <utility>
 
 #include <emscripten/bind.h>
 #include <emscripten/html5.h>
@@ -11,7 +12,6 @@
 #include <string>
 
 #include <Limelight.h>
-#include <opus_multistream.h>
 
 #include "lib.hpp"
 
@@ -123,6 +123,8 @@ constexpr const char* kCanvasName = "#wasm_module";
 #define ERROR_VIDEO_TRACK_ADD_FAILED -204
 // EMSS explicitly rejected the selected audio-track configuration as unsupported.
 #define ERROR_AUDIO_TRACK_NOT_SUPPORTED -202
+
+class AudioEmssTrackContext;
 
 class MoonlightInstance {
   public:
@@ -243,6 +245,10 @@ class MoonlightInstance {
   static int AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int arFlags);
   static void AudDecCleanup(void);
   static void AudDecDecodeAndPlaySample(char* sampleData, int sampleLength);
+  bool GetAudioTrackIdentity(int32_t& sessionId, uint64_t& generation);
+  bool GetAudioTrackAppendContext(samsung::wasm::ElementaryMediaTrack* track,
+      std::shared_ptr<void>& owner,
+      std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>>& contextSlot);
 
   MessageResult MakeCert();
 
@@ -331,7 +337,9 @@ class MoonlightInstance {
   int m_AudioConfig;
   std::string m_DolbyChannelLayout {"Stereo"};
   std::atomic<uint32_t> m_AudioBytesReceived {0};
-  std::atomic<uint32_t> m_AudioBytesOutput {0};
+  std::shared_ptr<std::atomic<uint32_t>> m_AudioBytesOutput {
+    std::make_shared<std::atomic<uint32_t>>(0)
+  };
   bool m_AudioSyncEnabled;
   int m_AudioJitterMs;
   bool m_PlayHostAudioEnabled;
@@ -387,7 +395,6 @@ class MoonlightInstance {
   pthread_t m_ConnectionThread{0};
   pthread_t m_InputThread{0};
 
-  OpusMSDecoder* m_OpusDecoder;
 
 #ifndef SAMSUNG_TIZEN_TV
   double m_LastPadTimestamps[4];
@@ -436,15 +443,30 @@ class MoonlightInstance {
   pthread_t m_StopThread;
   int m_TerminationError{0};
   std::atomic<samsung::wasm::SessionId> m_AudioSessionId;
+  std::atomic<bool> m_AudioSessionIdKnown{false};
   std::atomic<samsung::wasm::SessionId> m_VideoSessionId;
   MediaElementListener m_MediaElementListener;
   samsung::html::HTMLMediaElement m_MediaElement;
-  std::unique_ptr<samsung::wasm::ElementaryMediaStreamSource> m_Source;
+  std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> m_Source;
   SourceListener m_SourceListener;
-  AudioTrackListener m_AudioTrackListener;
+  struct AudioTrackResources {
+    AudioTrackResources(MoonlightInstance* instance,
+        std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> sourceValue)
+      : source(std::move(sourceValue)), listener(instance) {}
+    // Destruction order is track, listener, then source.
+    std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> source;
+    AudioTrackListener listener;
+    samsung::wasm::ElementaryMediaTrack track;
+  };
+  std::shared_ptr<AudioTrackResources> m_AudioTrackResources;
+  std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>> m_AudioTrackContextSlot {
+    std::make_shared<std::shared_ptr<AudioEmssTrackContext>>()
+  };
+  std::mutex m_AudioTrackContextMutex;
   VideoTrackListener m_VideoTrackListener;
-  samsung::wasm::ElementaryMediaTrack m_AudioTrack;
   samsung::wasm::ElementaryMediaTrack m_VideoTrack;
+  void RefreshAudioTrackContext();
+  void InvalidateAudioTrackContext();
   std::atomic<bool> m_SourceClosed;
   std::atomic<bool> m_SourceCloseCallbackCompleted{false};
   std::condition_variable m_SourceClosedCV;
@@ -475,12 +497,10 @@ MessageResult stopStream();
 MessageResult cancelRequest();
 
 void toggleStats();
-void AudDecSetSurroundUpmixEnabled(bool enabled);
-bool AudDecHasMultichannelInput();
+bool AudDecSetSurroundUpmixEnabled(bool enabled, uint64_t requestToken);
 bool AudDecIsSurroundUpmixAvailable();
 void AudDecCompleteSurroundUpmixRequest(bool success);
-void AudDecCompleteSurroundUpmixRequestForPacket(int callbackId, bool success);
-int AudDecCaptureSurroundUpmixRequest();
+void AudDecCompleteSurroundUpmixRequest(uint64_t requestToken, bool success);
 void stun(int callbackId);
 void pair(int callbackId, std::string serverMajorVersion, std::string address, int httpPort, std::string randomNumber, std::string uniqueId);
 void wakeOnLan(int callbackId, std::string macAddress);

@@ -302,6 +302,68 @@ std::array<ChannelCapture, kChannels> DecodeEac3(
   return captured;
 }
 
+void CheckEac3ChannelCount(
+    const std::vector<std::vector<uint8_t>>& packets, int expectedChannels) {
+  const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_EAC3);
+  Check(codec != nullptr, "FFmpeg E-AC-3 decoder is unavailable for channel-count check");
+  AVCodecContext* decoder = avcodec_alloc_context3(codec);
+  AVFrame* frame = av_frame_alloc();
+  Check(decoder != nullptr && frame != nullptr,
+    "allocate E-AC-3 channel-count decoder resources");
+  decoder->thread_count = 1;
+  Check(avcodec_open2(decoder, codec, nullptr) >= 0,
+    "open E-AC-3 channel-count decoder");
+  int frames = 0;
+  auto drain = [&]() {
+    while (true) {
+      const int result = avcodec_receive_frame(decoder, frame);
+      if (result == AVERROR(EAGAIN) || result == AVERROR_EOF) return;
+      Check(result >= 0, "decode E-AC-3 downmix output");
+      Check(frame->ch_layout.nb_channels == expectedChannels,
+        "E-AC-3 output channel count does not match the resolved route");
+      ++frames;
+      av_frame_unref(frame);
+    }
+  };
+  for (const auto& bytes : packets) {
+    AVPacket* packet = av_packet_alloc();
+    Check(packet != nullptr, "allocate E-AC-3 downmix packet");
+    Check(av_new_packet(packet, static_cast<int>(bytes.size())) >= 0,
+      "allocate E-AC-3 downmix packet payload");
+    std::memcpy(packet->data, bytes.data(), bytes.size());
+    const int sent = avcodec_send_packet(decoder, packet);
+    av_packet_free(&packet);
+    Check(sent >= 0, "submit E-AC-3 downmix packet");
+    drain();
+  }
+  Check(avcodec_send_packet(decoder, nullptr) >= 0,
+    "flush E-AC-3 downmix decoder");
+  drain();
+  Check(frames > 0, "E-AC-3 downmix produced no decodable frames");
+  av_frame_free(&frame);
+  avcodec_free_context(&decoder);
+}
+
+void TestWmpFiveOneInputDownmixRoutes(const OpusFixture& fixture) {
+  OpusDolbyTranscoder transcoder;
+  Check(transcoder.Initialize(&fixture.config, 2, true, true, 120),
+    "initialize WMP 5.1 Opus input to stereo E-AC-3 route");
+  Check(transcoder.GetOutputFrameSamples() == 1536,
+    "stereo E-AC-3 encoder frame size is not 1536 samples");
+  std::vector<std::vector<uint8_t>> encoded;
+  for (const auto& input : fixture.packets) {
+    std::vector<std::vector<uint8_t>> output;
+    Check(transcoder.Transcode(input.data(), static_cast<int>(input.size()),
+        output, false, 0, 0),
+      "WMP 5.1-to-stereo OpusDolbyTranscoder::Transcode failed");
+    encoded.insert(encoded.end(), output.begin(), output.end());
+  }
+  transcoder.Cleanup();
+  Check(!encoded.empty(), "WMP 5.1-to-stereo transcoder emitted no E-AC-3 packets");
+  CheckEac3ChannelCount(encoded, 2);
+
+}
+
 std::array<ChannelCapture, kChannels> RunWmpPipeline(
   const OpusFixture& fixture, bool upmixEnabled,
   std::vector<std::vector<uint8_t>>& encodedPackets) {
@@ -330,6 +392,7 @@ std::array<ChannelCapture, kChannels> RunWmpPipeline(
 int main() {
   av_log_set_level(AV_LOG_ERROR);
   const OpusFixture fixture = MakeOpusFixture();
+  TestWmpFiveOneInputDownmixRoutes(fixture);
   const auto opusPlaneRms = MeasureDecodedOpusPlanes(fixture);
   std::printf("Standalone Opus decoder planes (FFmpeg-remap-compensated OpusHead):");
   for (int ch = 0; ch < kChannels; ++ch)

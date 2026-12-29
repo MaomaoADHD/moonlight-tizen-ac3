@@ -205,6 +205,18 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     width: 100%;
     height: 100%;
 }
+#settings-transition-overlay {
+    display: none;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2147483647;
+    box-sizing: border-box;
+    background-color: var(--theme-background);
+    pointer-events: auto;
+}
 #stream-transition-layer {
     display: none;
     z-index: 20;
@@ -504,7 +516,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 }
 
 /* Dedicated controller test modal. The TV remote Back key dismisses it. */
-#gamepadTestBtn[hidden] { display: none !important; }
+#gamepadTestBtn[hidden], #localAudioTestBtn[hidden] { display: none !important; }
 .mdl-dialog.gamepad-test-dialog {
     position: absolute;
     top: 50%;
@@ -531,7 +543,6 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     margin: 18px 0 1px;
     padding: 0;
     color: var(--theme-text-primary);
-    text-align: center;
     font-size: 2.1rem;
     line-height: 1.2;
 }
@@ -823,7 +834,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 /* =============================
    Navigation Menu
 ============================= */
-#settingsBtn, #refreshHostsBtn, #regenerateAppImagesBtn, #gamepadTestBtn, #supportBtn, #restoreDefaultsBtn {
+#settingsBtn, #refreshHostsBtn, #regenerateAppImagesBtn, #gamepadTestBtn, #localAudioTestBtn, #supportBtn, #restoreDefaultsBtn {
     background-color: var(--theme-surface);    width: 50px;
     height: 50px;
     margin: 0 10px;
@@ -862,23 +873,18 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     text-transform: uppercase;
     text-shadow: 2px 2px 5px rgba(0, 0, 0, 0.4);
 }
+.mdl-layout__header .mdl-button--icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
 .navigation-button-icons {
-    margin: 0 8px 0 -4px;
-    font-size: 32px !important;
-}
-#refreshHostsBtn, #regenerateAppImagesBtn, #gamepadTestBtn {
-    text-align: center;
-    line-height: 50px;
-}
-#refreshHostsBtn .navigation-button-icons,
-#regenerateAppImagesBtn .navigation-button-icons,
-#gamepadTestBtn .navigation-button-icons {
-    display: inline-block;
-    width: 32px;
+    display: block;
+    width: 1em;
+    height: 1em;
     margin: 0;
+    font-size: 32px !important;
     line-height: 1;
-    text-align: center;
-    vertical-align: middle;
 }
 .nav-menu-parent {
     position: relative;
@@ -1195,6 +1201,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     font-size: 2.8rem;
     font-weight: 500;
     letter-spacing: 0.5px;
+    text-align: center;
 }
 .mdl-dialog__content {
     color: rgba(255, 255, 255, 0.9);
@@ -1566,7 +1573,6 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     letter-spacing: 0.5px;
 }
 /* Center the title and message within the exit confirmation dialog. */
-#exitAppDialog #exitAppDialogTitle,
 #exitAppDialog #exitAppDialogText {
     text-align: center;
 }
@@ -2075,6 +2081,55 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     border-color: rgba(235, 190, 55, 0.65);
     background: rgba(200, 155, 25, 0.15);
     color: #f2cc45;
+}
+@-webkit-keyframes performance-stats-tv-audio-warning-pulse {
+    0%, 100% {
+        border-color: rgba(150, 150, 150, 0.20);
+        background-color: transparent;
+        color: rgba(170, 170, 170, 0.28);
+    }
+    50% {
+        border-color: rgba(255, 65, 65, 0.95);
+        background-color: rgba(210, 35, 35, 0.20);
+        color: #ff4545;
+    }
+}
+@keyframes performance-stats-tv-audio-warning-pulse {
+    0%, 100% {
+        border-color: rgba(150, 150, 150, 0.20);
+        background-color: transparent;
+        color: rgba(170, 170, 170, 0.28);
+    }
+    50% {
+        border-color: rgba(255, 65, 65, 0.95);
+        background-color: rgba(210, 35, 35, 0.20);
+        color: #ff4545;
+    }
+}
+#performance-stats .performance-stats-pill.is-tv-audio-incompatible {
+    -webkit-animation: performance-stats-tv-audio-warning-pulse 1s ease-in-out infinite;
+    animation: performance-stats-tv-audio-warning-pulse 1s ease-in-out infinite;
+}
+#performance-stats .performance-stats-tv-audio-warning {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 7px;
+    padding: 1px 5px;
+    border: 1px solid #d99b32;
+    border-radius: 5px;
+    color: #d99b32;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+#performance-stats .performance-stats-tv-audio-warning-icon {
+    display: inline-block;
+    margin-right: 4px;
+    color: #d99b32;
+    font-size: 13px;
+    line-height: 1;
 }
 
 #performance-stats .performance-stats-text {
@@ -2585,7 +2640,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     border: 1px solid #FFA620;
 }
 #selectStreamingEngine, #selectResolution, #selectFramerate, #selectBitrate, #selectLanguage, #selectAmbientBackground, #selectConfigSummaryPosition, #selectUiViewport, #removeAllHostsBtn,
-#selectAudioBackend, #selectAudio, #selectDolbyChannelLayout, #selectAudioJitter, #selectCodec, #selectPerformanceStatsPosition, #selectPerformanceStatsOpacity, #selectMouseEmulationStick, #selectLeftStickDeadzone, #selectRightStickDeadzone, #navigationGuideBtn,
+#selectAudioBackend, #selectAudio, #selectDolbyChannelLayout, #selectLocalAudioTestCodec, #selectAudioJitter, #selectCodec, #selectPerformanceStatsPosition, #selectPerformanceStatsOpacity, #selectMouseEmulationStick, #selectLeftStickDeadzone, #selectRightStickDeadzone, #navigationGuideBtn,
 #checkUpdatesBtn, #restartAppBtn {
     font-size: 1.45rem;
     letter-spacing: 0.5px;
@@ -2711,7 +2766,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 }
 .videoResolutionMenu, .videoFramerateMenu, .videoBitrateMenu, .performanceStatsOpacityMenu,
 .leftStickDeadzoneMenu, .rightStickDeadzoneMenu,
-.languageMenu, .audioBackendMenu, .audioConfigMenu, .dolbyChannelLayoutMenu, .audioJitterMenu,
+.languageMenu, .audioBackendMenu, .audioConfigMenu, .dolbyChannelLayoutMenu, .localAudioTestCodecMenu, .audioJitterMenu,
 .videoCodecMenu, .performanceStatsPositionMenu, .configSummaryPositionMenu, .uiViewportMenu,
 .mouseEmulationStickMenu, .mdl-menu__container {
     width: 59.4% !important;
@@ -2719,7 +2774,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 
 .videoResolutionMenu, .videoFramerateMenu, .videoBitrateMenu, .performanceStatsOpacityMenu,
 .leftStickDeadzoneMenu, .rightStickDeadzoneMenu,
-.languageMenu, .streamingEngineMenu, .ambientBackgroundMenu, .audioBackendMenu, .audioConfigMenu, .dolbyChannelLayoutMenu, .audioJitterMenu,
+.languageMenu, .streamingEngineMenu, .ambientBackgroundMenu, .audioBackendMenu, .audioConfigMenu, .dolbyChannelLayoutMenu, .localAudioTestCodecMenu, .audioJitterMenu,
 .videoCodecMenu, .performanceStatsPositionMenu, .configSummaryPositionMenu, .uiViewportMenu,
 .mouseEmulationStickMenu, .mdl-menu__outline {
     width: 100% !important;
@@ -2842,7 +2897,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 }
 #streamingEngineMenu > #selectStreamingEngine, #videoResolutionMenu > #selectResolution, #videoFramerateMenu > #selectFramerate,
 #videoBitrateMenu > #selectBitrate, #languageMenu > #selectLanguage,
-#ambientBackgroundMenu > #selectAmbientBackground, #configSummaryPositionMenu > #selectConfigSummaryPosition, #uiViewportMenu > #selectUiViewport, #audioBackendMenu > #selectAudioBackend, #audioConfigMenu > #selectAudio,
+#ambientBackgroundMenu > #selectAmbientBackground, #configSummaryPositionMenu > #selectConfigSummaryPosition, #uiViewportMenu > #selectUiViewport, #audioBackendMenu > #selectAudioBackend, #audioConfigMenu > #selectAudio, .local-audio-test-codec-menu > #selectLocalAudioTestCodec,
 #configSummaryPositionMenu > #selectConfigSummaryPosition, #dolbyChannelLayoutMenu > #selectDolbyChannelLayout,
 #audioJitterMenu > #selectAudioJitter, #videoCodecMenu > #selectCodec,
 #performanceStatsPositionMenu > #selectPerformanceStatsPosition,
@@ -2885,6 +2940,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 #cancelRestoreDefaults:focus, #continueQuitApp:hover, #continueQuitApp:focus, #cancelQuitApp:hover, #cancelQuitApp:focus, #closeWarning:hover,
 #closeWarning:focus, #continueRestartApp:hover, #continueRestartApp:focus, #cancelRestartApp:hover, #cancelRestartApp:focus, #continueExitApp:hover,
 #continueExitApp:focus, #cancelExitApp:hover, #cancelExitApp:focus, #settingsBtn:hover, #settingsBtn:focus, #refreshHostsBtn:hover, #refreshHostsBtn:focus, #regenerateAppImagesBtn:hover, #regenerateAppImagesBtn:focus, #gamepadTestBtn:hover, #gamepadTestBtn:focus, #supportBtn:hover, #supportBtn:focus,
+#localAudioTestBtn:hover, #localAudioTestBtn:focus, #localAudioTestBtn.hovered, #localAudioTestInfo:hover, #localAudioTestInfo:focus, #localAudioTestInfo.hovered, #selectLocalAudioTestCodec:hover, #selectLocalAudioTestCodec:focus, #selectLocalAudioTestCodec.hovered, #localAudioTestPlay:hover, #localAudioTestPlay:focus, #localAudioTestPlay.hovered, #localAudioTestStop:hover, #localAudioTestStop:focus, #localAudioTestStop.hovered, #localAudioTestClose:hover, #localAudioTestClose:focus, #localAudioTestClose.hovered,
 #goBackBtn:hover, #goBackBtn:focus, #restoreDefaultsBtn:hover, #restoreDefaultsBtn:focus,
 #selectStreamingEngine:hover, #selectStreamingEngine:focus, #selectResolution:hover, #selectResolution:focus, #selectFramerate:hover, #selectFramerate:focus, #selectBitrate:hover, #selectBitrate:focus, #selectUiViewport:hover, #selectUiViewport:focus,
 #selectPerformanceStatsPosition:hover, #selectPerformanceStatsPosition:focus, #selectPerformanceStatsPosition.hovered,
@@ -3597,3 +3653,284 @@ html:not(.streaming-active) body * {
 }
 
 
+
+/* Local audio/video test dialog. */
+.mdl-dialog.local-audio-test-dialog {
+    width: 780px;
+    max-width: calc(100vw - 48px);
+    min-width: 0;
+    box-sizing: border-box;
+}
+.local-audio-test-dialog .mdl-dialog__content { color: var(--theme-text-primary); }
+.local-audio-test-video-slot {
+    width: 640px;
+    height: 360px;
+    max-width: 100%;
+    margin: 16px auto 24px;
+    padding: 0;
+    overflow: hidden;
+    background: #000;
+    position: relative;
+}
+#localAudioTestVideo {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+}
+.local-audio-test-spinner-overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    z-index: 1;
+}
+.local-audio-test-spinner-overlay[hidden] {
+    display: none !important;
+}
+.local-audio-test-spinner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 52px;
+    height: 52px;
+    margin: -26px 0 0 -26px;
+    box-sizing: border-box;
+    border: 5px solid rgba(255, 255, 255, 0.28);
+    border-top-color: var(--theme-accent);
+    border-radius: 50%;
+    animation: local-audio-test-spin 0.8s linear infinite;
+    pointer-events: none;
+    z-index: 2;
+}
+.local-audio-test-spinner[hidden] {
+    display: none !important;
+}
+@keyframes local-audio-test-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+.local-audio-test-track {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    margin: 24px 0;
+}
+.local-audio-test-track label { font-size: 1.5rem; color: var(--theme-text-primary); }
+.local-audio-test-codec-menu { position: relative; }
+#selectLocalAudioTestCodec {
+    min-width: 190px;
+    height: 60px;
+    padding: 0 12px;
+    color: var(--theme-text-primary);
+    border-bottom: 1px solid var(--theme-border);
+    text-align: left;
+    text-indent: 36px;
+    font-size: 1.45rem;
+    letter-spacing: 0.5px;
+    box-sizing: border-box;
+}
+.localAudioTestCodecMenu { min-width: 190px; }
+.local-audio-test-dialog > .mdl-dialog__actions {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    padding: 8px 16px 16px;
+}
+.local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    flex: 0 0 56px;
+    margin: 0 12px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--theme-text-primary);
+    background-color: var(--theme-surface);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.local-audio-test-dialog > .mdl-dialog__actions > button.mdl-button--icon .material-symbols-outlined {
+    display: block;
+    width: 1em;
+    height: 1em;
+    margin: 0;
+    font-size: 30px;
+    line-height: 1;
+    text-align: center;
+}
+.local-audio-test-status { min-height: 1.5em; white-space: pre-wrap; }
+.local-audio-test-error {
+    max-height: 180px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    color: var(--theme-error, #d32f2f);
+    font-family: monospace;
+    font-size: 1rem;
+}
+@media (max-width: 700px) {
+    .mdl-dialog.local-audio-test-dialog { width: calc(100vw - 32px); }
+    .local-audio-test-track { gap: 12px; }
+}
+
+
+.local-audio-test-dialog > .mdl-dialog__content {
+    padding-top: 5px;
+}
+.local-audio-test-instructions {
+    width: 640px;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0 auto 18px;
+    color: var(--theme-text-primary);
+    font-size: 1.45rem;
+    line-height: 1.45;
+    text-align: left;
+}
+.local-audio-test-video-slot {
+    margin-bottom: 18px;
+}
+.local-audio-test-codec-menu {
+    width: 480px;
+    max-width: 100%;
+}
+#selectLocalAudioTestCodec {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    text-indent: 0;
+    padding: 0 20px;
+    white-space: nowrap;
+}
+.localAudioTestCodecMenu {
+    width: 100% !important;
+    min-width: 0;
+    height: auto !important;
+    max-height: none !important;
+}
+.local-audio-test-menu-container {
+    width: 480px !important;
+    max-width: calc(100vw - 48px) !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+}
+.local-audio-test-menu-container .mdl-menu__outline {
+    width: 100% !important;
+}
+.localAudioTestCodecMenu .mdl-menu__item {
+    min-height: 48px;
+    height: auto;
+    line-height: 48px;
+    padding: 0 16px;
+    text-indent: 0;
+    white-space: nowrap;
+    font-size: 1.3rem;
+}
+.local-audio-test-error {
+    font-size: 1.2rem;
+    line-height: 1.45;
+}
+.local-audio-test-audio-warning {
+    display: flex;
+    align-items: flex-start;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 12px 0 0;
+    padding: 12px 16px;
+    border: 1px solid currentColor;
+    border-radius: 10px;
+    color: #ffbf47;
+    background: rgba(255, 191, 71, 0.06);
+    font-size: 1.15rem;
+    line-height: 1.45;
+}
+.local-audio-test-audio-warning[hidden] {
+    display: none !important;
+}
+.local-audio-test-audio-warning .material-symbols-outlined {
+    flex: 0 0 auto;
+    margin: 1px 10px 0 0;
+    color: inherit;
+    font-size: 22px;
+    line-height: 1.2;
+}
+.local-audio-test-audio-warning p {
+    margin: 0;
+    color: inherit;
+}
+.local-audio-test-error {
+    box-sizing: border-box;
+    width: 100%;
+    max-height: 220px;
+    margin: 12px 0 0;
+    padding: 12px 16px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+/* The local codec control is highlighted by navigation focus, not by a
+   pointer left over it when the dialog or menu is opened. */
+.local-audio-test-dialog #selectLocalAudioTestCodec:hover:not(.hovered):not(:focus) {
+    background-color: var(--theme-surface) !important;
+    box-shadow: none !important;
+}
+.local-audio-test-menu-container .mdl-menu__item:hover:not(.hovered):not(:focus),
+.local-audio-test-menu-container:not(.is-visible) .mdl-menu__item.hovered,
+.local-audio-test-menu-container:not(.is-visible) .mdl-menu__item:focus {
+    color: var(--theme-text-primary) !important;
+    background-color: var(--theme-surface-deep) !important;
+}
+.local-audio-test-menu-container.is-visible .mdl-menu__item.hovered,
+.local-audio-test-menu-container.is-visible .mdl-menu__item:focus {
+    color: var(--theme-background-dark) !important;
+    background-color: var(--theme-accent) !important;
+}
+
+
+
+/* Temporary instructions layer for the local sound test. */
+.local-audio-test-content { position: relative; }
+.local-audio-test-info-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: 32px 48px;
+    overflow: auto;
+    color: var(--theme-text-primary);
+    background-color: var(--theme-surface-deep);
+    pointer-events: none;
+}
+.local-audio-test-info-panel[hidden] { display: none !important; }
+.local-audio-test-info-panel .local-audio-test-instructions {
+    width: 640px;
+    font-size: 1.65rem;
+    line-height: 1.5;
+    max-width: 100%;
+    margin: 0 auto;
+    color: inherit;
+}
+@media (max-width: 700px) {
+    .local-audio-test-info-panel { padding: 24px; }
+}

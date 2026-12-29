@@ -112,14 +112,18 @@ OpusFixture MakeOpusFixture(int channels, int packetCount, bool stereoProgramme 
   return fixture;
 }
 
-std::vector<int16_t> RunPcmDecode(const OpusFixture& fixture, bool upmixEnabled) {
+std::vector<int16_t> RunPcmDecode(const OpusFixture& fixture, bool upmixEnabled,
+    bool* sawUpmixApplied = nullptr, bool* sawUpmixStateApplied = nullptr) {
+  if (sawUpmixApplied != nullptr) *sawUpmixApplied = false;
+  if (sawUpmixStateApplied != nullptr) *sawUpmixStateApplied = false;
   DolbySoftwareDecoder decoder;
   Check(decoder.InitializeOpus(
     kSampleRate, fixture.config.channelCount, fixture.config.channelCount,
     fixture.config.streams, fixture.config.coupledStreams, fixture.config.mapping,
     fixture.config.channelCount == 6 ? DolbyOpusOutputLayout::FiveOne : DolbyOpusOutputLayout::SevenOne),
     "initialize EMSS Opus-to-PCM decoder");
-  decoder.SetUpmixEnabled(upmixEnabled);
+  Check(decoder.SetUpmixEnabled(upmixEnabled),
+    "PCM decoder rejected a supported multichannel upmix configuration");
 
   std::vector<int16_t> captured;
   for (size_t packetIndex = 0; packetIndex < fixture.packets.size(); ++packetIndex) {
@@ -134,13 +138,18 @@ std::vector<int16_t> RunPcmDecode(const OpusFixture& fixture, bool upmixEnabled)
     const auto& packet = fixture.packets[packetIndex];
     std::vector<int16_t> pcm;
     int samplesPerChannel = 0;
+    bool upmixApplied = false;
+    bool upmixStateApplied = false;
     if (!decoder.Decode(packet.data(), static_cast<int>(packet.size()),
-        pcm, samplesPerChannel)) {
+        pcm, samplesPerChannel, 0, 0, &upmixApplied, &upmixStateApplied)) {
       std::fprintf(stderr,
         "EMSS PCM decode failed: channels=%d upmix=%d packet=%zu\n",
         fixture.config.channelCount, upmixEnabled ? 1 : 0, packetIndex);
       Check(false, "decode Opus packet through EMSS PCM route");
     }
+    if (upmixApplied && sawUpmixApplied != nullptr) *sawUpmixApplied = true;
+    if (upmixStateApplied && sawUpmixStateApplied != nullptr)
+      *sawUpmixStateApplied = true;
     if (samplesPerChannel == 0) {
       Check(pcm.empty(), "PCM route returned samples without a sample count");
       continue;
@@ -161,11 +170,13 @@ bool TryRunDolbyTranscode(
   std::vector<std::vector<uint8_t>>& encoded,
   bool& initialized,
   int* failedPacketIndex = nullptr,
-  bool* allPacketsTranscoded = nullptr
+  bool* allPacketsTranscoded = nullptr,
+  bool* sawUpmixApplied = nullptr
 ) {
   initialized = false;
   if (failedPacketIndex != nullptr) *failedPacketIndex = -1;
   if (allPacketsTranscoded != nullptr) *allPacketsTranscoded = false;
+  if (sawUpmixApplied != nullptr) *sawUpmixApplied = false;
   OpusDolbyTranscoder transcoder;
   if (!transcoder.Initialize(&fixture.config, 6, useBackSurround, true)) {
     return false;
@@ -173,17 +184,20 @@ bool TryRunDolbyTranscode(
   initialized = true;
   Check(transcoder.GetOutputFrameSamples() > 0,
     "E-AC-3 encoder did not expose a frame size");
-  transcoder.SetUpmixEnabled(upmixEnabled);
+  const bool upmixRequestAccepted = transcoder.SetUpmixEnabled(upmixEnabled);
 
   for (size_t packetIndex = 0; packetIndex < fixture.packets.size(); ++packetIndex) {
     const auto& packet = fixture.packets[packetIndex];
     std::vector<std::vector<uint8_t>> output;
+    bool upmixStateApplied = false;
     if (!transcoder.Transcode(packet.data(), static_cast<int>(packet.size()),
-        output)) {
+        output, 0, 0, &upmixStateApplied)) {
       if (failedPacketIndex != nullptr) *failedPacketIndex = static_cast<int>(packetIndex);
       transcoder.Cleanup();
       return false;
     }
+    if (upmixEnabled && upmixRequestAccepted && upmixStateApplied &&
+        sawUpmixApplied != nullptr) *sawUpmixApplied = true;
     encoded.insert(encoded.end(), output.begin(), output.end());
   }
   if (allPacketsTranscoded != nullptr) *allPacketsTranscoded = true;
@@ -525,14 +539,43 @@ cleanup:
   return success;
 }
 
+void TestOpusPreSkipAndPacketTrim() {
+  const OpusFixture fixture = MakeOpusFixture(6, 2);
+  DolbySoftwareDecoder decoder;
+  Check(decoder.InitializeOpus(
+      kSampleRate, fixture.config.channelCount, fixture.config.channelCount,
+      fixture.config.streams, fixture.config.coupledStreams, fixture.config.mapping,
+      DolbyOpusOutputLayout::FiveOne, 120),
+    "initialize Opus decoder with the fixture pre-skip");
+  decoder.SetUpmixEnabled(false);
+
+  std::vector<int16_t> firstPcm;
+  int firstSamples = 0;
+  Check(decoder.Decode(fixture.packets[0].data(),
+      static_cast<int>(fixture.packets[0].size()), firstPcm,
+      firstSamples, 0, 0), "decode first Opus packet with pre-skip");
+  Check(firstSamples == kFrameSamples - 120,
+    "OpusHead pre-skip must remove exactly 120 initial samples");
+
+  std::vector<int16_t> lastPcm;
+  int lastSamples = 0;
+  Check(decoder.Decode(fixture.packets[1].data(),
+      static_cast<int>(fixture.packets[1].size()), lastPcm,
+      lastSamples, 0, 172), "decode final Opus packet with discard padding");
+  Check(lastSamples == kFrameSamples - 172,
+    "packet discard padding must remove exactly 172 final samples");
+  decoder.Cleanup();
+}
+
 std::vector<std::vector<uint8_t>> RunDolbyTranscode(
-  const OpusFixture& fixture, bool upmixEnabled, bool useBackSurround = false) {
+  const OpusFixture& fixture, bool upmixEnabled, bool useBackSurround = false,
+  bool* sawUpmixApplied = nullptr) {
   std::vector<std::vector<uint8_t>> encoded;
   bool initialized = false;
   int failedPacketIndex = -1;
   const bool succeeded = TryRunDolbyTranscode(
     fixture, upmixEnabled, useBackSurround, encoded, initialized,
-    &failedPacketIndex);
+    &failedPacketIndex, nullptr, sawUpmixApplied);
   Check(initialized, "initialize EMSS Opus-to-E-AC-3 5.1 transcoder");
   if (!succeeded && failedPacketIndex >= 0) {
     std::fprintf(stderr,
@@ -620,8 +663,14 @@ bool SamePackets(
 
 void TestPcmRoute(int channels) {
   const OpusFixture fixture = MakeOpusFixture(channels, 12);
-  const auto bypass = RunPcmDecode(fixture, false);
-  const auto upmixed = RunPcmDecode(fixture, true);
+  bool bypassApplied = false;
+  bool bypassStateApplied = false;
+  bool upmixApplied = false;
+  const auto bypass = RunPcmDecode(fixture, false, &bypassApplied, &bypassStateApplied);
+  const auto upmixed = RunPcmDecode(fixture, true, &upmixApplied);
+  Check(!bypassApplied, "PCM bypass must not report manual upmix as applied");
+  Check(bypassStateApplied, "PCM bypass must confirm a pending disable request after processing a packet");
+  Check(upmixApplied, "PCM route must report effective filtered samples");
   Check(!bypass.empty() && !upmixed.empty(), "PCM route comparison has no samples");
   const size_t compared = std::min(bypass.size(), upmixed.size());
   Check(!std::equal(bypass.begin(), bypass.begin() + compared, upmixed.begin()),
@@ -748,7 +797,9 @@ std::array<double, 6> MeasureEac3ToneAmplitudes(
 
 void TestEac3SixChannelStereoProgrammeUpmix() {
   const OpusFixture fixture = MakeOpusFixture(6, 201, true);
-  const auto encoded = RunDolbyTranscode(fixture, true);
+  bool upmixApplied = false;
+  const auto encoded = RunDolbyTranscode(fixture, true, false, &upmixApplied);
+  Check(upmixApplied, "E-AC-3 route must report samples actually processed by the surround filter");
   Check(DecodeEac3ChannelCount(encoded) == 6,
     "six-channel stereo-programme upmix did not encode E-AC-3 5.1");
 
@@ -776,6 +827,12 @@ void TestEac3StereoUpmix() {
     "stereo E-AC-3 upmix output is not 5.1");
   Check(SamePackets(bypass, upmixed),
     "stereo input must not activate the multichannel-only surround filter");
+  OpusDolbyTranscoder stereoRequest;
+  Check(stereoRequest.Initialize(&fixture.config, 6, false, true),
+    "initialize stereo-input upmix capability check");
+  Check(!stereoRequest.SetUpmixEnabled(true),
+    "stereo input must reject a multichannel-only upmix request");
+  stereoRequest.Cleanup();
 
   std::puts("PASS: EMSS stereo Opus -> E-AC-3 5.1; optional surround filter remains unavailable");
 }
@@ -785,6 +842,7 @@ void TestEac3StereoUpmix() {
 int main() {
   av_log_set_level(AV_LOG_ERROR);
 
+  TestOpusPreSkipAndPacketTrim();
   TestPcmRoute(6);
   TestPcmRoute(8);
   TestEac3Route(6);

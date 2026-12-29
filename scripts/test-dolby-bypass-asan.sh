@@ -8,7 +8,7 @@ export PKG_CONFIG_PATH="$OPUS_PREFIX/lib/pkgconfig:$PREFIX/lib/pkgconfig${PKG_CO
 
 # The test-only macro must not leak into production build scripts/workflows.
 if grep -R -n --include='*.sh' --include='*.yml' --include='*.yaml' \
-    'MOONLIGHT_UPMIX_TESTING' "$ROOT/scripts" "$ROOT/.github/workflows" |
+    'MOONLIGHT_UPMIX_TESTING|MOONLIGHT_TEST_WORKER_STUBS' "$ROOT/scripts" "$ROOT/.github/workflows" |
     grep -v 'scripts/test-dolby-bypass-asan.sh'; then
     echo "MOONLIGHT_UPMIX_TESTING leaked into a non-test build script/workflow." >&2
     exit 1
@@ -44,6 +44,7 @@ LSAN_OPTIONS="exitcode=23:report_objects=1" \
 # The WMP harness is compiled as C; the production transcoder is compiled as C++.
 cc -std=c99 -O1 -g -Wall -Wextra -Wno-unused-function -pthread \
     -DMOONLIGHT_REAL_TRANSCODER -DMOONLIGHT_REAL_DECODER -DMOONLIGHT_UPMIX_TESTING \
+    -DMOONLIGHT_TEST_WORKER_STUBS \
     -I"$ROOT/moonlight-common-c/src" \
     -I"$ROOT/wmp/engine/mlclient" \
     -I"$ROOT/wmp/service/src" \

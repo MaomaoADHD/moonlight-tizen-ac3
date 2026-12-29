@@ -395,6 +395,32 @@ struct OpusPacketEncoder {
   }
 };
 
+void TestOpusFiveOneInputStereoPcmDownmix() {
+  OpusPacketEncoder source;
+  source.Initialize(6, 960);
+  DolbyPcmDecoder decoder;
+  Check(decoder.InitializeOpus(&source.config, 2, 48000, true, 120),
+    "WMP 5.1 Opus input to stereo PCM decoder initialization failed");
+
+  auto firstPacket = source.Encode(0);
+  std::vector<int16_t> pcm;
+  int samples = 0;
+  Check(decoder.Decode(firstPacket.data(), static_cast<int>(firstPacket.size()),
+      pcm, samples, false, 0, 0),
+    "WMP 5.1 Opus input to stereo PCM first packet decode failed");
+  Check(samples == 840 && pcm.size() == static_cast<size_t>(samples) * 2,
+    "WMP stereo PCM downmix did not apply the 120-sample Opus pre-skip");
+
+  auto secondPacket = source.Encode(1);
+  Check(decoder.Decode(secondPacket.data(), static_cast<int>(secondPacket.size()),
+      pcm, samples, false, 0, 0),
+    "WMP 5.1 Opus input to stereo PCM second packet decode failed");
+  Check(samples == 960 && pcm.size() == static_cast<size_t>(samples) * 2,
+    "WMP stereo PCM downmix changed the subsequent packet sample count");
+  decoder.Cleanup();
+  std::puts("PASS: WMP 5.1 Opus input -> stereo PCM downmix with Opus pre-skip");
+}
+
 void RunOpusTranscoderFailureCase(int failPoint, int packetSamples,
                                   bool sideSurround, int stressPackets) {
   OpusPacketEncoder source;
@@ -3497,6 +3523,7 @@ int main() {
   ReportMemoryBudget("Dolby-Opus", 6, true);
   ReportMemoryBudget("Dolby-Opus", 8, true);
   TestDolbyRealDecodePacketBoundsAndFailurePosition();
+  TestOpusFiveOneInputStereoPcmDownmix();
   TestOpusNeverActivatedDoesNotPrepareShadow();
   TestFlushPreparesMissingShadowWithoutChangingOriginalResampler();
   TestOpusBypassShadowFailure();

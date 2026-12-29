@@ -16,6 +16,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <limits>
 #include <map>
@@ -67,7 +68,8 @@ OpusDolbyTranscoder::~OpusDolbyTranscoder() {
   Cleanup();
 }
 
-void OpusDolbyTranscoder::SetUpmixEnabled(bool enabled) {
+bool OpusDolbyTranscoder::SetUpmixEnabled(bool enabled) {
+  m_UpmixRequestedEnabled = enabled;
   const bool wasEnabled = m_UpmixEnabled.load(std::memory_order_acquire);
   if (enabled && !wasEnabled) {
     // Publish the reset before enabling so AudioRecv observes both atomics in order.
@@ -76,15 +78,18 @@ void OpusDolbyTranscoder::SetUpmixEnabled(bool enabled) {
   const EmssAudioStagingState* staging = FindAudioStaging(this);
   const bool stagingReady = m_Channels <= 2 ||
     (m_MatrixFrame != nullptr && staging != nullptr && staging->bypassFrame != nullptr);
-  m_UpmixEnabled.store(enabled && m_InputChannels >= 6 && m_Channels >= 6 &&
-    stagingReady, std::memory_order_release);
+  const bool accepted = !enabled ||
+    (m_InputChannels >= 6 && m_Channels >= 6 && stagingReady);
+  m_UpmixEnabled.store(enabled && accepted, std::memory_order_release);
+  return accepted;
 }
 
 bool OpusDolbyTranscoder::Initialize(
   const void* opusConfiguration,
   int outputChannels,
   bool useBackSurround,
-  bool eac3
+  bool eac3,
+  uint16_t preSkipSamples
 ) {
   Cleanup();
 
@@ -142,8 +147,8 @@ bool OpusDolbyTranscoder::Initialize(
   std::memcpy(head, "OpusHead", 8);
   head[8] = 1;
   head[9] = static_cast<uint8_t>(m_InputChannels);
-  head[10] = 0; // Pre-skip: RTP packets begin at the decoded stream start.
-  head[11] = 0;
+  head[10] = static_cast<uint8_t>(preSkipSamples & 0xff);
+  head[11] = static_cast<uint8_t>((preSkipSamples >> 8) & 0xff);
   head[12] = 0x80; // 48000 Hz, little-endian input sample rate.
   head[13] = 0xBB;
   head[14] = 0;
@@ -319,9 +324,13 @@ bool OpusDolbyTranscoder::EnsureMatrixFrame() {
 bool OpusDolbyTranscoder::Transcode(
   const uint8_t* data,
   int size,
-  std::vector<std::vector<uint8_t>>& encodedPackets
+  std::vector<std::vector<uint8_t>>& encodedPackets,
+  uint32_t skipSamples,
+  uint32_t discardPaddingSamples,
+  bool* upmixStateApplied
 ) {
   encodedPackets.clear();
+  if (upmixStateApplied != nullptr) *upmixStateApplied = false;
   if (m_DecoderContext == nullptr || m_EncoderContext == nullptr ||
       m_DecodedFrame == nullptr || m_NormalizedFrame == nullptr ||
       m_AudioFifo == nullptr || data == nullptr || size <= 0) return false;
@@ -334,11 +343,32 @@ bool OpusDolbyTranscoder::Transcode(
     av_packet_free(&inputPacket);
     return false;
   }
+  if (m_Diagnostics) ++m_Diagnostics->inputPackets;
   std::memcpy(inputPacket->data, data, static_cast<size_t>(size));
+  if (skipSamples != 0 || discardPaddingSamples != 0) {
+    uint8_t* trim = av_packet_new_side_data(inputPacket, AV_PKT_DATA_SKIP_SAMPLES, 10);
+    if (trim == nullptr) {
+      av_packet_free(&inputPacket);
+      return false;
+    }
+    for (int i = 0; i < 4; ++i) {
+      trim[i] = static_cast<uint8_t>((skipSamples >> (i * 8)) & 0xff);
+      trim[4 + i] = static_cast<uint8_t>((discardPaddingSamples >> (i * 8)) & 0xff);
+    }
+    trim[8] = 0;
+    trim[9] = 0;
+  }
+  const auto decoderSendStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   const int sendResult = avcodec_send_packet(m_DecoderContext, inputPacket);
   av_packet_free(&inputPacket);
+  if (m_Diagnostics) {
+    m_Diagnostics->decoderSend.Record(static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - decoderSendStart).count()));
+  }
   if (sendResult < 0) return false;
 
+  const bool upmixDesiredEnabled = m_UpmixRequestedEnabled;
   bool upmixRequested = m_UpmixEnabled.load(std::memory_order_acquire) &&
     m_Channels > 2 && m_MatrixFrame != nullptr && staging.bypassFrame != nullptr;
 
@@ -363,7 +393,16 @@ bool OpusDolbyTranscoder::Transcode(
     }
 #endif
     if (staging.upmixSamples > 0) {
-      const int written = WriteAudioFifoFrame(m_AudioFifo, m_MatrixFrame, staging.upmixSamples);
+      const auto upmixFifoWriteStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const int written = WriteAudioFifoFrame(m_AudioFifo, m_MatrixFrame, staging.upmixSamples);
+    if (m_Diagnostics) {
+      m_Diagnostics->upmixFifoWrite.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - upmixFifoWriteStart).count()));
+      m_Diagnostics->upmixFifoSamplesRequested += static_cast<uint64_t>(staging.upmixSamples);
+      m_Diagnostics->upmixFifoSamplesWritten += static_cast<uint64_t>(std::max(written, 0));
+      if (written != staging.upmixSamples) ++m_Diagnostics->upmixFifoWriteFailures;
+    }
       const int consumed = std::min(written, staging.bypassSamples);
       if (consumed > 0) {
         const int remaining = staging.bypassSamples - consumed;
@@ -390,6 +429,7 @@ bool OpusDolbyTranscoder::Transcode(
   // A shadow converter preserves the original-channel stream without advancing
   // the normal bypass converter while an upmix transaction is in progress.
   if (upmixRequested && !staging.shadowPrepared) {
+    const auto shadowInitStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     bool shadowReady = true;
     if (m_Resampler != nullptr) {
       shadowReady = swr_get_delay(m_Resampler, 48000) == 0;
@@ -426,6 +466,11 @@ bool OpusDolbyTranscoder::Transcode(
       upmixRequested = false;
       m_UpmixEnabled.store(false, std::memory_order_release);
       m_UpmixFilter.Cleanup();
+    }
+    if (m_Diagnostics) {
+      m_Diagnostics->shadowResamplerInit.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - shadowInitStart).count()));
     }
   }
 
@@ -501,8 +546,15 @@ bool OpusDolbyTranscoder::Transcode(
   };
 
   bool upmixFailed = false;
+  bool decodedFrameProcessed = false;
   while (true) {
+    const auto decoderReceiveStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const int receiveResult = avcodec_receive_frame(m_DecoderContext, m_DecodedFrame);
+    if (m_Diagnostics) {
+      m_Diagnostics->decoderReceive.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - decoderReceiveStart).count()));
+    }
     if (receiveResult == AVERROR(EAGAIN) || receiveResult == AVERROR_EOF) break;
     if (receiveResult < 0 ||
         av_get_bytes_per_sample(static_cast<AVSampleFormat>(m_DecodedFrame->format)) <= 0 ||
@@ -513,6 +565,11 @@ bool OpusDolbyTranscoder::Transcode(
       return false;
     }
 
+    decodedFrameProcessed = true;
+    if (m_Diagnostics) {
+      ++m_Diagnostics->decodedFrames;
+      m_Diagnostics->decodedSamples += static_cast<uint64_t>(m_DecodedFrame->nb_samples);
+    }
     av_channel_layout_uninit(&m_DecodedFrame->ch_layout);
     if (av_channel_layout_from_mask(&m_DecodedFrame->ch_layout, m_InputChannelLayout) < 0) {
       av_frame_unref(m_DecodedFrame);
@@ -522,6 +579,7 @@ bool OpusDolbyTranscoder::Transcode(
     av_frame_unref(m_NormalizedFrame);
     AVFrame* decodedAudioFrame = m_DecodedFrame;
     if (m_DecodedFrame->format != AV_SAMPLE_FMT_FLTP) {
+      const auto formatConversionStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
       if (!EnsureInputFormatConverter(m_DecodedFrame)) {
         av_frame_unref(m_DecodedFrame);
         return false;
@@ -548,10 +606,22 @@ bool OpusDolbyTranscoder::Transcode(
       }
       m_NormalizedFrame->nb_samples = normalizedSamples;
       decodedAudioFrame = m_NormalizedFrame;
+      if (m_Diagnostics) {
+        m_Diagnostics->formatConversion.Record(static_cast<uint64_t>(
+          std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - formatConversionStart).count()));
+      }
     }
 
     if (upmixRequested && !upmixFailed) {
-      if (!appendBypassToStaging(decodedAudioFrame)) {
+      const auto bypassStagingStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+      const bool bypassStaged = appendBypassToStaging(decodedAudioFrame);
+      if (m_Diagnostics) {
+        m_Diagnostics->bypassStaging.Record(static_cast<uint64_t>(
+          std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - bypassStagingStart).count()));
+      }
+      if (!bypassStaged) {
         upmixFailed = true;
         if (!commitBypassStaging() || !writeBypassDirect(decodedAudioFrame)) {
           av_frame_unref(m_DecodedFrame);
@@ -559,19 +629,25 @@ bool OpusDolbyTranscoder::Transcode(
           return false;
         }
       } else {
+        const auto upmixProcessingStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        if (m_Diagnostics) {
+          ++m_Diagnostics->upmixProcessCalls;
+          m_Diagnostics->upmixInputSamples += static_cast<uint64_t>(decodedAudioFrame->nb_samples);
+        }
 #if MOONLIGHT_SURROUND_UPMIX_USE_MATRIX
         if (m_MatrixResetRequested.exchange(false, std::memory_order_acq_rel))
           surround_matrix_init(&m_MatrixState, 48000);
         if (!EnsureMatrixFrame() ||
             !ApplySurroundUpmixMatrix(&m_MatrixState, decodedAudioFrame,
-              m_MatrixFrame, m_ChannelLayout)) {
+              m_MatrixFrame, m_ChannelLayout, staging.upmixSamples)) {
           upmixFailed = true;
         } else {
-          staging.upmixSamples = decodedAudioFrame->nb_samples;
+          staging.upmixSamples += decodedAudioFrame->nb_samples;
+          if (m_Diagnostics) m_Diagnostics->upmixOutputSamples += static_cast<uint64_t>(decodedAudioFrame->nb_samples);
         }
 #else
         m_UpmixFilter.SetOutputLayout(m_ChannelLayout);
-        if (!m_UpmixFilter.Process(decodedAudioFrame,
+        const bool filterSucceeded = m_UpmixFilter.Process(decodedAudioFrame,
               [&](AVFrame* upmixed, int validSamples) {
                 if (validSamples < 0 || validSamples > 8192 - staging.upmixSamples)
                   return false;
@@ -582,9 +658,17 @@ bool OpusDolbyTranscoder::Transcode(
                     static_cast<size_t>(validSamples) * sizeof(float));
                 }
                 staging.upmixSamples += validSamples;
+                if (m_Diagnostics) m_Diagnostics->upmixOutputSamples += static_cast<uint64_t>(validSamples);
                 return true;
-              })) upmixFailed = true;
+              });
+        if (!filterSucceeded) upmixFailed = true;
 #endif
+        if (m_Diagnostics) {
+          m_Diagnostics->upmixProcessing.Record(static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now() - upmixProcessingStart).count()));
+          if (upmixFailed) ++m_Diagnostics->upmixFailures;
+        }
       }
       if (upmixFailed) {
         m_UpmixEnabled.store(false, std::memory_order_release);
@@ -631,6 +715,20 @@ bool OpusDolbyTranscoder::Transcode(
     if (!commitBypassStaging()) return false;
   }
 
+  if (upmixStateApplied != nullptr) {
+    // Enabling is confirmed only when the filter/matrix has emitted actual
+    // processed samples. Disabling is confirmed after a decoded frame has
+    // traversed the bypass path. Merely changing the requested atomic state
+    // is never treated as application.
+    *upmixStateApplied = upmixDesiredEnabled
+      ? (upmixRequested && !upmixFailed && staging.upmixSamples > 0)
+      : decodedFrameProcessed;
+  }
+
+  if (m_Diagnostics) {
+    const uint64_t fifoSamples = static_cast<uint64_t>(av_audio_fifo_size(m_AudioFifo));
+    if (fifoSamples > m_Diagnostics->fifoMaxSamples) m_Diagnostics->fifoMaxSamples = fifoSamples;
+  }
   while (av_audio_fifo_size(m_AudioFifo) >= m_EncoderContext->frame_size) {
     av_frame_unref(m_EncodeFrame);
     m_EncodeFrame->format = m_EncoderContext->sample_fmt;
@@ -639,14 +737,31 @@ bool OpusDolbyTranscoder::Transcode(
       return false;
     m_EncodeFrame->nb_samples = m_EncoderContext->frame_size;
     m_EncodeFrame->pts = m_NextEncoderPts;
-    if (av_frame_get_buffer(m_EncodeFrame, 0) < 0 ||
-        av_audio_fifo_read(m_AudioFifo,
-          reinterpret_cast<void**>(m_EncodeFrame->extended_data),
-          m_EncodeFrame->nb_samples) != m_EncodeFrame->nb_samples) return false;
+    if (av_frame_get_buffer(m_EncodeFrame, 0) < 0) return false;
+    const auto encoderFifoReadStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const int fifoReadSamples = av_audio_fifo_read(m_AudioFifo,
+      reinterpret_cast<void**>(m_EncodeFrame->extended_data),
+      m_EncodeFrame->nb_samples);
+    if (m_Diagnostics) {
+      m_Diagnostics->encoderFifoRead.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - encoderFifoReadStart).count()));
+    }
+    if (fifoReadSamples != m_EncodeFrame->nb_samples) return false;
+    const auto encoderSendStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const int encodeResult = avcodec_send_frame(m_EncoderContext, m_EncodeFrame);
+    if (m_Diagnostics) {
+      m_Diagnostics->encoderSend.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - encoderSendStart).count()));
+    }
     if (encodeResult < 0) return false;
+    if (m_Diagnostics) {
+      ++m_Diagnostics->encoderFramesSent;
+      if (upmixRequested && !upmixFailed) ++m_Diagnostics->upmixEncoderFramesSent;
+    }
     m_NextEncoderPts += m_EncodeFrame->nb_samples;
-    if (!DrainEncoder(encodedPackets)) return false;
+    if (!DrainEncoder(encodedPackets, upmixRequested && !upmixFailed)) return false;
   }
   return true;
 }
@@ -655,10 +770,17 @@ int OpusDolbyTranscoder::GetOutputFrameSamples() const {
 }
 
 bool OpusDolbyTranscoder::DrainEncoder(
-  std::vector<std::vector<uint8_t>>& encodedPackets
+  std::vector<std::vector<uint8_t>>& encodedPackets,
+  bool upmixActive
 ) {
   while (true) {
+    const auto encoderReceiveStart = m_Diagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const int result = avcodec_receive_packet(m_EncoderContext, m_EncodedPacket);
+    if (m_Diagnostics) {
+      m_Diagnostics->encoderReceive.Record(static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - encoderReceiveStart).count()));
+    }
     if (result == AVERROR(EAGAIN) || result == AVERROR_EOF) {
       return true;
     }
@@ -670,12 +792,21 @@ bool OpusDolbyTranscoder::DrainEncoder(
     encodedPackets.emplace_back(
       m_EncodedPacket->data,
       m_EncodedPacket->data + m_EncodedPacket->size);
+    if (m_Diagnostics) {
+      ++m_Diagnostics->encoderPacketsReceived;
+      m_Diagnostics->encoderBytesReceived += static_cast<uint64_t>(m_EncodedPacket->size);
+      if (upmixActive) {
+        ++m_Diagnostics->upmixEncoderPacketsReceived;
+        m_Diagnostics->upmixEncoderBytesReceived += static_cast<uint64_t>(m_EncodedPacket->size);
+      }
+    }
     av_packet_unref(m_EncodedPacket);
   }
 }
 
 void OpusDolbyTranscoder::Cleanup() {
   m_UpmixEnabled.store(false, std::memory_order_release);
+  m_UpmixRequestedEnabled = false;
   m_UpmixFilter.Cleanup();
   av_frame_free(&m_MatrixFrame);
   ReleaseAudioStaging(this);

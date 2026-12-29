@@ -180,6 +180,7 @@ cp wmp/dotnet-host/Program.cs \
    wmp/dotnet-host/HostProtocol.cs \
    wmp/dotnet-host/SurroundUpmixFailureCoordinator.cs \
    wmp/dotnet-host/SurroundUpmixPendingRequestDispatcher.cs \
+   wmp/dotnet-host/TvAudioNativeDiagnostics.cs \
    wmp/dotnet-host/ManualLoader.cs \
    wmp/dotnet-host/WmpSupervisor.cs \
    "$wmp_service_project/"
@@ -194,6 +195,26 @@ cp wmp/dotnet-host/tizen-manifest.xml "$wmp_service_project/tizen-manifest.xml"
 mkdir -p "$wmp_service_project/shared/res"
 cp res/icon.png "$wmp_service_project/shared/res/WmpService.png"
 test -s "$wmp_service_project/shared/res/WmpService.png"
+
+# Stage the local-test media exactly once in the hybrid package's shared
+# resource directory. The web app and WMP service read this same package-level
+# shared/res tree through their respective Tizen APIs.
+local_test_assets=(
+  LFE-SBR-video.h264
+  LFE-SBR-audio.eac3
+  LFE-SBR-audio.opus
+  LFE-SBR-video-index.json
+  LFE-SBR-eac3-index.json
+  LFE-SBR-opus-index.json
+)
+mkdir -p "$wmp_service_project/shared/res/local-test"
+for asset in "${local_test_assets[@]}"; do
+  test -s "res/$asset" || {
+    echo "::error::Missing generated local-test asset: res/$asset"
+    exit 1
+  }
+  cp "res/$asset" "$wmp_service_project/shared/res/local-test/$asset"
+done
 python3 - "$wmp_service_project/tizen-manifest.xml" "$web_project/config.xml" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
@@ -236,6 +257,12 @@ files:
   - res/lib/libmlengine_legacy.so
   - res/lib/libmlengine_tizen10.so
   - shared/res/WmpService.png
+  - shared/res/local-test/LFE-SBR-video.h264
+  - shared/res/local-test/LFE-SBR-audio.eac3
+  - shared/res/local-test/LFE-SBR-audio.opus
+  - shared/res/local-test/LFE-SBR-video-index.json
+  - shared/res/local-test/LFE-SBR-eac3-index.json
+  - shared/res/local-test/LFE-SBR-opus-index.json
 deps: []
 YAML
 
@@ -328,26 +355,28 @@ fi
 wmp_tpk="${wmp_pkgs[0]}"
 test -s "$wmp_tpk"
 unzip -tq "$wmp_tpk"
-python3 - "$wmp_tpk" <<'PY'
+python3 - "$wmp_tpk" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
 import sys, zipfile
 import xml.etree.ElementTree as ET
+configuration = sys.argv[2]
 with zipfile.ZipFile(sys.argv[1]) as package:
     names = set(package.namelist())
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
-    if pdb_files:
-        raise SystemExit("WMP TPK contains forbidden debug symbol files: " + ", ".join(pdb_files))
-    required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "shared/res/WmpService.png", "tizen-manifest.xml"}
+    if configuration == "Release" and pdb_files:
+        raise SystemExit("Release WMP TPK contains forbidden debug symbol files: " + ", ".join(pdb_files))
+    required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "shared/res/WmpService.png", "tizen-manifest.xml", "shared/res/local-test/LFE-SBR-video.h264", "shared/res/local-test/LFE-SBR-audio.eac3", "shared/res/local-test/LFE-SBR-audio.opus", "shared/res/local-test/LFE-SBR-video-index.json", "shared/res/local-test/LFE-SBR-eac3-index.json", "shared/res/local-test/LFE-SBR-opus-index.json"}
     missing = sorted(required - names)
     if missing:
         raise SystemExit("WMP TPK is missing: " + ", ".join(missing))
-    if not package.read("bin/MoonlightHost.dll") or not package.read("res/lib/libmlengine_legacy.so") or not package.read("res/lib/libmlengine_tizen10.so"):
-        raise SystemExit("WMP TPK contains an empty managed host or engine library")
+    nonempty = ["bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so"] + sorted(required - {"tizen-manifest.xml"})
+    if any(not package.read(name) for name in nonempty):
+        raise SystemExit("WMP TPK contains an empty required managed, native, or shared resource")
     manifest = ET.fromstring(package.read("tizen-manifest.xml"))
     apps = [n for n in manifest.iter() if n.tag.endswith("service-application")]
     app_by_id = {app.get("appid"): app for app in apps}
     expected_ids = {"MoonLightS.WmpService", "MoonLightS.WmpSupervisor"}
     if manifest.get("package") != "MoonLightS" or manifest.get("api-version") != "5.0":
-        raise SystemExit("WMP TPK must target Tizen 6.0 / API 8")
+        raise SystemExit("WMP TPK must target Tizen 5.0 / API 5")
     if len(apps) != 2 or set(app_by_id) != expected_ids:
         raise SystemExit(
             "WMP TPK must contain exactly the WMP service and its independent supervisor; "
@@ -355,7 +384,7 @@ with zipfile.ZipFile(sys.argv[1]) as package:
         )
     for app_id, app in app_by_id.items():
         if app.get("exec") != "MoonlightHost.dll" or app.get("type") != "dotnet" or app.get("api-version") != "5":
-            raise SystemExit(f"WMP TPK service {app_id} must use the Tizen API 8 .NET host")
+            raise SystemExit(f"WMP TPK service {app_id} must use the Tizen API 5 .NET host")
         if not any(
             n.tag.endswith("background-category") and n.get("value") == "background-network"
             for n in app
@@ -548,18 +577,19 @@ EXPECT
     "$author_certificate" "$distributor_certificate" "$RUNNER_TEMP/xml-c14n"
 
   # 5. Validate the final signed WGT, not the unsigned tz pack output.
-  python3 - "$output" "$service_tpk" "$wmp_tpk" "$source" <<'PY'
+  python3 - "$output" "$service_tpk" "$wmp_tpk" "$source" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
-package_path, service_tpk_path, wmp_tpk_path, source_path = map(Path, sys.argv[1:])
+package_path, service_tpk_path, wmp_tpk_path, source_path = map(Path, sys.argv[1:5])
+configuration = sys.argv[5]
 with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path) as service, zipfile.ZipFile(wmp_tpk_path) as wmp:
     names = set(package.namelist())
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
-    if pdb_files:
-        raise SystemExit("Final signed hybrid WGT contains forbidden debug symbol files: " + ", ".join(pdb_files))
+    if configuration == "Release" and pdb_files:
+        raise SystemExit("Final signed Release hybrid WGT contains forbidden debug symbol files: " + ", ".join(pdb_files))
     service_names = set(service.namelist())
     wmp_names = set(wmp.namelist())
     # Tizen Core's hybrid packer expands the referenced service TPK
@@ -603,6 +633,12 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         "bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so",
         "res/lib/libmlengine_tizen10.so",
         "shared/res/WmpService.png",
+        "shared/res/local-test/LFE-SBR-video.h264",
+        "shared/res/local-test/LFE-SBR-audio.eac3",
+        "shared/res/local-test/LFE-SBR-audio.opus",
+        "shared/res/local-test/LFE-SBR-video-index.json",
+        "shared/res/local-test/LFE-SBR-eac3-index.json",
+        "shared/res/local-test/LFE-SBR-opus-index.json",
         "res/wgt/config.xml", "res/wgt/index.html",
         "res/wgt/moonlight-wasm.js", "res/wgt/moonlight-wasm.wasm",
         "res/wgt/service/service.js",
@@ -610,6 +646,23 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
     missing = sorted(required - names)
     if missing:
         raise SystemExit("Final signed hybrid WGT missing: " + ", ".join(missing))
+    duplicated_test_assets = sorted(
+        "res/wgt/static/res/" + name
+        for name in (
+            "LFE-SBR-video.h264",
+            "LFE-SBR-audio.eac3",
+            "LFE-SBR-audio.opus",
+            "LFE-SBR-video-index.json",
+            "LFE-SBR-eac3-index.json",
+            "LFE-SBR-opus-index.json",
+        )
+        if "res/wgt/static/res/" + name in names
+    )
+    if duplicated_test_assets:
+        raise SystemExit(
+            "Local-test assets must exist only in shared/res, not in the Web payload: "
+            + ", ".join(duplicated_test_assets)
+        )
 
     ds = "{http://www.w3.org/2000/09/xmldsig#}"
     for signature_name in ("author-signature.xml", "signature1.xml"):
@@ -800,17 +853,7 @@ PY
   # Validate the native engine from the final signed WGT.
   for engine_name in libmlengine_legacy.so libmlengine_tizen10.so; do
     local engine="$signature_check/res/lib/$engine_name"
-  local symbols="$RUNNER_TEMP/$name-engine-symbols.txt"
   local elf_header="$RUNNER_TEMP/$name-engine-elf-header.txt"
-  if ! nm -D --defined-only "$engine" > "$symbols"; then
-    echo "::error::nm failed for $engine_name in $output."
-    return 1
-  fi
-  if ! grep -Eq 'ml_engine_get_surround_upmix_failure_code$' "$symbols"; then
-    echo "::error::Required export ml_engine_get_surround_upmix_failure_code is missing from $engine_name in $output."
-    return 1
-  fi
-  echo "PASS: required native export found in $output."
   if ! readelf -h "$engine" > "$elf_header"; then
     echo "::error::readelf failed for $engine_name in $output."
     return 1

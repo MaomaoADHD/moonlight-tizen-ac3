@@ -2,9 +2,9 @@
 // Build-time logging controls. The release build stays quiet unless DEBUG_MODE is injected by CI.
 var DEBUG_MODE = false;
 var LOG_SHOW_PRIVATE_DATA = false;
-var surroundUpmixFailed = false;
-var surroundUpmixFailureReason = null;
-var surroundUpmixFailureDiagnostic = null;
+var surroundUpmixRequestPending = false;
+var surroundUpmixRequestGeneration = 0;
+var surroundUpmixLastStatus = 0;
 
 // Keep normal runtime logs limited to the small set of lifecycle events useful to users.
 (function installRuntimeLogPolicy() {
@@ -1094,6 +1094,8 @@ const NAVIGATION_DELAY = 150; // Navigation delay set to 150ms (milliseconds)
 const UPDATE_TIMESTAMP = 'lastUpdateCheck'; // Use the update check timestamp key to determine the last update check
 const UPDATE_VERSION = 'latestUpdateVersion'; // // Use the update version key to cache the latest version found
 const UPDATE_INTERVAL = 24 * 60 * 60 * 1000; // Automatic check for updates interval is set to 24 hours
+const TV_STORE_APP_ID = 'A2STVStore.Store';
+const TV_STORE_CATALOG_APP = 'Moonlight Enhanced (AC-3)';
 var startupUpdateCheckPending = false;
 var startupUpdateCheckTimeout = null;
 
@@ -1396,6 +1398,7 @@ function attachListeners() {
   registerMenu('selectAmbientBackground', Views.AmbientBackgroundMenu);
   registerMenu('selectAudioBackend', Views.SelectAudioBackendMenu);
   registerMenu('selectAudio', Views.SelectAudioMenu);
+  registerMenu('selectLocalAudioTestCodec', Views.SelectLocalAudioTestCodecMenu, true);
   registerMenu('selectMouseEmulationStick', Views.SelectMouseEmulationStickMenu);
   registerMenu('selectDolbyChannelLayout', Views.SelectDolbyChannelLayoutMenu);
   registerMenu('selectAudioJitter', Views.SelectAudioJitterMenu);
@@ -1543,7 +1546,7 @@ function loadConfigSummarySettings(callback) {
 // until both pointer hover and keyboard focus have left the activated button.
 function installNavigationTooltipActionHiding() {
   const navigationButtonSelector =
-    '#goBackBtn, #settingsBtn, #refreshHostsBtn, #gamepadTestBtn, #regenerateAppImagesBtn, ' +
+    '#goBackBtn, #settingsBtn, #refreshHostsBtn, #gamepadTestBtn, #localAudioTestBtn, #regenerateAppImagesBtn, ' +
     '#supportBtn, #restoreDefaultsBtn, #updateAppBtn';
 
   document.addEventListener('click', function(event) {
@@ -3858,6 +3861,34 @@ function getConnectedGamepadForTest() {
   return null;
 }
 
+// Match the channel count shown by the configuration summary bar.
+function hasConfiguredMultichannelAudioOutput(snapshot) {
+  if (!snapshot || snapshot.audioBackend === 'Disabled') return false;
+
+  var audioValue = snapshot.audioConfig || 'Stereo';
+  var playbackEngine = String(snapshot.streamingEngine || 'EMSS');
+  var isNativeEngine = playbackEngine === 'ESPLUSPLAYER';
+  var audioLayout = snapshot.dolbyChannelLayout;
+
+  // EMSS reports the selected speaker layout in the summary instead of the
+  // requested host channel count.
+  if (!isNativeEngine && snapshot.audioBackend === 'EMSS' && audioLayout) {
+    switch (audioLayout) {
+      case 'Stereo': audioValue = 'Stereo'; break;
+      case 'Surround': audioValue = '3.0'; break;
+      case '3_1': audioValue = '3.1'; break;
+      case 'Normal':
+      case 'Back': audioValue = '5.1'; break;
+      case '7_1': audioValue = '7.1'; break;
+      // Discrete keeps the channel count negotiated with the host.
+    }
+  }
+
+  if (audioValue === '51Surround') audioValue = '5.1';
+  else if (audioValue === '71Surround') audioValue = '7.1';
+  return audioValue === '5.1' || audioValue === '7.1';
+}
+
 // Keep the gamepad test entry visible only while a controller is connected.
 function updateGamepadTestButtonVisibility() {
   var connected = !!getConnectedGamepadForTest();
@@ -3872,6 +3903,11 @@ function updateGamepadTestButtonVisibility() {
     (!hostGrid || window.getComputedStyle(hostGrid).display === 'none');
   var button = document.getElementById('gamepadTestBtn');
   if (button) button.hidden = !(connected && (onHostsView || onAppsView));
+  var localAudioTestButton = document.getElementById('localAudioTestBtn');
+  var hasMultichannelOutput = hasConfiguredMultichannelAudioOutput(configSummarySnapshot);
+  if (localAudioTestButton) {
+    localAudioTestButton.hidden = !(hasMultichannelOutput && (onHostsView || onAppsView));
+  }
 }
 
 // Consume gamepad input exclusively while the controller test modal is open.
@@ -4679,6 +4715,118 @@ function showSettingsMode() {
   }
 }
 
+// Wait until the visible Settings layout has stopped changing before removing
+// the transition indicator. The view must be revealed first so the browser can
+// calculate its real geometry while the indicator still covers it.
+function waitForSettingsLayoutToSettle(transitionStartedAt) {
+  return new Promise(function(resolve) {
+    var settingsList = document.getElementById('settings-list');
+    var stableFrames = 0;
+    var previousGeometry = null;
+    var finished = false;
+    var resizeObserver = null;
+    var mutationObserver = null;
+
+    function readGeometry() {
+      if (!settingsList) return '';
+      var elements = [document.getElementById('main-header'), settingsList];
+      elements = elements.concat(Array.prototype.slice.call(settingsList.querySelectorAll('*')));
+      return elements.map(function(element) {
+        if (!element || !element.getClientRects().length) return '';
+        var rect = element.getBoundingClientRect();
+        return [
+          Math.round(rect.left * 10) / 10,
+          Math.round(rect.top * 10) / 10,
+          Math.round(rect.width * 10) / 10,
+          Math.round(rect.height * 10) / 10
+        ].join(',');
+      }).join('|');
+    }
+
+    function cleanup() {
+      if (resizeObserver) resizeObserver.disconnect();
+      if (mutationObserver) mutationObserver.disconnect();
+    }
+
+    function finish() {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      resolve();
+    }
+
+    function checkNextFrame() {
+      if (finished) return;
+      var geometry = readGeometry();
+      if (geometry && geometry === previousGeometry) {
+        stableFrames++;
+      } else {
+        stableFrames = 0;
+      }
+      previousGeometry = geometry;
+
+      // Four consecutive equal frame measurements provide a quiet window
+      // after font loading, resize notifications and DOM-driven layout changes.
+      if (stableFrames >= 4 && Date.now() - transitionStartedAt >= 500) {
+        finish();
+        return;
+      }
+      window.requestAnimationFrame(checkNextFrame);
+    }
+
+    if (typeof window.ResizeObserver === 'function' && settingsList) {
+      resizeObserver = new window.ResizeObserver(function() {
+        stableFrames = 0;
+        previousGeometry = null;
+      });
+      resizeObserver.observe(settingsList);
+      var observedElements = settingsList.querySelectorAll(
+        '#settings-left-pane, .settings-categories, .settings-category, ' +
+        '.settings-category label, #settings-right-pane'
+      );
+      Array.prototype.forEach.call(observedElements, function(element) {
+        resizeObserver.observe(element);
+      });
+    }
+
+    if (typeof window.MutationObserver === 'function' && settingsList) {
+      mutationObserver = new window.MutationObserver(function() {
+        stableFrames = 0;
+        previousGeometry = null;
+      });
+      mutationObserver.observe(settingsList, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['class', 'style', 'hidden']
+      });
+    }
+
+    var fontsReady = document.fonts && document.fonts.ready
+      ? document.fonts.ready
+      : Promise.resolve();
+    Promise.resolve(fontsReady).then(function() {
+      if (finished) return;
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(checkNextFrame);
+      } else {
+        // Tizen 5.0's Chrome M69 supports requestAnimationFrame; retain a
+        // defensive fallback for unusual embedded runtimes.
+        var fallbackCheck = function() {
+          if (finished) return;
+          var geometry = readGeometry();
+          stableFrames = geometry && geometry === previousGeometry ? stableFrames + 1 : 0;
+          previousGeometry = geometry;
+          if (stableFrames >= 4 && Date.now() - transitionStartedAt >= 500) finish();
+          else window.setTimeout(fallbackCheck, 16);
+        };
+        window.setTimeout(fallbackCheck, 16);
+      }
+    });
+  });
+}
+
 // Show the Settings list
 function showSettings() {
   // Do not touch Ambilight during Moonlight startup. Initialize its settings
@@ -4715,49 +4863,54 @@ function showSettings() {
   configSummaryTemporarilyHidden = true;
   updateConfigSummaryBar();
 
-  // Stop navigation before showing the loading screen
+  // Stop navigation before showing the loading screen.
   Navigation.stop();
 
-  // Hide the main header and content before showing a loading screen
+  // Hide the main header and content before showing the transition indicator.
   $('#main-header').children().hide();
   $('#main-header').css({'backgroundColor': 'transparent', 'boxShadow': 'none'});
   $('#host-grid, #game-grid').hide();
   updateGamepadTestButtonVisibility();
 
-  // Show a spinner while the setting list loads
+  // Show the transition indicator and record its start time. Settings will be
+  // revealed behind it after 250 ms, not after the 500 ms minimum has elapsed.
+  var transitionStartedAt = Date.now();
+  // This opaque surface sits above the complete main layout. It is independent
+  // of the animated transition layer used when starting a streaming session.
+  $('#settings-transition-overlay').show();
   $('#wasmSpinner').css('display', 'inline-block');
   $('#wasmSpinnerLogo').hide();
   $('#wasmSpinnerMessage').text(t('Loading Settings...'));
 
-  setTimeout(() => {
-    // The loading spinner has now been visible for 500 ms. Query panel and HDR
-    // capabilities while it remains on screen, then apply them before showing Settings.
+  window.setTimeout(function() {
+    // Prepare platform-dependent controls before revealing the Settings view.
     refreshPanelResolutionCapabilities();
     refreshHdrCapability();
     updateVideoResolutionAvailability();
     updateHighResolutionH264FramerateAvailability();
     updateHdrControlState();
 
-    // Hide the spinner after successfully retrieving the setting list
-    $('#wasmSpinner').hide();
-
-    // Show the main header after the loading screen is complete
+    // Reveal Settings behind the still-visible transition indicator. This gives
+    // the browser time to perform intrinsic sizing and subsequent reflows unseen.
     $('#main-header').children().show();
     $('#main-header').css({'backgroundColor': 'var(--theme-surface-deep)', 'boxShadow': '0 0 4px 0 rgba(0, 0, 0, 1)'});
-
-    // Show the settings list section
-    $('#settings-list').removeClass('hide-container');
-    $('#settings-list').css('display', 'flex');
-    $('#settings-list').show();
+    $('#settings-list').removeClass('hide-container').css('display', 'flex').show();
 
     // The settings list now controls the summary bar's visibility normally.
     configSummaryTemporarilyHidden = false;
     updateConfigSummaryBar();
 
-    // Navigate to the Settings view
     Navigation.push(Views.Settings);
     showSettingsMode();
-  }, 500);
+
+    // Keep the indicator until fonts, dimensions, positions and DOM-driven
+    // layout changes have settled, while always preserving the 500 ms minimum.
+    waitForSettingsLayoutToSettle(transitionStartedAt).then(function() {
+      // Hide the opaque surface and its spinner together, revealing the
+      // already-laid-out Settings UI underneath.
+      $('#settings-transition-overlay').hide();
+    });
+  }, 250);
 }
 
 // The last category remains visible while the left navigation has focus.
@@ -5083,6 +5236,51 @@ function checkVersionUpdate(currentVersion, latestVersion) {
   return false;
 }
 
+// Open Moonlight's catalog entry in TV-Store when the store is installed.
+// TV-Store resolves the installed variant from its own installation record or the user's pin.
+// If neither identifies it (for example, a copy installed outside TV-Store), its UI asks the user
+// to choose the variant instead of silently updating a potentially different build.
+function isTvStoreInstalled() {
+  try {
+    return typeof tizen !== 'undefined' && !!tizen.application &&
+      typeof tizen.application.getAppInfo === 'function' &&
+      !!tizen.application.getAppInfo(TV_STORE_APP_ID);
+  } catch (error) {
+    return false;
+  }
+}
+
+function openMoonlightInTvStore() {
+  try {
+    if (!isTvStoreInstalled() || typeof tizen.application.launchAppControl !== 'function' ||
+        typeof tizen.ApplicationControl !== 'function' ||
+        typeof tizen.ApplicationControlData !== 'function') {
+      return false;
+    }
+
+    var data = [new tizen.ApplicationControlData('app', [TV_STORE_CATALOG_APP])];
+    var control = new tizen.ApplicationControl(
+      'http://tizen.org/appcontrol/operation/default', null, null, null, data
+    );
+
+    tizen.application.launchAppControl(
+      control,
+      TV_STORE_APP_ID,
+      function() {
+        console.log('%c[index.js, openMoonlightInTvStore]', 'color: green;', 'Opened Moonlight in TV-Store.');
+      },
+      function(error) {
+        console.warn('%c[index.js, openMoonlightInTvStore]', 'color: gray;', 'Could not open Moonlight in TV-Store:', error);
+      },
+      null
+    );
+    return true;
+  } catch (error) {
+    console.warn('%c[index.js, openMoonlightInTvStore]', 'color: gray;', 'TV-Store is unavailable; keeping the regular update flow:', error);
+    return false;
+  }
+}
+
 // Render the small Markdown subset used by GitHub release highlights without trusting remote HTML.
 function appendReleaseNoteInlineMarkdown(parent, text) {
   const tokenPattern = /(\[([^\]]+)\]\((https:\/\/[^\s)]+)\)|\*\*(.+?)\*\*|\*(.+?)\*)/g;
@@ -5278,6 +5476,11 @@ function updateAppDialog(latestVersion, releaseNotes) {
   var updateAppDialogOverlay = $('#updateAppDialogOverlay');
   var updateAppDialog = $('#updateAppDialog');
   const content = document.getElementById('updateAppDialogText');
+  const tvStoreAvailable = isTvStoreInstalled();
+  $('#updateInTvStore').prop('hidden', !tvStoreAvailable);
+  $('#closeUpdateApp')
+    .text(tvStoreAvailable ? t('Later') : t('Close'))
+    .attr('data-i18n', tvStoreAvailable ? 'Later' : 'Close');
   content.textContent = '';
 
   const intro = document.createElement('p');
@@ -5298,13 +5501,19 @@ function updateAppDialog(latestVersion, releaseNotes) {
   content.appendChild(heading);
   renderReleaseNotesMarkdown(releaseNotes, content);
 
-  $('#closeUpdateApp').off('click').on('click', function() {
+  const closeUpdateDialog = function() {
     console.log('%c[index.js, updateAppDialog]', 'color: green;', 'Closing app dialog and returning.');
     updateAppDialogOverlay.css('display', 'none');
     closeUiDialog(updateAppDialog[0]);
     isDialogOpen = false;
     Navigation.pop();
     Navigation.switch();
+  };
+
+  $('#closeUpdateApp').off('click').on('click', closeUpdateDialog);
+  $('#updateInTvStore').off('click').on('click', function() {
+    closeUpdateDialog();
+    openMoonlightInTvStore();
   });
 
   if (!updateAppDialog[0].showModal) {
@@ -7389,6 +7598,24 @@ function scheduleStreamTransitionHideAfterVideoReady() {
         // It is the single success boundary used to decide whether startup failures
         // may terminate the remote application later in this session.
         window._streamTransitionHiddenForSession = true;
+        try {
+          if (window.MoonlightTvAudioDiagnostics &&
+              typeof window.MoonlightTvAudioDiagnostics.finalize === 'function') {
+            window.MoonlightTvAudioDiagnostics.finalize();
+          }
+        } catch (audioDiagnosticFinalizeError) {}
+        if (window.tvAudioCompatibilityState === 'WRONG' &&
+            window._tvAudioCompatibilitySnackbarShownForSession !== true) {
+          window._tvAudioCompatibilitySnackbarShownForSession = true;
+          try {
+            var audioWarningSnackbar = snackbarLog(
+              "A potential incompatibility with your TV's settings has been detected. Surround sound may not be available during streaming."
+            );
+            if (audioWarningSnackbar && typeof audioWarningSnackbar.catch === 'function') {
+              audioWarningSnackbar.catch(function() {});
+            }
+          } catch (audioWarningSnackbarError) {}
+        }
         var nativeEngineState = typeof window.getStreamingEngineState === 'function'
           ? window.getStreamingEngineState() : null;
         if (nativeEngineState && nativeEngineState.active === 'ESPLUSPLAYER' &&
@@ -7396,7 +7623,14 @@ function scheduleStreamTransitionHideAfterVideoReady() {
           // This is the terminal WMP startup success boundary: the playback
           // clock has advanced and the animated transition is now display:none.
           if (typeof markStreamingEngineVideoReady === 'function') markStreamingEngineVideoReady();
-
+          // The Wayland surface becomes opaque only after this exact afterHidden
+          // boundary; native code then lowers it after its separate foreground hold.
+          if (window.ESPlusPlayerTransport &&
+              typeof window.ESPlusPlayerTransport.revealVideoWindow === 'function') {
+            window.ESPlusPlayerTransport.revealVideoWindow().catch(function(error) {
+              console.warn('[ESPlusPlayer] Could not reveal the video window after startup transition:', error);
+            });
+          }
         }
         if (typeof onPerformanceStatsStreamTransitionHidden === 'function') {
           onPerformanceStatsStreamTransitionHidden();
@@ -8694,46 +8928,29 @@ function sendKeysMenuOption(id, keysLabel, keyCodes) {
   };
 }
 
-// The native processor resets FAILED at each new WMP session. Mirror that
-// boundary so a later session can offer the control again.
-function resetSurroundUpmixFailureState() {
-  surroundUpmixFailed = false;
-  surroundUpmixFailureReason = null;
-  surroundUpmixFailureDiagnostic = null;
+// A filter toggle can only change through a user request. Every new stream
+// starts from the backend's default disabled state.
+function resetSurroundUpmixSessionState() {
+  // A new stream invalidates any late completion from the previous session.
+  ++surroundUpmixRequestGeneration;
+  surroundUpmixRequestPending = false;
+  surroundUpmixLastStatus = 0;
+  updateSurroundUpmixButton();
 }
 
-// A FAILED upmix is terminal for the current native session. Keep it locally as
-// well as in the native status bit so a stale menu snapshot cannot re-enable it.
-function handleSurroundUpmixFailure(reason, stage, avError) {
-  if (surroundUpmixFailed && surroundUpmixFailureReason !== null) return;
-  surroundUpmixFailed = true;
-  surroundUpmixFailureReason = Number.isFinite(Number(reason)) ? Number(reason) : 0;
-  var stageValue = Number(stage);
-  var avErrorValue = Number(avError);
-  surroundUpmixFailureDiagnostic = surroundUpmixFailureReason !== 0 &&
-    Number.isInteger(stageValue) && stageValue > 0 &&
-    Number.isInteger(avErrorValue)
-      ? String(surroundUpmixFailureReason) + ':' + String(stageValue) + ':' + String(avErrorValue)
-      : String(surroundUpmixFailureReason);
+// Local ESPlus tests consume the same confirmed state as the streaming UI.
+// This is deliberately a cache read; it must never query either backend.
+window.getCachedSurroundUpmixEnabled = function() {
+  return (surroundUpmixLastStatus & 4) !== 0;
+};
 
-  var button = $('#streamMenuToggleSurroundUpmix');
-  if (button.length) {
-    button.prop('disabled', true).attr('aria-disabled', 'true');
-    button.find('.stream-menu-option__label').text(t('Surround upmix unavailable'));
-  }
-  var failureMessage = t('Surround upmix failed');
-  if (surroundUpmixFailureReason !== 0) {
-    failureMessage += ' (' + surroundUpmixFailureDiagnostic + ')';
-  }
-  snackbarLog(failureMessage);
-}
-
-function getStreamMenuOptions(surroundStatus) {
-  if (surroundUpmixFailed) surroundStatus |= 16;
+function getStreamMenuOptions(surroundStatus, requestedAudioConfig) {
+  var multichannelRequested = requestedAudioConfig === '51Surround' ||
+    requestedAudioConfig === '71Surround';
   var supportsSurroundUpmixControl = isNativeApplicationBackendRequired() ||
     window._activeStreamingEngine === 'ESPLUSPLAYER' ||
     window._activeStreamingEngine === 'EMSS';
-  var showSurroundUpmix = supportsSurroundUpmixControl && !!(surroundStatus & 1);
+  var showSurroundUpmix = supportsSurroundUpmixControl && multichannelRequested;
   return [
     { group: 'keys', icon: 'keyboard', option: sendKeysMenuOption('streamMenuSendWin', 'WIN', [0x5B]) },
     { group: 'keys', icon: 'keyboard', option: sendKeysMenuOption('streamMenuSendAltTab', 'ALT + TAB', [0xA4, 0x09]) },
@@ -8760,21 +8977,16 @@ function getStreamMenuOptions(surroundStatus) {
       icon: 'spatial_tracking',
       option: {
         id: 'streamMenuToggleSurroundUpmix',
-        text: t((surroundStatus & 16) ? 'Surround upmix unavailable' :
-          ((surroundStatus & 4) ? 'Disable surround upmix' : 'Enable surround upmix')),
-        disabled: !(surroundStatus & 2) || !!(surroundStatus & 8) || !!(surroundStatus & 16),
+        text: t((surroundStatus & 4) ? 'Disable surround upmix' : 'Enable surround upmix'),
+        disabled: surroundUpmixRequestPending,
         action: function() {
           var enable = !(surroundStatus & 4);
-          var isWmpEngine = isNativeApplicationBackendRequired() ||
-            window._activeStreamingEngine === 'ESPLUSPLAYER';
-          setSurroundUpmixEnabled(enable).then(function() {
-            snackbarLog(enable ? 'Audio upmix enabled' : 'Audio upmix disabled');
-          }).catch(function() {
-            // WMP reports terminal processing failures through its native failure event.
-            // EMSS has no equivalent event, so report its rejected request here.
-            if (!isWmpEngine) {
-              snackbarLog(t('Surround upmix failed'));
+          return setSurroundUpmixEnabled(enable).then(function(result) {
+            if (result !== null) {
+              snackbarLog(enable ? 'Audio upmix enabled' : 'Audio upmix disabled');
             }
+          }).catch(function() {
+            snackbarLog(t('Surround upmix failed'));
           });
         }
       }
@@ -8793,69 +9005,68 @@ function getStreamMenuOptions(surroundStatus) {
   ].filter(function(option) { return option !== null; });
 }
 
-function getSurroundUpmixStatus() {
-  if (isNativeApplicationBackendRequired() || window._activeStreamingEngine === 'ESPLUSPLAYER') {
-    if (!window.ESPlusPlayerTransport ||
-        typeof window.ESPlusPlayerTransport.getSurroundUpmixStatus !== 'function') {
-      return Promise.reject(new Error('Native surround upmix status is unavailable.'));
-    }
-    return window.ESPlusPlayerTransport.getSurroundUpmixStatus().then(function(response) {
-      var payload = response && response.payload;
-      if (typeof payload === 'string') {
-        try { payload = JSON.parse(payload); } catch (error) { payload = null; }
-      }
-      if (!response || response.status !== 'ok' || !payload || !Number.isFinite(Number(payload.status))) {
-        throw new Error('Native surround upmix status request failed.');
-      }
-      var status = Number(payload.status);
-      if (status & 16) surroundUpmixFailed = true;
-      return status | (surroundUpmixFailed ? 16 : 0);
-    });
+function updateSurroundUpmixButton() {
+  var button = $('#streamMenuToggleSurroundUpmix');
+  if (!button.length) return;
+  var disabled = surroundUpmixRequestPending;
+  button.prop('disabled', disabled).attr('aria-disabled', disabled ? 'true' : 'false');
+  if (!surroundUpmixRequestPending) {
+    button.find('.stream-menu-option__label').text(t(
+      (surroundUpmixLastStatus & 4) ? 'Disable surround upmix' : 'Enable surround upmix'));
   }
-  // EMSS exposes the same status through the WASM message bridge. The native
-  // application backend and WMP streaming engine use their dedicated transport.
-  if (typeof sendMessage !== 'function') {
-    return Promise.reject(new Error('Surround upmix status channel is unavailable.'));
-  }
-  return sendMessage('getSurroundUpmixStatus', []).then(function(status) {
-    status = Number(status);
-    if (!Number.isFinite(status)) {
-      throw new Error('Surround upmix status response is invalid.');
-    }
-    if (status & 16) surroundUpmixFailed = true;
-    return status | (surroundUpmixFailed ? 16 : 0);
-  });
 }
 
 function setSurroundUpmixEnabled(enabled) {
-  if (surroundUpmixFailed) {
-    return Promise.reject(new Error('Surround upmix has failed for this session.'));
+  if (surroundUpmixRequestPending) {
+    return Promise.reject(new Error('A surround upmix request is already pending.'));
   }
-  if (isNativeApplicationBackendRequired() || window._activeStreamingEngine === 'ESPLUSPLAYER') {
+
+  var isNativeEngine = isNativeApplicationBackendRequired() ||
+    window._activeStreamingEngine === 'ESPLUSPLAYER';
+  var requestGeneration = ++surroundUpmixRequestGeneration;
+  surroundUpmixRequestPending = true;
+  updateSurroundUpmixButton();
+
+  var request;
+  if (isNativeEngine) {
     if (!window.ESPlusPlayerTransport ||
         typeof window.ESPlusPlayerTransport.setSurroundUpmixEnabled !== 'function') {
-      return Promise.reject(new Error('Native surround upmix control is unavailable.'));
+      request = Promise.reject(new Error('Native surround upmix control is unavailable.'));
+    } else {
+      request = window.ESPlusPlayerTransport.setSurroundUpmixEnabled(enabled).then(function(response) {
+        var payload = response && response.payload;
+        if (typeof payload === 'string') {
+          try { payload = JSON.parse(payload); } catch (error) { payload = null; }
+        }
+        if (!response || response.status !== 'ok' || !payload ||
+            payload.enabled !== !!enabled) {
+          throw new Error('Native audio processing did not confirm the requested upmix state.');
+        }
+        return true;
+      });
     }
-    return window.ESPlusPlayerTransport.setSurroundUpmixEnabled(enabled).then(function(response) {
-      var payload = response && response.payload;
-      if (typeof payload === 'string') {
-        try { payload = JSON.parse(payload); } catch (error) { payload = null; }
-      }
-      if (!response || response.status !== 'ok' || !payload || !Number.isFinite(Number(payload.status))) {
-        throw new Error('Native surround upmix request failed.');
-      }
-      var status = Number(payload.status);
-      if (!(status & 2) || !!(status & 4) !== !!enabled || (status & 8)) {
-        throw new Error('Native audio processing did not confirm the requested upmix state.');
-      }
-      return status;
+  } else if (typeof sendMessage === 'function') {
+    request = sendMessage('setSurroundUpmixEnabled', [enabled]).then(function() {
+      return true;
     });
+  } else {
+    request = Promise.reject(new Error('Surround upmix request channel is unavailable.'));
   }
-  if (typeof sendMessage !== 'function') {
-    return Promise.reject(new Error('Surround upmix request channel is unavailable.'));
-  }
-  return sendMessage('setSurroundUpmixEnabled', [enabled]).then(function() {
+
+  return request.then(function() {
+    if (requestGeneration !== surroundUpmixRequestGeneration) return null;
+    surroundUpmixLastStatus = enabled
+      ? (surroundUpmixLastStatus | 4)
+      : (surroundUpmixLastStatus & ~4);
+    surroundUpmixRequestPending = false;
+    updateSurroundUpmixButton();
     return true;
+  }, function(error) {
+    if (requestGeneration !== surroundUpmixRequestGeneration) return null;
+    // Keep the last confirmed state. A failed request never changes the cache.
+    surroundUpmixRequestPending = false;
+    updateSurroundUpmixButton();
+    throw error;
   });
 }
 
@@ -8910,15 +9121,10 @@ function preloadStreamMenuFonts() {
 function streamMenuDialog() {
   if (isDialogOpen || streamMenuDialogOpening) return;
   streamMenuDialogOpening = true;
-  getSurroundUpmixStatus().then(function(status) {
-    streamMenuDialogOpening = false;
-    var requestedAudioConfig = configSummarySnapshot && configSummarySnapshot.audioConfig;
-    if (isInGame && !isDialogOpen) createStreamMenuDialog(status, requestedAudioConfig);
-  }).catch(function(error) {
-    streamMenuDialogOpening = false;
-    console.error('[index.js] Could not query surround upmix capability:', error);
-    if (isInGame && !isDialogOpen) createStreamMenuDialog(0);
-  });
+  var requestedAudioConfig = configSummarySnapshot && configSummarySnapshot.audioConfig;
+  if (isInGame && !isDialogOpen) createStreamMenuDialog(
+    surroundUpmixLastStatus, requestedAudioConfig);
+  streamMenuDialogOpening = false;
 }
 
 function createStreamMenuDialog(surroundStatus, requestedAudioConfig) {
@@ -12293,6 +12499,20 @@ function getWebGLCapabilitySummary() {
     (ambientWebGL2Supported ? t('Yes') : t('No'));
 }
 
+function getTvAudioOutputMode() {
+  try {
+    var tvAudioControl = typeof tizen !== 'undefined' ? tizen.tvaudiocontrol : null;
+    if (tvAudioControl && typeof tvAudioControl.getOutputMode === 'function') {
+      var outputMode = tvAudioControl.getOutputMode();
+      if (typeof outputMode === 'string' && outputMode.trim()) return outputMode.trim();
+    }
+  } catch (error) {
+    console.warn('%c[index.js, audio output]', 'color: gray;',
+      'Could not read TV audio output mode:', error);
+  }
+  return null;
+}
+
 function loadSystemInfo() {
   console.log('%c[index.js, loadSystemInfo]', 'color: green;', 'Loading system information...');
   const systemInfoPlaceholder = document.getElementById('systemInfoBtn');
@@ -12316,6 +12536,7 @@ function loadSystemInfo() {
   const buildVer = getBuildVersion(appInfo && appInfo.version ? appInfo.version : '0');
   var firmwareVersion = t('Unknown');
   var tvIpAddress = t('Unknown');
+  var tvAudioOutputMode = getTvAudioOutputMode() || t('Unknown');
   try {
     if (typeof webapis !== 'undefined' && webapis.network &&
         typeof webapis.network.getIp === 'function') {
@@ -12384,6 +12605,7 @@ function loadSystemInfo() {
       t('TV Model Group: %1$s', modelGroup ? modelGroup : t('Unknown')),
       t('Developer mode: %1$s', developerDetails.developerInfo),
       t('TV IP address: %1$s', tvIpAddress),
+      t('TV Audio output mode: %1$s', tvAudioOutputMode),
       t('Network connection: %1$s', networkDetails.connection),
       t('Internet access: %1$s', networkDetails.internet)
     ];
@@ -12586,6 +12808,7 @@ function applyPersistedPreferenceToSnapshot(key, value) {
   preferences.dolbyChannelLayout = activeLayout ||
     'Stereo';
   configSummarySnapshot.dolbyChannelLayout = preferences.dolbyChannelLayout;
+  updateGamepadTestButtonVisibility();
 }
 
 // Re-evaluate the settings dependency matrix only from the committed snapshot.
@@ -12740,6 +12963,7 @@ function readStreamingSettingsSnapshot() {
       selectHoldStreamMenu: boolValue(values.selectHoldStreamMenu, true) ? 1 : 0,
       flipABfaceButtons: boolValue(values.flipABfaceButtons, false) ? 1 : 0,
       flipXYfaceButtons: boolValue(values.flipXYfaceButtons, false) ? 1 : 0,
+      dolbyEnabled: ac3Enabled,
       opticalOutputEnabled: ac3Enabled,
       audioBackend: backend,
       audioPlaybackMode: mode,
@@ -14635,6 +14859,10 @@ function updateConfigSummaryBar(snapshot) {
     });
     return;
   }
+  // The local sound-test entry follows the same persisted audio configuration,
+  // even when the user has disabled the summary bar itself.
+  updateGamepadTestButtonVisibility();
+
   var summaryPosition = configSummaryPreferenceLoaded
     ? normalizeConfigSummaryPosition(snapshot.preferences.showConfigSummaryBar == null
       ? 'bottom' : snapshot.preferences.showConfigSummaryBar) : 'hidden';

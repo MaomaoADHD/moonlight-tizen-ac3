@@ -7,6 +7,7 @@ on:
       - canary
       - feature/ffmpeg-surround-filter
       - diag/surround-create-log
+      - experiment/shared-av-scheduler
   pull_request:
     branches:
       - feature/ffmpeg-surround-filter
@@ -19,8 +20,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-host-failure-coordinator:
-    name: Test host surround upmix failure coordinator
+  test-host-request-result:
+    name: Test host surround upmix request result
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -34,11 +35,11 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Run host failure coordinator tests
+      - name: Run host request-result tests
         run: dotnet run --project wmp/dotnet-host/tests/SurroundUpmixFailureTests.csproj --configuration Release
 
   test-wmp-transport-and-locales:
-    name: Test WMP transport event and locale coverage
+    name: Test WMP transport request/response and locale coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -58,7 +59,7 @@ jobs:
       - name: Require terminal upmix translations in every locale
         run: node tests/surround_upmix_locales_test.js
 
-      - name: Test terminal upmix UI state
+      - name: Test passive upmix menu and result cache
         run: node tests/surround_upmix_ui_test.js
 
   test-wmp-audio-passthrough:
@@ -74,8 +75,22 @@ jobs:
       - name: Compile and run the isolated audio passthrough test
         run: |
           set -euo pipefail
-          cc -std=c99 -Wall -Wextra -Werror -pthread -Imoonlight-common-c/src -Iwmp/engine/mlclient -Iwmp/service/src -Iopus/include wmp/tests/wmp_audio_passthrough_test.c -o /tmp/wmp-audio-passthrough-test
+          cc -std=c99 -Wall -Wextra -Werror -pthread -Imoonlight-common-c/src -Iwmp/engine/mlclient -Iwmp/service/src wmp/tests/wmp_audio_passthrough_test.c -o /tmp/wmp-audio-passthrough-test
           /tmp/wmp-audio-passthrough-test
+
+
+  test-local-media-engines:
+    name: Test local EMSS and ESPlus engines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run local media engine lifecycle and integration harnesses
+        run: bash tests/test-local-media-engines.sh
 
   characterize-surround-upmix:
     name: Build FFmpeg and run surround upmix characterization

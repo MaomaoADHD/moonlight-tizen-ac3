@@ -1,4 +1,5 @@
 #include "moonlight_wasm.hpp"
+#include "audio_emss_track_context.hpp"
 #include "hevc_codec_string.hpp"
 
 #include <cmath>
@@ -18,7 +19,6 @@
 #include <cstdlib>
 #include <cstring>
 
-#include <h264_stream.h>
 
 #include <assert.h>
 #include <pthread.h>
@@ -56,6 +56,7 @@ static constexpr int kAudioTrackCodecEac3 = 4;
 
 // Maximum time to wait for a stage of media pipeline setup.
 static constexpr std::chrono::milliseconds kMediaSetupTimeout{5000};
+static std::atomic<uint64_t> s_NextAudioTrackGeneration{1};
 
 static uint32_t s_VideoFormat = 0;
 static uint32_t s_Width = 0;
@@ -509,6 +510,9 @@ void MoonlightInstance::SourceListener::OnSourceOpenPending() {
 
 void MoonlightInstance::SourceListener::OnSourceClosed() {
   ClLogMessage("EMSS::OnClosed\n");
+  m_Instance->InvalidateAudioTrackContext();
+  m_Instance->m_AudioStarted.store(false, std::memory_order_release);
+  m_Instance->m_AudioSessionIdKnown.store(false, std::memory_order_release);
   std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
   m_Instance->m_EmssReadyState = EmssReadyState::kClosed;
   m_Instance->m_SourceClosed.store(true, std::memory_order_release);
@@ -522,9 +526,27 @@ MoonlightInstance::AudioTrackListener::AudioTrackListener(
 
 void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   ClLogMessage("AUDIO ElementaryMediaTrack::OnTrackOpen\n");
-  const auto activeMode = m_Instance->m_AudioTrack.GetActiveDecodingMode();
-  const int activeDecodingMode = !activeMode ? 0 :
-    (*activeMode == samsung::wasm::ElementaryMediaTrack::ActiveDecodingMode::kHardware ? 1 : 2);
+  if (m_Instance->m_SourceCloseRequested.load(std::memory_order_acquire)) return;
+  const auto resources = std::atomic_load_explicit(
+    &m_Instance->m_AudioTrackResources, std::memory_order_acquire);
+  if (resources &&
+      !m_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire)) {
+    const auto sessionId = resources->track.GetSessionId();
+    if (sessionId) {
+      std::lock_guard<std::mutex> lock(m_Instance->m_Mutex);
+      m_Instance->m_AudioSessionId.store(*sessionId, std::memory_order_release);
+      m_Instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
+    } else {
+      ClLogMessage("Unable to read EMSS audio SessionId on track open (OperationResult=%d)\n",
+        static_cast<int>(sessionId.operation_result));
+    }
+  }
+  int activeDecodingMode = 0;
+  if (resources) {
+    const auto activeMode = resources->track.GetActiveDecodingMode();
+    activeDecodingMode = !activeMode ? 0 :
+      (*activeMode == samsung::wasm::ElementaryMediaTrack::ActiveDecodingMode::kHardware ? 1 : 2);
+  }
   m_Instance->m_AudioTrackDecodingMode.store(activeDecodingMode);
   const bool emssHardwareActive = activeDecodingMode == 1;
   if (m_Instance->m_OpusToDolbyTranscode.load()) {
@@ -545,9 +567,12 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
     m_Instance->m_OpusHardwareActive.store(false);
     m_Instance->m_DolbyHardwareActive.store(false);
   }
-  std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
-  m_Instance->m_AudioStarted = true;
-  m_Instance->m_EmssAudioStateChanged.notify_all();
+  {
+    std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
+    m_Instance->m_AudioStarted = true;
+    m_Instance->m_EmssAudioStateChanged.notify_all();
+  }
+  m_Instance->RefreshAudioTrackContext();
 }
 
 void MoonlightInstance::AudioTrackListener::OnTrackClosed(EmssTrackCloseReason reason) {
@@ -564,10 +589,11 @@ void MoonlightInstance::AudioTrackListener::OnTrackClosed(EmssTrackCloseReason r
   }
   ClLogMessage("AUDIO ElementaryMediaTrack::OnTrackClosed (reason=%s, value=%d)\n",
     reasonName, static_cast<int>(reason));
-  bool trackWasStarted = false;
+  const bool trackWasStarted =
+    m_Instance->m_AudioStarted.exchange(false, std::memory_order_acq_rel);
+  m_Instance->InvalidateAudioTrackContext();
   {
     std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
-    trackWasStarted = m_Instance->m_AudioStarted.exchange(false, std::memory_order_acq_rel);
     m_Instance->m_OpusHardwareActive.store(false);
     m_Instance->m_DolbyHardwareActive.store(false);
     m_Instance->m_DolbySoftwareDecode.store(false);
@@ -583,8 +609,94 @@ void MoonlightInstance::AudioTrackListener::OnTrackClosed(EmssTrackCloseReason r
 
 void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::SessionId new_session_id) {
   ClLogMessage("AUDIO ElementaryMediaTrack::OnSessionIdChanged\n");
-  std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
-  m_Instance->m_AudioSessionId.store(new_session_id);
+  {
+    std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
+    m_Instance->m_AudioSessionId.store(new_session_id);
+    m_Instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
+  }
+  if (m_Instance->m_AudioStarted.load(std::memory_order_acquire)) {
+    m_Instance->RefreshAudioTrackContext();
+  }
+}
+
+bool MoonlightInstance::GetAudioTrackIdentity(
+    int32_t& sessionId, uint64_t& generation) {
+  auto slot = m_AudioTrackContextSlot;
+  if (!slot) return false;
+  auto context = std::atomic_load_explicit(
+    slot.get(), std::memory_order_acquire);
+  if (!context) return false;
+  auto lease = context->AcquireDelivery();
+  if (!lease) return false;
+  sessionId = static_cast<int32_t>(lease.SessionId());
+  generation = lease.Generation();
+  return true;
+}
+
+bool MoonlightInstance::GetAudioTrackAppendContext(
+    samsung::wasm::ElementaryMediaTrack* track,
+    std::shared_ptr<void>& owner,
+    std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>>& contextSlot) {
+  if (track == nullptr) return false;
+  auto resources = std::atomic_load_explicit(
+    &m_AudioTrackResources, std::memory_order_acquire);
+  if (!resources || &resources->track != track) return false;
+  auto slot = m_AudioTrackContextSlot;
+  if (!slot) return false;
+  owner = std::move(resources);
+  contextSlot = std::move(slot);
+  return true;
+}
+
+void MoonlightInstance::InvalidateAudioTrackContext() {
+  std::lock_guard<std::mutex> contextLock(m_AudioTrackContextMutex);
+  // A pending EMSS upmix operation belongs to the track generation being
+  // invalidated. Resolve it before releasing the leaseable context.
+  AudDecCompleteSurroundUpmixRequest(false);
+  auto slot = m_AudioTrackContextSlot;
+  if (!slot) return;
+  auto context = std::atomic_exchange_explicit(
+    slot.get(), std::shared_ptr<AudioEmssTrackContext>{},
+    std::memory_order_acq_rel);
+  if (context) context->Invalidate();
+}
+
+void MoonlightInstance::RefreshAudioTrackContext() {
+  std::lock_guard<std::mutex> contextLock(m_AudioTrackContextMutex);
+  // Refresh always creates a new generation; never carry an in-flight upmix
+  // operation across that boundary.
+  AudDecCompleteSurroundUpmixRequest(false);
+  auto slot = m_AudioTrackContextSlot;
+  if (!slot || m_SourceCloseRequested.load(std::memory_order_acquire)) return;
+
+  std::shared_ptr<AudioTrackResources> resources;
+  samsung::wasm::SessionId sessionId = 0;
+  bool sessionIdKnown = false;
+  bool trackOpen = false;
+  {
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    resources = std::atomic_load_explicit(
+      &m_AudioTrackResources, std::memory_order_acquire);
+    sessionId = m_AudioSessionId.load(std::memory_order_acquire);
+    sessionIdKnown = m_AudioSessionIdKnown.load(std::memory_order_acquire);
+    trackOpen = m_AudioStarted.load(std::memory_order_acquire);
+  }
+
+  auto previous = std::atomic_exchange_explicit(
+    slot.get(), std::shared_ptr<AudioEmssTrackContext>{},
+    std::memory_order_acq_rel);
+  if (previous) previous->Invalidate();
+  if (!trackOpen || !resources || !sessionIdKnown ||
+      m_SourceCloseRequested.load(std::memory_order_acquire)) return;
+
+  const uint64_t generation =
+    s_NextAudioTrackGeneration.fetch_add(1, std::memory_order_relaxed);
+  auto context = std::make_shared<AudioEmssTrackContext>(
+    generation,
+    sessionId,
+    resources);
+  std::atomic_store_explicit(slot.get(), std::move(context),
+    std::memory_order_release);
 }
 
 MoonlightInstance::VideoTrackListener::VideoTrackListener(
@@ -1279,6 +1391,43 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
       return ERROR_AUDIO_TRACK_ADD_FAILED;
     };
 
+    auto installAudioTrack = [](MoonlightInstance* instance,
+                                 samsung::wasm::ElementaryMediaTrack track) {
+      if (instance->m_SourceCloseRequested.load(std::memory_order_acquire)) return;
+      instance->InvalidateAudioTrackContext();
+      std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> source;
+      {
+        std::lock_guard<std::mutex> lock(instance->m_Mutex);
+        if (instance->m_SourceCloseRequested.load(std::memory_order_acquire)) return;
+        source = instance->m_Source;
+      }
+      if (!source) return;
+      auto resources = std::make_shared<MoonlightInstance::AudioTrackResources>(
+        instance, std::move(source));
+      resources->track = std::move(track);
+      const auto initialSessionId = resources->track.GetSessionId();
+      {
+        std::lock_guard<std::mutex> lock(instance->m_Mutex);
+        if (instance->m_SourceCloseRequested.load(std::memory_order_acquire)) return;
+        std::atomic_store_explicit(&instance->m_AudioTrackResources, resources,
+          std::memory_order_release);
+        if (initialSessionId) {
+          instance->m_AudioSessionId.store(*initialSessionId,
+            std::memory_order_release);
+          instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
+        } else {
+          instance->m_AudioSessionIdKnown.store(false, std::memory_order_release);
+          ClLogMessage("Unable to read initial EMSS audio SessionId (OperationResult=%d); awaiting OnSessionIdChanged\n",
+            static_cast<int>(initialSessionId.operation_result));
+        }
+      }
+      const auto listenerResult = resources->track.SetListener(&resources->listener);
+      if (!listenerResult) {
+        ClLogMessage("Unable to register EMSS audio track listener (OperationResult=%d)\n",
+          static_cast<int>(listenerResult.operation_result));
+      }
+    };
+
     auto addAudioTrack = [&](const auto& trackConfig, const char* description, const char* emssModeName,
                              const char* streamCodecName, const char* selectedModeName) -> int {
       if (supportsAsyncAddTrack) {
@@ -1290,17 +1439,19 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
 
         auto request = g_Instance->m_Source->AddTrack(
           trackConfig,
-          [instance = g_Instance](
+          [instance = g_Instance, installAudioTrack](
             EmssOperationResult result,
             samsung::wasm::ElementaryMediaTrack track
           ) {
             {
               std::lock_guard<std::mutex> lock(instance->m_Mutex);
               instance->m_AudioTrackAddResult = static_cast<int>(result);
-              if (result == EmssOperationResult::kSuccess) {
-                instance->m_AudioTrack = std::move(track);
-                instance->m_AudioTrack.SetListener(&instance->m_AudioTrackListener);
-              }
+            }
+            if (result == EmssOperationResult::kSuccess) {
+              installAudioTrack(instance, std::move(track));
+            }
+            {
+              std::lock_guard<std::mutex> lock(instance->m_Mutex);
               instance->m_AudioTrackAddCompleted = true;
             }
             instance->m_EmssAudioTrackAdded.notify_all();
@@ -1344,8 +1495,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
             std::to_string(operationResult));
           return ERROR_AUDIO_TRACK_ADD_FAILED;
         }
-        g_Instance->m_AudioTrack = std::move(*result);
-        g_Instance->m_AudioTrack.SetListener(&g_Instance->m_AudioTrackListener);
+        installAudioTrack(g_Instance, std::move(*result));
       }
       return 0;
     };
@@ -1502,7 +1652,7 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         g_Instance->m_AudioTrackChannels.store(registeredChannelCount(channelLayout, trackChannelCount));
         g_Instance->m_OpusPassthrough.store(true);
       } else if (g_Instance->m_AudioPlaybackMode == "EMSS_OPUS_SOFTWARE") {
-        ClLogMessage("Using the libopus + PCM route for Moonlight processing\n");
+        ClLogMessage("Using the FFmpeg Opus decoder + PCM route for Moonlight processing\n");
         g_Instance->m_OpusPassthrough.store(false);
         g_Instance->m_OpusHardwareActive.store(false);
         const int addResult = addPcmTrack(channelLayout, outputChannels, "Opus", compressedDecodingModeName);
@@ -1925,7 +2075,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     m_LastFrameNumber = 0;
     total_bytes = 0;
     g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
-    g_Instance->m_AudioBytesOutput.store(0, std::memory_order_relaxed);
+    g_Instance->m_AudioBytesOutput->store(0, std::memory_order_relaxed);
     s_PerformanceStatsCollecting.store(true, std::memory_order_relaxed);
   } else if (!g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
     s_PerformanceStatsCollecting.store(false, std::memory_order_relaxed);
@@ -2086,7 +2236,7 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
       const uint64_t audioBytesReceived =
         g_Instance->m_AudioBytesReceived.exchange(0, std::memory_order_relaxed);
       const uint64_t audioBytesOutput =
-        g_Instance->m_AudioBytesOutput.exchange(0, std::memory_order_relaxed);
+        g_Instance->m_AudioBytesOutput->exchange(0, std::memory_order_relaxed);
       const float audioBitrateKbps = statsIntervalMs > 0
         ? (static_cast<float>(audioBytesReceived) * 8.0f) / statsIntervalMs
         : 0.0f;

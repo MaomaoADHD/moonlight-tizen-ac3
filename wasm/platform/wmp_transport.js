@@ -37,6 +37,9 @@
   var persistentBackendReconnectPromise = null;
   var applicationBackendStartPromise = null;
   var applicationShutdownPromise = null;
+  var localTestLifecycleLease = null;
+  var localTestLifecycleStarting = false;
+  var localTestLeaseSequence = 0;
   var nativeHttpQueue = Promise.resolve();
   var nativeHttpIdentity = null;
   var nativeHttpInitialized = false;
@@ -871,26 +874,6 @@
           global.handleNetworkTestProgress(networkTestToken, message.detail || '');
         return;
       }
-      if (message.event === 'surroundUpmixFailed') {
-        // This is session state, not a response to any pending request. Keep
-        // its reason separate from request IDs and forward only to new UI code.
-        var failureDetail = String(message.detail || '');
-        var structuredFailure = /^(\d+):(\d+):(-?\d+)$/.exec(failureDetail);
-        var failureReason = /^\d+$/.test(failureDetail)
-          ? Number(failureDetail)
-          : (structuredFailure ? Number(structuredFailure[1]) : 0);
-        if (typeof global.handleSurroundUpmixFailure === 'function') {
-          if (structuredFailure) {
-            global.handleSurroundUpmixFailure(
-              Number(structuredFailure[1]),
-              Number(structuredFailure[2]),
-              Number(structuredFailure[3]));
-          } else {
-            global.handleSurroundUpmixFailure(failureReason);
-          }
-        }
-        return;
-      }
       if (/^streamTerminated:/.test(String(message.event || ''))) {
         nativeTerminationEventSeen = true;
         if (unexpectedServiceExitReported) return;
@@ -1579,15 +1562,18 @@
     if (command === 'make_cert' || command === 'http_init' || command === 'open_url')
       return 'persistent-or-session';
     if (command === 'start_session' || command === 'stop_session' ||
-        command === 'toggle_stats' || command === 'get_surround_upmix_status' ||
+        command === 'toggle_stats' || command === 'reveal_video_window' ||
         command === 'set_surround_upmix_enabled') return 'session';
     if (command === 'release_session' || command === 'cancel_request' ||
         command === 'cancel_network_test') return 'cleanup';
     if (command === 'network_test') return 'persistent-or-session';
     if (command === 'ping' || command === 'get_status' ||
-        command === 'get_new_logs' || command === 'probe_esplus') return 'diagnostic';
+        command === 'get_new_logs' || command === 'probe_esplus' ||
+        command === 'get_tv_audio_diagnostics') return 'diagnostic';
     if (command === 'set_app_lifetime') return 'application-startup';
     if (command === 'shutdown_app') return 'application-shutdown';
+    if (command === 'local_test_start' || command === 'local_test_stop' ||
+        command === 'local_test_status') return 'local-test';
     return null;
   }
 
@@ -1610,6 +1596,10 @@
       throw makeError(command + ' rejected: application backend startup was not explicitly requested');
     if (authorization === 'application-shutdown' && (!applicationShutdownInProgress || !applicationLifetimeActive))
       throw makeError(command + ' rejected: application backend shutdown was not explicitly requested');
+    if (authorization === 'local-test' &&
+        (!localTestLifecycleLease || localTestLifecycleStarting ||
+         startSessionPending || startSessionAccepted || sessionAcceptedForRelease))
+      throw makeError(command + ' rejected: no exclusive local-test WMP lifecycle lease is active');
     if (command === 'release_session' && !sessionAcceptedForRelease)
       throw makeError(command + ' rejected: there is no accepted WMP session to release');
     if (command === 'cancel_request' && !applicationLifetimeActive && !sessionLifecycleActive)
@@ -1659,8 +1649,9 @@
       command === 'cancel_network_test' || command === 'pair' ||
       command === 'cancel_request' || command === 'probe_esplus' ||
       command === 'stun' || command === 'wake_on_lan' || command === 'probe_host' ||
-      command === 'get_surround_upmix_status' ||
-      command === 'set_surround_upmix_enabled';
+      command === 'set_surround_upmix_enabled' ||
+      command === 'local_test_start' || command === 'local_test_stop' ||
+      command === 'local_test_status';
     var requestPayload = payload && typeof payload === 'object' ? Object.assign({}, payload) : {};
     if (engineCommands) {
       try {
@@ -1714,8 +1705,9 @@
     var commandTimeoutMs = command === 'open_url' ? Number(requestPayload.timeoutMs) :
       (command === 'network_test' ? Math.min(600000, Math.max(120000, Number(requestPayload.durationMs) + 300000)) :
       (command === 'pair' || command === 'release_session' ? 60000 :
+      (command === 'get_tv_audio_diagnostics' ? 1800 :
       (command === 'make_cert' || command === 'http_init' ||
-       command === 'cancel_request' || command === 'cancel_network_test' ? 10000 : undefined)));
+       command === 'cancel_request' || command === 'cancel_network_test' ? 10000 : undefined))));
 
     var completeCommand;
     var nativeRequestDispatched = false;
@@ -2690,6 +2682,92 @@
       });
       return applicationBackendStartPromise;
     },
+    beginLocalTest: function() {
+      if (localTestLifecycleLease || localTestLifecycleStarting) {
+        return Promise.reject(makeError('a local-test WMP lifecycle is already active or starting'));
+      }
+      localTestLifecycleStarting = true;
+      var applicationScoped;
+      try {
+        applicationScoped = requiresNativeOnlyApplicationBackend();
+      } catch (platformError) {
+        return Promise.reject(platformError);
+      }
+      if (sessionLifecycleActive || startSessionAccepted || sessionAcceptedForRelease) {
+        return Promise.reject(makeError('local-test WMP startup is forbidden while a streaming session owns the service'));
+      }
+      if (applicationScoped && !applicationLifetimeActive) {
+        return Promise.reject(makeError('the application-lifetime WMP backend is not active'));
+      }
+      if (!applicationScoped && applicationLifetimeActive) {
+        return Promise.reject(makeError('WMP application ownership does not match the platform decision'));
+      }
+
+      var startPromise = global.ESPlusPlayerTransport.prepare().then(function(status) {
+        if (applicationScoped !== applicationLifetimeActive) {
+          throw makeError('WMP ownership changed while preparing the local test');
+        }
+        var lease = {
+          id: ++localTestLeaseSequence,
+          applicationScoped: applicationScoped,
+          endingPromise: null
+        };
+        localTestLifecycleLease = lease;
+        return {status: status, lease: lease};
+      }).catch(function(error) {
+        var cleanup = applicationScoped
+          ? global.ESPlusPlayerTransport.releaseSession()
+          : global.ESPlusPlayerTransport.abortPreparedStartup();
+        return cleanup.catch(function(cleanupError) {
+          if (typeof DEBUG_MODE !== 'undefined' && DEBUG_MODE) {
+            debugLog('WMP cleanup after local-test preparation failure was incomplete', {
+              error: errorDetails(cleanupError)
+            });
+          }
+        }).then(function() {
+          throw error;
+        });
+      });
+      return startPromise.then(function(result) {
+        localTestLifecycleStarting = false;
+        return result;
+      }, function(error) {
+        localTestLifecycleStarting = false;
+        throw error;
+      });
+    },
+    endLocalTest: function(lease) {
+      if (!lease || lease !== localTestLifecycleLease) {
+        if (lease && lease.endingPromise) return lease.endingPromise;
+        return Promise.reject(makeError('invalid or stale local-test WMP lifecycle lease'));
+      }
+      if (lease.endingPromise) return lease.endingPromise;
+
+      if (lease.applicationScoped) {
+        if (!applicationLifetimeActive) {
+          return Promise.reject(makeError('application-lifetime WMP backend was lost during the local test'));
+        }
+        // Tizen 5.0/5.5 need WMP for Moonlight's ordinary application work.
+        // Releasing this test must never shut down that application-owned process.
+        lease.endingPromise = global.ESPlusPlayerTransport.releaseSession();
+      } else {
+        if (applicationLifetimeActive) {
+          return Promise.reject(makeError('refusing to stop WMP after its ownership changed to application scope'));
+        }
+        // On platforms with WASM as the application backend, WMP exists only
+        // as a local-test auxiliary and is owned by this lease.
+        lease.endingPromise = global.ESPlusPlayerTransport.abortPreparedStartup();
+      }
+
+      lease.endingPromise = lease.endingPromise.then(function(result) {
+        if (localTestLifecycleLease === lease) localTestLifecycleLease = null;
+        return result;
+      }, function(error) {
+        if (localTestLifecycleLease === lease) localTestLifecycleLease = null;
+        throw error;
+      });
+      return lease.endingPromise;
+    },
     prepare: function() {
       // This explicit lifecycle entry point is the only way to authorize a
       // stream-scoped WMP process. It never grants application-backend rights.
@@ -2903,14 +2981,22 @@
     getStatus: function() { return request('get_status'); },
     getLogs: function() { return request('get_new_logs'); },
     toggleStats: function() { return request('toggle_stats'); },
-    getSurroundUpmixStatus: function() { return request('get_surround_upmix_status'); },
+    revealVideoWindow: function() { return request('reveal_video_window'); },
+    getTvAudioDiagnostics: function(expectedChannels) {
+      return request('get_tv_audio_diagnostics', {expectedChannels: expectedChannels});
+    },
+    startLocalTest: function(parameters) {
+      return request('local_test_start', parameters || {});
+    },
+    stopLocalTest: function() { return request('local_test_stop'); },
+    localTestStatus: function() { return request('local_test_status'); },
     setSurroundUpmixEnabled: function(enabled) {
       return request('set_surround_upmix_enabled', {enabled: enabled ? 1 : 0});
     },
     probeEsplus: function() { return request('probe_esplus'); },
     startStream: function(parameters) {
-      if (typeof global.resetSurroundUpmixFailureState === 'function') {
-        global.resetSurroundUpmixFailureState();
+      if (typeof global.resetSurroundUpmixSessionState === 'function') {
+        global.resetSurroundUpmixSessionState();
       }
       // A new stream request must not inherit input permission from an older
       // session while native startup is still in progress.

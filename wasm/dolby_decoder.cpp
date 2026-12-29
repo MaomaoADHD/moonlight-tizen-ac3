@@ -22,7 +22,7 @@ DolbySoftwareDecoder::~DolbySoftwareDecoder() {
   Cleanup();
 }
 
-void DolbySoftwareDecoder::SetUpmixEnabled(bool enabled) {
+bool DolbySoftwareDecoder::SetUpmixEnabled(bool enabled) {
   const bool available = m_InputChannels >= 6 && m_OutputChannels >= 6;
   const bool nextEnabled = enabled && available;
   const bool wasEnabled = m_UpmixEnabled.load(std::memory_order_acquire);
@@ -31,12 +31,14 @@ void DolbySoftwareDecoder::SetUpmixEnabled(bool enabled) {
     m_MatrixResetRequested.store(true, std::memory_order_release);
   }
   m_UpmixEnabled.store(nextEnabled, std::memory_order_release);
+  return !enabled || available;
 }
 
 bool DolbySoftwareDecoder::InitializeOpus(
   int sampleRate, int inputChannels, int outputChannels, int streams,
   int coupledStreams, const uint8_t* mapping,
-  DolbyOpusOutputLayout outputLayout
+  DolbyOpusOutputLayout outputLayout,
+  uint16_t preSkipSamples
 ) {
   const bool upmixEnabled = m_UpmixEnabled.load(std::memory_order_acquire);
   Cleanup();
@@ -63,7 +65,8 @@ bool DolbySoftwareDecoder::InitializeOpus(
   std::memcpy(head, "OpusHead", 8);
   head[8] = 1;
   head[9] = static_cast<uint8_t>(inputChannels);
-  head[10] = head[11] = 0;
+  head[10] = static_cast<uint8_t>(preSkipSamples & 0xff);
+  head[11] = static_cast<uint8_t>((preSkipSamples >> 8) & 0xff);
   head[12] = static_cast<uint8_t>(sampleRate & 0xff);
   head[13] = static_cast<uint8_t>((sampleRate >> 8) & 0xff);
   head[14] = static_cast<uint8_t>((sampleRate >> 16) & 0xff);
@@ -303,10 +306,16 @@ bool DolbySoftwareDecoder::Decode(
   const uint8_t* data,
   int size,
   std::vector<int16_t>& pcm,
-  int& samplesPerChannel
+  int& samplesPerChannel,
+  uint32_t skipSamples,
+  uint32_t discardPaddingSamples,
+  bool* upmixApplied,
+  bool* upmixStateApplied
 ) {
   pcm.clear();
   samplesPerChannel = 0;
+  if (upmixApplied != nullptr) *upmixApplied = false;
+  if (upmixStateApplied != nullptr) *upmixStateApplied = false;
   if (m_CodecContext == nullptr || m_Frame == nullptr || data == nullptr || size <= 0) {
     return false;
   }
@@ -318,6 +327,19 @@ bool DolbySoftwareDecoder::Decode(
     return false;
   }
   std::memcpy(packet->data, data, static_cast<size_t>(size));
+  if (skipSamples != 0 || discardPaddingSamples != 0) {
+    uint8_t* trim = av_packet_new_side_data(packet, AV_PKT_DATA_SKIP_SAMPLES, 10);
+    if (trim == nullptr) {
+      av_packet_free(&packet);
+      return false;
+    }
+    for (int i = 0; i < 4; ++i) {
+      trim[i] = static_cast<uint8_t>((skipSamples >> (i * 8)) & 0xff);
+      trim[4 + i] = static_cast<uint8_t>((discardPaddingSamples >> (i * 8)) & 0xff);
+    }
+    trim[8] = 0;
+    trim[9] = 0;
+  }
 
   const int sendResult = avcodec_send_packet(m_CodecContext, packet);
   av_packet_free(&packet);
@@ -325,6 +347,7 @@ bool DolbySoftwareDecoder::Decode(
     return false;
   }
 
+  bool manualUpmixProcessed = false;
   while (true) {
     const int receiveResult = avcodec_receive_frame(m_CodecContext, m_Frame);
     if (receiveResult == AVERROR(EAGAIN) || receiveResult == AVERROR_EOF) {
@@ -371,6 +394,7 @@ bool DolbySoftwareDecoder::Decode(
         return false;
       }
 #endif
+      if (manualUpmix && samplesPerChannel > 0) manualUpmixProcessed = true;
       av_frame_unref(m_Frame);
       continue;
     }
@@ -415,7 +439,15 @@ bool DolbySoftwareDecoder::Decode(
     samplesPerChannel += convertedSamples;
   }
 
-  // A valid packet may produce no decoded samples yet. The caller handles empty PCM.
+  // Report two distinct facts: whether the DSP filter actually processed
+  // samples, and whether the requested enabled/disabled state has taken effect.
+  // A decoded bypass packet confirms a disable request, but is not an upmix.
+  if (upmixApplied != nullptr)
+    *upmixApplied = upmixEnabled && manualUpmixProcessed;
+  if (upmixStateApplied != nullptr)
+    *upmixStateApplied = upmixEnabled
+      ? manualUpmixProcessed
+      : (samplesPerChannel > 0);
   return true;
 }
 

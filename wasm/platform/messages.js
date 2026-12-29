@@ -159,7 +159,15 @@ function startESPlusPlayerSession(args, sessionId) {
         timestamp: Date.now()
       });
     }
-    return window.ESPlusPlayerTransport.startStream(parameters);
+    return window.ESPlusPlayerTransport.startStream(parameters).then(function(response) {
+      try {
+        if (window.MoonlightTvAudioDiagnostics &&
+            typeof window.MoonlightTvAudioDiagnostics.runNativeDiagnostics === 'function') {
+          window.MoonlightTvAudioDiagnostics.runNativeDiagnostics();
+        }
+      } catch (audioNativeDiagnosticError) {}
+      return response;
+    });
   }).catch(function(error) {
     pendingStreamApiMessage = error && error.message
       ? error.message
@@ -184,11 +192,6 @@ const SyncFunctions = {
   'makeCert': (...args) => Module.makeCert(...args),
   // cert, privateKey, myUniqueid
   'httpInit': (...args) => Module.httpInit(...args),
-  // no parameters; return the native status through the synchronous message contract
-  'getSurroundUpmixStatus': (...args) => ({
-    type: 'resolve',
-    ret: Module.getSurroundUpmixStatus(...args)
-  }),
   /* host, httpPort, width, height, fps, bitrate, rikey, rikeyid, appversion, gfeversion, rtspurl, serverCodecModeSupport,
   EMSS framePacing, optimizeGames, rumbleFeedback, mouseEmulation, flipABfaceButtons, flipXYfaceButtons, audioBackend,
   audioConfig, opticalOutputEnabled, audioSync, audioJitter, playHostAudio, decryptHostAudio, videoCodec, hdrMode,
@@ -199,12 +202,31 @@ const SyncFunctions = {
     // Reset overlay state for every new session, including sessions started after
     // a previous stream set performanceStatsStreamTerminated.
     var activeStatsSessionId = beginPerformanceStatsStream();
+    window._tvAudioCompatibilitySnackbarShownForSession = false;
+    try {
+      if (window.MoonlightTvAudioDiagnostics &&
+          typeof window.MoonlightTvAudioDiagnostics.beginSession === 'function') {
+        window.MoonlightTvAudioDiagnostics.beginSession(args[18], args[19]);
+      } else {
+        window.tvAudioCompatibilityState = 'OK';
+        window.tvAudioCompatibilityChannelCount = 0;
+        window.tvAudioOutputModeForSession = null;
+      }
+    } catch (audioDiagnosticError) {
+      window.tvAudioCompatibilityState = 'OK';
+      window.tvAudioCompatibilityChannelCount = 0;
+      window.tvAudioOutputModeForSession = null;
+    }
     performanceStatsHostUsageStatsEnabled =
       args[36] === true || args[36] === 1 || args[36] === 'true';
 
     // Use only the explicitly selected engine. An unknown/unavailable preference
     // must fail closed; it must never be interpreted as permission to use EMSS.
     const activeStreamingEngine = getSelectedStreamingEngine(args);
+    if (activeStreamingEngine !== 'ESPLUSPLAYER' &&
+        typeof window.resetSurroundUpmixSessionState === 'function') {
+      window.resetSurroundUpmixSessionState();
+    }
     window._ambilightStreamStartRequested = false;
     window._ambilightStartedForCurrentStream = false;
     window._ambilightStartPromise = null;
@@ -844,12 +866,30 @@ function setPerformanceStatsPill(name, active) {
   var pill = document.querySelector('#performance-stats .performance-stats-pill[data-pill="' + name + '"]');
   if (pill && pill.classList.contains('is-active') !== (active === true)) pill.classList.toggle('is-active', active === true);
 }
+function renderTvAudioCompatibilityPresentation() {
+  var wrong = window.tvAudioCompatibilityState === 'WRONG';
+  var channels = Number(window.tvAudioCompatibilityChannelCount) || 0;
+  var warningPillName = channels >= 8 ? '71' : channels >= 6 ? '51' : null;
+  var pills = document.querySelectorAll('#performance-stats .performance-stats-pill[data-pill="51"], #performance-stats .performance-stats-pill[data-pill="71"]');
+  Array.prototype.forEach.call(pills, function(pill) {
+    pill.classList.toggle('is-tv-audio-incompatible', wrong && pill.getAttribute('data-pill') === warningPillName);
+  });
+  var elements = performanceStatsOverlayElements;
+  if (elements && elements.tvAudioWarning) {
+    var display = wrong ? 'inline-flex' : 'none';
+    elements.tvAudioWarning.style.display = display;
+    elements.tvAudioWarningSeparator.style.display = display;
+  }
+}
+window.refreshTvAudioCompatibilityPresentation = renderTvAudioCompatibilityPresentation;
 function resetPerformanceStatsPills() {
   PERFORMANCE_STATS_PILL_DEFINITIONS.forEach(function(def) {
     window._performanceStatsPillState[def[0]] = false;
   });
   var pills = document.querySelectorAll('#performance-stats .performance-stats-pill');
-  Array.prototype.forEach.call(pills, function(pill) { pill.classList.remove('is-active', 'is-soft-active'); });
+  Array.prototype.forEach.call(pills, function(pill) {
+    pill.classList.remove('is-active', 'is-soft-active', 'is-tv-audio-incompatible');
+  });
 }
 function updatePerformanceStatsNetworkPills(onComplete) {
   if (performanceStatsNetworkLookupStarted) return;
@@ -1243,6 +1283,25 @@ function ensurePerformanceStatsOverlayElements() {
   engineValue.className = 'performance-stats-value';
   var engineValueText = document.createTextNode('');
   engineValue.appendChild(engineValueText);
+  var engineCpuText = document.createTextNode('');
+  engineValue.appendChild(engineCpuText);
+  var engineWarningSeparator = document.createElement('span');
+  engineWarningSeparator.className = 'performance-stats-tv-audio-warning-separator';
+  engineWarningSeparator.style.display = 'none';
+  engineWarningSeparator.textContent = ' | ';
+  var engineWarning = document.createElement('span');
+  engineWarning.className = 'performance-stats-tv-audio-warning';
+  engineWarning.style.display = 'none';
+  var engineWarningIcon = document.createElement('i');
+  engineWarningIcon.className = 'material-icons performance-stats-tv-audio-warning-icon';
+  engineWarningIcon.setAttribute('aria-hidden', 'true');
+  engineWarningIcon.textContent = 'error';
+  var engineWarningText = document.createElement('span');
+  engineWarningText.textContent = t('Incompatible TV audio');
+  engineWarning.appendChild(engineWarningIcon);
+  engineWarning.appendChild(engineWarningText);
+  engineValue.appendChild(engineWarningSeparator);
+  engineValue.appendChild(engineWarning);
   engineElement.appendChild(engineLabel);
   engineElement.appendChild(engineValue);
 
@@ -1427,6 +1486,7 @@ function ensurePerformanceStatsOverlayElements() {
   setPerformanceStatsTextNode(engineLabelText, activeEngine ? 'Motor:' : '');
   setPerformanceStatsTextNode(engineValueText, activeEngine === 'ESPLUSPLAYER'
     ? t('Native') : activeEngine === 'EMSS' ? 'EMSS' : '');
+  engineWarningSeparator.textContent = activeEngine === 'EMSS' ? ' | ' : ' ';
   performanceStatsOverlayElements = {
     container:container,text:textElement,textRows:textRows,textRowsById:textRowsById,
     captureTimingRow:captureTimingRow,captureTimingValueText:captureTimingValueText,nudgeRow:nudgeRow,canvas:canvas,hostCanvas:hostCanvas,
@@ -1435,9 +1495,11 @@ function ensurePerformanceStatsOverlayElements() {
     hardwareMetrics:hardwareMetricsGauges,hardwareMetricsTitle:hardwareMetricsTitle,
     encryptionStatus:encryptionStatus,
     encryptionStatusSlot:encryptionStatusSlot,
-    engineLabelText:engineLabelText,engineValueText:engineValueText,
+    engineLabelText:engineLabelText,engineValueText:engineValueText,engineCpuText:engineCpuText,
+    tvAudioWarning:engineWarning,tvAudioWarningSeparator:engineWarningSeparator,
     slowOpusIndicator:slowOpusIndicator,pillsRow:pillsRow
   };
+  renderTvAudioCompatibilityPresentation();
   if (window._wmpNudgeDiagnostic)
     renderPerformanceStatsNudgeDiagnostic();
   if (typeof currentStreamEncryptionStatus === 'number' && currentStreamEncryptionStatus >= 0 &&
@@ -1722,6 +1784,44 @@ function handlePerformanceStatsGraphMessage(message) {
   }
 }
 
+function updatePerformanceStatsTvCpu() {
+  var elements = performanceStatsOverlayElements;
+  if (!elements || !elements.engineCpuText) return;
+
+  // The overlay already receives a statistics snapshot roughly once per second.
+  // Query only on that demand; never keep a separate CPU polling timer running.
+  var requestId = (window._performanceStatsTvCpuRequestId || 0) + 1;
+  window._performanceStatsTvCpuRequestId = requestId;
+  var clearValue = function() {
+    if (window._performanceStatsTvCpuRequestId === requestId &&
+        performanceStatsOverlayElements === elements) {
+      elements.engineCpuText.nodeValue = '';
+    }
+  };
+
+  if (typeof tizen === 'undefined' || !tizen.systeminfo ||
+      typeof tizen.systeminfo.getPropertyValue !== 'function') {
+    clearValue();
+    return;
+  }
+
+  try {
+    tizen.systeminfo.getPropertyValue('CPU', function(cpu) {
+      if (window._performanceStatsTvCpuRequestId !== requestId ||
+          performanceStatsOverlayElements !== elements) return;
+      if (!cpu || typeof cpu.load !== 'number' || !isFinite(cpu.load) ||
+          cpu.load < 0 || cpu.load > 1) {
+        elements.engineCpuText.nodeValue = '';
+        return;
+      }
+      elements.engineCpuText.nodeValue = ' [CPU: ' +
+        Math.round(cpu.load * 100) + '%]';
+    }, clearValue);
+  } catch (error) {
+    clearValue();
+  }
+}
+
 function handlePerformanceStatsSnapshotComplete() {
   if (performanceStatsStreamTerminated || !performanceStatsSnapshotComplete) return;
 
@@ -1742,6 +1842,7 @@ function handlePerformanceStatsSnapshotComplete() {
   try {
     var elements = ensurePerformanceStatsOverlayElements();
     if (!elements) return;
+    updatePerformanceStatsTvCpu();
 
     var initialStatsText = [performanceStatsSessionInfoText || '', snapshot.statsText || '']
       .filter(function(part) { return part !== ''; }).join('\n');
@@ -2185,6 +2286,7 @@ function renderPerformanceStatsText(textElement, text, sourceText) {
     setPerformanceStatsPill('51', audioLayout[1] === '5.1');
     setPerformanceStatsPill('71', audioLayout[1] === '7.1');
   }
+  renderTvAudioCompatibilityPresentation();
 
   // The audio-stream marker is the single source for both decoder pills
   // and the [Hardware]/[Software] label rendered in the audio row.
@@ -2325,6 +2427,9 @@ function beginPerformanceStatsStream() {
   performanceStatsPendingSessionInfo = null;
   performanceStatsStreamTerminated = false;
   resetPerformanceStatsPills();
+  // A diagnostic may finish before the stats stream is initialized. Reapply
+  // its presentation after the reset so the channel warning is not lost.
+  renderTvAudioCompatibilityPresentation();
   performanceStatsEnabled = false;
   performanceStatsInitialPreference = null;
   performanceStatsCollectionRequested = false;
@@ -3978,6 +4083,7 @@ function handleMessage(msg) {
     } else if (performanceStatsOverlayVisible) {
       var statsElements = ensurePerformanceStatsOverlayElements();
       if (statsElements) {
+        updatePerformanceStatsTvCpu();
         var combinedStatsText = [performanceStatsSessionInfoText || '', sourceStatsText]
           .filter(function(part) { return part !== ''; }).join('\n');
         renderPerformanceStatsText(statsElements.text,

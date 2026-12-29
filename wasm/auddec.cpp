@@ -1,14 +1,22 @@
 #include "moonlight_wasm.hpp"
 #include "audio_timing_stats.hpp"
+#include "audio_transcode_worker.hpp"
+#include "audio_emss_track_context.hpp"
+#include "opus_dolby_transcode_processor.hpp"
+#include "opus_pcm_transcode_processor.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <deque>
+#include <mutex>
 #include <chrono>
 #include <string>
 
 #include <emscripten.h>
 
 #include "samsung/wasm/elementary_media_packet.h"
+#include "samsung/wasm/operation_result.h"
 #include "dolby_decoder.hpp"
-#include "opus_dolby_transcoder.hpp"
 #include "../moonlight-common-c/src/SurroundUpmixAvailability.h"
 
 using std::chrono_literals::operator""s;
@@ -38,12 +46,12 @@ static constexpr size_t kAudioSlotElements = kAudioSlotStride * MAX_CHANNEL_COUN
 static constexpr int kDefaultAudioJitterMs = 100;
 static constexpr TimeStamp kDolbyFrameDuration = 32ms;
 
-static std::vector<opus_int16> s_DecodeBuffer;
 
 static DolbySoftwareDecoder s_DolbyDecoder;
-static OpusDolbyTranscoder s_OpusDolbyTranscoder;
-static std::vector<std::vector<uint8_t>> s_EncodedDolbyPackets;
-static int s_OpusDolbyTranscodeErrors = 0;
+static std::shared_ptr<AudioTranscodeWorker> s_OpusDolbyWorker;
+static std::shared_ptr<AudioTranscodeWorker> s_OpusPcmWorker;
+static std::shared_ptr<OpusPcmTranscodeControl> s_OpusPcmControl;
+static std::shared_ptr<OpusDolbyTranscodeControl> s_OpusDolbyControl;
 static std::vector<int16_t> s_DolbyPcm;
 static bool s_OpusPcmDecoderInitialized = false;
 static bool s_WebAudioFfmpegDecoderInitialized = false;
@@ -52,23 +60,32 @@ static int s_DolbyDecodeErrors = 0;
 static std::atomic<int> s_HostAudioInputChannels{0};
 static std::atomic<int> s_FfmpegAudioInputChannels{0};
 static std::atomic<int> s_FfmpegAudioOutputChannels{0};
-using FfmpegUpmixSetter = void (*)(bool);
+using FfmpegUpmixSetter = bool (*)(bool, uint64_t, int32_t, uint64_t);
 static std::atomic<FfmpegUpmixSetter> s_FfmpegUpmixSetter{nullptr};
 
 // Audio backend rendering the stream, latched when the audio stream is initialized so that
 // the decoding callbacks cannot observe a backend change made while a stream is running
 static AudioBackend s_AudioBackend = AudioBackend::Emss;
 
-static void SetOpusPcmDecoderUpmixEnabled(bool enabled) {
-  s_DolbyDecoder.SetUpmixEnabled(enabled);
+static bool SetOpusPcmTranscodeUpmixEnabled(bool enabled, uint64_t requestToken,
+    int32_t sessionId, uint64_t generation) {
+  auto control = std::atomic_load_explicit(&s_OpusPcmControl, std::memory_order_acquire);
+  if (!control) return false;
+  control->RequestUpmixEnabled(enabled, requestToken, sessionId, generation);
+  return true;
 }
 
-static void SetOpusDolbyTranscoderUpmixEnabled(bool enabled) {
-  s_OpusDolbyTranscoder.SetUpmixEnabled(enabled);
+static bool SetOpusDolbyTranscoderUpmixEnabled(bool enabled, uint64_t requestToken,
+    int32_t sessionId, uint64_t generation) {
+  auto control = std::atomic_load_explicit(
+    &s_OpusDolbyControl, std::memory_order_acquire);
+  if (!control) return false;
+  control->RequestUpmixEnabled(enabled, requestToken, sessionId, generation);
+  return true;
 }
 
 static void PublishFfmpegAudioConversion(
-    int inputChannels, int outputChannels, void (*upmixSetter)(bool)) {
+    int inputChannels, int outputChannels, FfmpegUpmixSetter upmixSetter) {
   s_FfmpegAudioInputChannels.store(inputChannels, std::memory_order_relaxed);
   s_FfmpegAudioOutputChannels.store(outputChannels, std::memory_order_relaxed);
   s_FfmpegUpmixSetter.store(upmixSetter, std::memory_order_release);
@@ -80,8 +97,64 @@ static void ClearFfmpegAudioConversion() {
   s_FfmpegAudioOutputChannels.store(0, std::memory_order_relaxed);
 }
 
-bool AudDecHasMultichannelInput() {
-  return s_HostAudioInputChannels.load(std::memory_order_acquire) >= 6;
+#if MOONLIGHT_DEBUG_MODE
+static void LogAudioTranscodeDiagnostics(
+    const OpusDolbyTranscodeDiagnostics& d) {
+  emscripten_log(EM_LOG_CONSOLE,
+    "Opus Dolby stages (wall us): decoder-send=%llu/%llu/%llu decoder-receive=%llu/%llu/%llu "
+    "format-convert=%llu/%llu/%llu shadow-resampler-init=%llu/%llu/%llu "
+    "bypass-staging=%llu/%llu/%llu upmix-processing=%llu/%llu/%llu upmix-fifo-write=%llu/%llu/%llu "
+    "encoder-fifo-read=%llu/%llu/%llu encoder-send=%llu/%llu/%llu encoder-receive=%llu/%llu/%llu",
+    static_cast<unsigned long long>(d.decoderSend.calls), static_cast<unsigned long long>(d.decoderSend.totalUs), static_cast<unsigned long long>(d.decoderSend.maxUs),
+    static_cast<unsigned long long>(d.decoderReceive.calls), static_cast<unsigned long long>(d.decoderReceive.totalUs), static_cast<unsigned long long>(d.decoderReceive.maxUs),
+    static_cast<unsigned long long>(d.formatConversion.calls), static_cast<unsigned long long>(d.formatConversion.totalUs), static_cast<unsigned long long>(d.formatConversion.maxUs),
+    static_cast<unsigned long long>(d.shadowResamplerInit.calls), static_cast<unsigned long long>(d.shadowResamplerInit.totalUs), static_cast<unsigned long long>(d.shadowResamplerInit.maxUs),
+    static_cast<unsigned long long>(d.bypassStaging.calls), static_cast<unsigned long long>(d.bypassStaging.totalUs), static_cast<unsigned long long>(d.bypassStaging.maxUs),
+    static_cast<unsigned long long>(d.upmixProcessing.calls), static_cast<unsigned long long>(d.upmixProcessing.totalUs), static_cast<unsigned long long>(d.upmixProcessing.maxUs),
+    static_cast<unsigned long long>(d.upmixFifoWrite.calls), static_cast<unsigned long long>(d.upmixFifoWrite.totalUs), static_cast<unsigned long long>(d.upmixFifoWrite.maxUs),
+    static_cast<unsigned long long>(d.encoderFifoRead.calls), static_cast<unsigned long long>(d.encoderFifoRead.totalUs), static_cast<unsigned long long>(d.encoderFifoRead.maxUs),
+    static_cast<unsigned long long>(d.encoderSend.calls), static_cast<unsigned long long>(d.encoderSend.totalUs), static_cast<unsigned long long>(d.encoderSend.maxUs),
+    static_cast<unsigned long long>(d.encoderReceive.calls), static_cast<unsigned long long>(d.encoderReceive.totalUs), static_cast<unsigned long long>(d.encoderReceive.maxUs));
+  emscripten_log(EM_LOG_CONSOLE,
+    "Opus Dolby flow: input=%llu decoded(frames=%llu samples=%llu) upmix(calls=%llu input-samples=%llu output-samples=%llu failures=%llu) "
+    "upmix-fifo(requested=%llu written=%llu write-failures=%llu max-depth=%llu) "
+    "encoder(frames=%llu packets=%llu bytes=%llu) upmix-encoder(frames=%llu packets=%llu bytes=%llu)",
+    static_cast<unsigned long long>(d.inputPackets),
+    static_cast<unsigned long long>(d.decodedFrames),
+    static_cast<unsigned long long>(d.decodedSamples),
+    static_cast<unsigned long long>(d.upmixProcessCalls),
+    static_cast<unsigned long long>(d.upmixInputSamples),
+    static_cast<unsigned long long>(d.upmixOutputSamples),
+    static_cast<unsigned long long>(d.upmixFailures),
+    static_cast<unsigned long long>(d.upmixFifoSamplesRequested),
+    static_cast<unsigned long long>(d.upmixFifoSamplesWritten),
+    static_cast<unsigned long long>(d.upmixFifoWriteFailures),
+    static_cast<unsigned long long>(d.fifoMaxSamples),
+    static_cast<unsigned long long>(d.encoderFramesSent),
+    static_cast<unsigned long long>(d.encoderPacketsReceived),
+    static_cast<unsigned long long>(d.encoderBytesReceived),
+    static_cast<unsigned long long>(d.upmixEncoderFramesSent),
+    static_cast<unsigned long long>(d.upmixEncoderPacketsReceived),
+    static_cast<unsigned long long>(d.upmixEncoderBytesReceived));
+}
+#endif
+
+static void LogAudioTranscodeWorkerStatistics(
+    const char* route, const AudioTranscodeWorker::Statistics& stats) {
+  emscripten_log(EM_LOG_CONSOLE,
+    "Audio transcode %s: input processed=%llu; output produced=%llu delivered=%llu; "
+    "failures(process=%llu delivery=%llu); generation resets=%llu reset failures=%llu; "
+    "max FFmpeg=%llu us, EMSS append=%llu us",
+    route,
+    static_cast<unsigned long long>(stats.inputProcessed),
+    static_cast<unsigned long long>(stats.outputProduced),
+    static_cast<unsigned long long>(stats.outputDelivered),
+    static_cast<unsigned long long>(stats.processingFailures),
+    static_cast<unsigned long long>(stats.deliveryFailures),
+    static_cast<unsigned long long>(stats.generationResets),
+    static_cast<unsigned long long>(stats.generationResetFailures),
+    static_cast<unsigned long long>(stats.maxProcessDurationUs),
+    static_cast<unsigned long long>(stats.maxDeliveryDurationUs));
 }
 
 bool AudDecIsSurroundUpmixAvailable() {
@@ -94,11 +167,18 @@ bool AudDecIsSurroundUpmixAvailable() {
       s_FfmpegAudioOutputChannels.load(std::memory_order_relaxed));
 }
 
-void AudDecSetSurroundUpmixEnabled(bool enabled) {
+bool AudDecSetSurroundUpmixEnabled(bool enabled, uint64_t requestToken) {
   const FfmpegUpmixSetter setter =
     s_FfmpegUpmixSetter.load(std::memory_order_acquire);
-  if (!AudDecIsSurroundUpmixAvailable() || setter == nullptr) return;
-  setter(enabled);
+  if (!AudDecIsSurroundUpmixAvailable() || setter == nullptr ||
+      g_Instance == nullptr) {
+    return false;
+  }
+
+  int32_t sessionId = 0;
+  uint64_t generation = 0;
+  if (!g_Instance->GetAudioTrackIdentity(sessionId, generation)) return false;
+  return setter(enabled, requestToken, sessionId, generation);
 }
 
 static TimeStamp s_frameDuration;
@@ -139,57 +219,258 @@ static inline TimeStamp FrameDuration(double samplesPerFrame, double sampleRate)
   return TimeStamp(samplesPerFrame / sampleRate);
 }
 
-static bool AppendAudioPacket(
-  samsung::wasm::ElementaryMediaTrack* track,
-  const samsung::wasm::ElementaryMediaPacket& packet) {
-  return track != nullptr && track->AppendPacket(packet);
+namespace {
+template <typename Function>
+bool RunAudioRetryOperation(Function&& operation) {
+#if defined(__cpp_exceptions)
+  try {
+    operation();
+    return true;
+  } catch (...) {
+    return false;
+  }
+#else
+  operation();
+  return true;
+#endif
 }
 
-static void DecodeAndAppendPacket(samsung::wasm::ElementaryMediaTrack* track, samsung::wasm::SessionId session_id,
-  OpusMSDecoder* decoder, const unsigned char* sampleData, int sampleLength) {
-  int decodeLen;
-  
-  // Decode the incoming audio packet using Opus decoder
-  decodeLen = opus_multistream_decode(
-    decoder, sampleData, sampleLength,
-    s_DecodeBuffer.data(), s_samplesPerFrame, 0
-  );
+constexpr uint64_t kAudioRetryDirectLimitNs = 100000000ull;
+constexpr uint64_t kAudioRetryFfmpegLimitNs = 200000000ull;
+constexpr unsigned kAudioRetryBudget = 16;
 
-  // Check if audio decoding failed
-  if (decodeLen <= 0) {
-    // Reset the buffer contents to zero when decoding fails
-    s_DecodeBuffer.assign(s_DecodeBuffer.size(), 0);
+struct PendingEmssAudioPacket {
+  std::shared_ptr<void> owner;
+  std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>> contextSlot;
+  samsung::wasm::ElementaryMediaTrack* track = nullptr;
+  samsung::wasm::ElementaryMediaPacket packet{};
+  std::vector<unsigned char> payload;
+  std::shared_ptr<std::atomic<uint32_t>> outputBytes;
+  uint64_t durationNs = 0;
+  uint64_t generation = 0;
+};
+
+std::mutex s_AudioRetryMutex;
+std::deque<PendingEmssAudioPacket> s_AudioRetryQueue;
+PendingEmssAudioPacket s_AudioRetryOverflow;
+bool s_AudioRetryOverflowValid = false;
+uint64_t s_AudioRetryDurationNs = 0;
+
+static uint64_t AudioRetryDurationLimitNs() {
+  return s_FfmpegUpmixSetter.load(std::memory_order_acquire) != nullptr
+      ? kAudioRetryFfmpegLimitNs : kAudioRetryDirectLimitNs;
+}
+
+static void DropAudioRetryOverflowLocked() {
+  s_AudioRetryOverflow = PendingEmssAudioPacket{};
+  s_AudioRetryOverflowValid = false;
+}
+
+static void PromoteAudioRetryOverflowLocked() {
+  if (!s_AudioRetryOverflowValid) return;
+  const uint64_t limitNs = AudioRetryDurationLimitNs();
+  if (s_AudioRetryOverflow.durationNs > limitNs ||
+      s_AudioRetryDurationNs > limitNs - s_AudioRetryOverflow.durationNs) return;
+  if (!RunAudioRetryOperation([&] {
+        s_AudioRetryQueue.push_back(std::move(s_AudioRetryOverflow));
+      })) {
+    DropAudioRetryOverflowLocked();
     return;
   }
+  s_AudioRetryQueue.back().packet.data =
+      s_AudioRetryQueue.back().payload.data();
+  s_AudioRetryDurationNs += s_AudioRetryQueue.back().durationNs;
+  s_AudioRetryOverflow = PendingEmssAudioPacket{};
+  s_AudioRetryOverflowValid = false;
+}
 
-  // Calculate desired buffer size in bytes for decoded audio data
-  size_t s_desiredBufferSize = sizeof(opus_int16) * decodeLen * s_channelCount;
+static void ClearAudioRetryQueueLocked() {
+  s_AudioRetryQueue.clear();
+  DropAudioRetryOverflowLocked();
+  s_AudioRetryDurationNs = 0;
+}
 
-  // Create an ElementaryMediaPacket and start decoding with the decoded audio data
-  samsung::wasm::ElementaryMediaPacket pkt {
-    s_pktPts, // presentation timestamp
-    s_pktPts, // decoding timestamp
-    s_frameDuration, // packet duration
-    true, // bool value indicating if packet is a keyframe
-    s_desiredBufferSize, // packet size
-    s_DecodeBuffer.data(), // pointer to packet payload
-    0, 0, 0, 1, // packet of width, height, framerate numerator and framerate denominator
-    session_id // session identifier
+static bool AppendAudioPacket(
+    samsung::wasm::ElementaryMediaTrack* track,
+    const samsung::wasm::ElementaryMediaPacket& packet,
+    std::shared_ptr<void> owner = {},
+    std::shared_ptr<std::atomic<uint32_t>> outputBytes = {}) {
+  if (track == nullptr || packet.data == nullptr || packet.data_size == 0 ||
+      g_Instance == nullptr) return false;
+
+  std::shared_ptr<void> currentOwner;
+  std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>> contextSlot;
+  if (!g_Instance->GetAudioTrackAppendContext(
+          track, currentOwner, contextSlot)) return false;
+  if (!owner) owner = std::move(currentOwner);
+  else if (owner.get() != currentOwner.get()) return false;
+  auto context = contextSlot
+      ? std::atomic_load_explicit(contextSlot.get(), std::memory_order_acquire)
+      : std::shared_ptr<AudioEmssTrackContext>{};
+  if (!context) return false;
+  auto lease = context->AcquireDelivery();
+  if (!lease || lease.SessionId() != packet.session_id ||
+      !lease.OwnsResource(owner.get())) return false;
+
+  const double durationSeconds = packet.duration.count();
+  if (!std::isfinite(durationSeconds) || durationSeconds <= 0.0) return false;
+  const double durationNsValue = durationSeconds * 1000000000.0;
+  if (durationNsValue > static_cast<double>(UINT64_MAX)) return false;
+  const uint64_t durationNs = static_cast<uint64_t>(durationNsValue);
+  if (durationNs == 0) return false;
+
+  std::lock_guard<std::mutex> lock(s_AudioRetryMutex);
+  // A queue must never carry packets across track resources or generations.
+  if (!s_AudioRetryQueue.empty() || s_AudioRetryOverflowValid) {
+    const auto& oldest = !s_AudioRetryQueue.empty()
+        ? s_AudioRetryQueue.front() : s_AudioRetryOverflow;
+    auto oldestContext = oldest.contextSlot
+        ? std::atomic_load_explicit(oldest.contextSlot.get(), std::memory_order_acquire)
+        : std::shared_ptr<AudioEmssTrackContext>{};
+    if (oldest.owner.get() != owner.get() || oldest.track != track ||
+        oldest.packet.session_id != packet.session_id ||
+        oldest.generation != lease.Generation() ||
+        !oldestContext || oldestContext != context || !oldestContext->IsValid()) {
+      ClearAudioRetryQueueLocked();
+    }
+  }
+
+  PromoteAudioRetryOverflowLocked();
+
+  auto recordAccepted = [](const PendingEmssAudioPacket& entry) {
+    if (entry.outputBytes) {
+      SaturatingAtomicAdd(*entry.outputBytes,
+          static_cast<uint32_t>(entry.packet.data_size));
+    }
   };
 
-  // Attempt to append the packet to the audio track for rendering
-  if (AppendAudioPacket(track, pkt)) {
-    // If successful, update the presentation timestamp for the next packet
-    s_pktPts += s_frameDuration;
-  } else {
-    MoonlightInstance::ClLogMessage("Append audio packet failed\n");
+  auto getAudioSyncTime = [&](const samsung::wasm::ElementaryMediaPacket& value,
+                              TimeStamp& ntp) {
+    if (!s_hasFirstFrame) {
+      s_firstAppend = std::chrono::steady_clock::now();
+      s_hasFirstFrame = true;
+    }
+    ntp = std::chrono::steady_clock::now() - s_firstAppend;
+    if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
+      MoonlightInstance::ClLogMessage("Dropping audio packet after retry FIFO to avoid audio overflow: "
+        "PTS=%.03f NTP=%.03f estimated-end=%.03f\n",
+        value.pts.count(), ntp.count(), s_estimatedAudioEnd.count());
+      return false;
+    }
+    return true;
+  };
+  auto recordSubmitted = [](const samsung::wasm::ElementaryMediaPacket& value,
+                            TimeStamp ntp) {
+    s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + value.duration;
+  };
+  auto appendResult = [](samsung::wasm::ElementaryMediaTrack* target,
+                         const samsung::wasm::ElementaryMediaPacket& value) {
+    return target->AppendPacket(value).operation_result;
+  };
+  auto isRetryable = [](samsung::wasm::OperationResult result) {
+    // EMSS buffer-full is BACKPRESSURE; invalid track state is the
+    // not-prepared condition. Other errors are permanent and are not retried.
+    return result == samsung::wasm::OperationResult::kAppendBufferFull ||
+        result == samsung::wasm::OperationResult::kAppendInvalidTrackState;
+  };
+
+  unsigned retries = 0;
+  while (!s_AudioRetryQueue.empty() && retries < kAudioRetryBudget) {
+    auto& pending = s_AudioRetryQueue.front();
+    pending.packet.data = pending.payload.data();
+    TimeStamp ntp;
+    ++retries;
+    if (!getAudioSyncTime(pending.packet, ntp)) {
+      s_AudioRetryDurationNs -= pending.durationNs;
+      s_AudioRetryQueue.pop_front();
+      PromoteAudioRetryOverflowLocked();
+      continue;
+    }
+    const auto result = appendResult(pending.track, pending.packet);
+    if (result == samsung::wasm::OperationResult::kSuccess) {
+      recordSubmitted(pending.packet, ntp);
+      recordAccepted(pending);
+      s_AudioRetryDurationNs -= pending.durationNs;
+      s_AudioRetryQueue.pop_front();
+      PromoteAudioRetryOverflowLocked();
+      continue;
+    }
+    if (isRetryable(result)) {
+      // Match WMP: a blocked retry drops the one deferred overflow packet,
+      // but retains the bounded FIFO head for the next callback.
+      DropAudioRetryOverflowLocked();
+      break;
+    }
+    if (result == samsung::wasm::OperationResult::kAppendIgnored) {
+      // Samsung explicitly marks old-session packets as ignored, not errors.
+      ClearAudioRetryQueueLocked();
+      return true;
+    }
+
+    // Permanent append errors discard that packet; newer packets may proceed.
+    s_AudioRetryDurationNs -= pending.durationNs;
+    s_AudioRetryQueue.pop_front();
+    PromoteAudioRetryOverflowLocked();
   }
 
-  // Resize decode buffer if it's smaller than the desired size
-  if (s_desiredBufferSize > s_DecodeBuffer.size()) {
-    s_DecodeBuffer.resize(s_desiredBufferSize);
+  // If older packets remain, preserve FIFO order by queueing this newer one.
+  // Otherwise try direct delivery before allocating a retry copy.
+  if (s_AudioRetryQueue.empty() && !s_AudioRetryOverflowValid &&
+      retries < kAudioRetryBudget) {
+    TimeStamp ntp;
+    if (!getAudioSyncTime(packet, ntp)) return true;
+    const auto result = appendResult(track, packet);
+    if (result == samsung::wasm::OperationResult::kSuccess) {
+      recordSubmitted(packet, ntp);
+      if (outputBytes) {
+        SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.data_size));
+      }
+      return true;
+    }
+    if (result == samsung::wasm::OperationResult::kAppendIgnored) {
+      ClearAudioRetryQueueLocked();
+      return true;
+    }
+    if (!isRetryable(result)) return false;
   }
+
+  const uint64_t limitNs = AudioRetryDurationLimitNs();
+  if (s_AudioRetryOverflowValid || durationNs > limitNs ||
+      s_AudioRetryDurationNs > limitNs) return false;
+
+  return RunAudioRetryOperation([&] {
+    PendingEmssAudioPacket pending;
+    pending.owner = std::move(owner);
+    pending.contextSlot = std::move(contextSlot);
+    pending.track = track;
+    pending.packet = packet;
+    pending.payload.assign(static_cast<const unsigned char*>(packet.data),
+        static_cast<const unsigned char*>(packet.data) + packet.data_size);
+    pending.packet.data = pending.payload.data();
+    pending.outputBytes = std::move(outputBytes);
+    pending.durationNs = durationNs;
+    pending.generation = lease.Generation();
+
+    if (durationNs <= limitNs - s_AudioRetryDurationNs) {
+      s_AudioRetryQueue.push_back(std::move(pending));
+      s_AudioRetryQueue.back().packet.data =
+          s_AudioRetryQueue.back().payload.data();
+      s_AudioRetryDurationNs += durationNs;
+    } else {
+      // WMP keeps one deferred packet outside the bounded FIFO while older
+      // packets retire; another newer packet is dropped until it is promoted.
+      s_AudioRetryOverflow = std::move(pending);
+      s_AudioRetryOverflow.packet.data = s_AudioRetryOverflow.payload.data();
+      s_AudioRetryOverflowValid = true;
+    }
+  });
 }
+
+static void ClearAudioRetryQueue() {
+  std::lock_guard<std::mutex> lock(s_AudioRetryMutex);
+  ClearAudioRetryQueueLocked();
+}
+} // namespace
 
 static bool s_LoggedFirstOpusPassthroughPacket = false;
 
@@ -258,12 +539,12 @@ static void DecodeAndScheduleFrame(const unsigned char* sampleData, int sampleLe
 }
 
 int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int arFlags) {
-  int rc;
-
+  ClearAudioRetryQueue();
   ClLogMessage("MoonlightInstance::AudDecInit\n");
 
   g_Instance->m_SurroundUpmixEnabled.store(false, std::memory_order_release);
   g_Instance->m_OpusSoftwareDecode.store(false, std::memory_order_release);
+  s_HostAudioInputChannels.store(0, std::memory_order_release);
   ClearFfmpegAudioConversion();
   const int hostInputChannels =
     (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated())
@@ -276,7 +557,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
   // Latch the audio backend selected for this streaming session
   s_AudioBackend = g_Instance->m_AudioBackend;
 
-  // Skip creating the Opus decoder when the audio output is disabled, as every audio packet is discarded
+  // Skip initializing audio decoders when the audio output is disabled, as every audio packet is discarded
   if (s_AudioBackend == AudioBackend::Disabled) {
     ClLogMessage("Audio output is disabled, so the audio stream will be discarded\n");
     g_Instance->m_StatsLayoutAudioReady.store(true, std::memory_order_release);
@@ -287,10 +568,17 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
   // Initialize packet timestamp and per-session audio bitrate counters.
   s_pktPts = 0s;
   g_Instance->m_AudioBytesReceived.store(0, std::memory_order_relaxed);
-  g_Instance->m_AudioBytesOutput.store(0, std::memory_order_relaxed);
+  g_Instance->m_AudioBytesOutput->store(0, std::memory_order_relaxed);
 
   if (g_Instance->m_OpusToDolbyTranscode.load() &&
       s_AudioBackend == AudioBackend::Emss) {
+    auto resources = std::atomic_load_explicit(
+      &g_Instance->m_AudioTrackResources, std::memory_order_acquire);
+    if (opusConfig == nullptr || !resources ||
+        !g_Instance->m_AudioTrackContextSlot) {
+      ClLogMessage("Cannot start Opus-to-Dolby worker without negotiated Opus config and EMSS track resources\n");
+      return -1;
+    }
     const int requestedOutputChannels =
       CHANNEL_COUNT_FROM_AUDIO_CONFIGURATION(audioConfiguration);
     // E-AC-3 is limited to 5.1. Keep the Opus decoder's input channel count
@@ -301,37 +589,99 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     s_sampleRate = 48000;
     s_samplesPerFrame = opusConfig->samplesPerFrame;
     s_frameDuration = FrameDuration(opusConfig->samplesPerFrame, opusConfig->sampleRate);
-    if (!s_OpusDolbyTranscoder.Initialize(
-          opusConfig, outputChannels,
-          g_Instance->m_DolbyChannelLayout != "Normal", kOpusDolbyTranscodeEac3)) {
-      ClLogMessage("Failed to initialize FFmpeg Opus-to-%s transcoder (%d channels)\n",
+
+    OpusDolbyTranscodeProcessor::Configuration processorConfig;
+    processorConfig.opus = *opusConfig;
+    processorConfig.outputChannels = outputChannels;
+    processorConfig.useBackSurround = g_Instance->m_DolbyChannelLayout != "Normal";
+    processorConfig.eac3 = kOpusDolbyTranscodeEac3;
+    processorConfig.initialUpmixEnabled =
+      g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire);
+#if MOONLIGHT_DEBUG_MODE
+    auto transcoderDiagnostics = std::make_shared<OpusDolbyTranscodeDiagnostics>();
+    processorConfig.diagnostics = transcoderDiagnostics;
+#endif
+
+    auto control = std::make_shared<OpusDolbyTranscodeControl>();
+    control->RequestUpmixEnabled(processorConfig.initialUpmixEnabled);
+    std::atomic_store_explicit(
+      &s_OpusDolbyControl, control, std::memory_order_release);
+
+    auto contextSlot = g_Instance->m_AudioTrackContextSlot;
+    auto outputBytes = g_Instance->m_AudioBytesOutput;
+    auto worker = std::make_shared<AudioTranscodeWorker>(
+      std::make_unique<OpusDolbyTranscodeProcessor>(processorConfig, control),
+      [resources, contextSlot, outputBytes](AudioTranscodeOutput&& output) {
+        auto context = std::atomic_load_explicit(
+          contextSlot.get(), std::memory_order_acquire);
+        if (!context) return false;
+        auto lease = context->AcquireDelivery();
+        if (!lease || lease.Generation() != output.generation ||
+            lease.SessionId() != output.sessionId ||
+            !lease.OwnsResource(resources.get())) {
+          return false;
+        }
+
+        const TimeStamp packetPts(
+          static_cast<double>(output.ptsUs) / 1000000.0);
+        const TimeStamp packetDuration(
+          static_cast<double>(output.durationUs) / 1000000.0);
+        samsung::wasm::ElementaryMediaPacket dolbyPacket {
+          packetPts,
+          packetPts,
+          packetDuration,
+          true,
+          output.data.size(),
+          output.data.data(),
+          0, 0, 0, 1,
+          output.sessionId
+        };
+
+        const bool appended = AppendAudioPacket(
+          &resources->track, dolbyPacket, resources, outputBytes);
+        return appended && context->IsValid();
+      },
+      AudioTranscodeWorker::Completion{},
+#if MOONLIGHT_DEBUG_MODE
+      [transcoderDiagnostics](const AudioTranscodeWorker::Statistics& stats) {
+        LogAudioTranscodeWorkerStatistics("Opus->E-AC-3", stats);
+        LogAudioTranscodeDiagnostics(*transcoderDiagnostics);
+      });
+#else
+      [](const AudioTranscodeWorker::Statistics& stats) {
+        LogAudioTranscodeWorkerStatistics("Opus->E-AC-3", stats);
+      });
+#endif
+
+    if (!worker->Start()) {
+      std::atomic_store_explicit(
+        &s_OpusDolbyControl,
+        std::shared_ptr<OpusDolbyTranscodeControl>{},
+        std::memory_order_release);
+      ClLogMessage("Failed to initialize FFmpeg Opus-to-%s worker (%d channels)\n",
         kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3", outputChannels);
       return -1;
     }
-    s_OpusDolbyTranscodeErrors = 0;
+    auto previousWorker = std::atomic_exchange_explicit(
+      &s_OpusDolbyWorker, worker, std::memory_order_acq_rel);
+    if (previousWorker) previousWorker->Stop();
+
     s_estimatedAudioEnd = 0s;
     s_hasFirstFrame = false;
     s_AudioSyncEnabled = g_Instance->m_AudioSyncEnabled;
-    const int outputFrameSamples = s_OpusDolbyTranscoder.GetOutputFrameSamples();
-    if (outputFrameSamples <= 0) {
-      ClLogMessage("FFmpeg %s encoder reported an invalid frame size\n",
-        kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3");
-      s_OpusDolbyTranscoder.Cleanup();
-      return -1;
-    }
     PublishFfmpegAudioConversion(
       opusConfig->channelCount, outputChannels,
       SetOpusDolbyTranscoderUpmixEnabled);
     const double inputPacketDurationMs =
       1000.0 * opusConfig->samplesPerFrame / opusConfig->sampleRate;
     const double outputFrameDurationMs =
-      1000.0 * outputFrameSamples / s_sampleRate;
+      kDolbyFrameDuration.count() * 1000.0;
     ClLogMessage("Initialized FFmpeg Opus decoder (%d input channels) + %s encoder "
       "(%d output channels, 48 kHz); Opus input: %d samples / %.2f ms, "
       "Dolby output: %d samples / %.2f ms\n",
       opusConfig->channelCount, kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3",
       outputChannels, opusConfig->samplesPerFrame, inputPacketDurationMs,
-      outputFrameSamples, outputFrameDurationMs);
+      1536, outputFrameDurationMs);
     g_Instance->m_StatsLayoutAudioReady.store(true, std::memory_order_release);
     g_Instance->TryPublishPerformanceStatsLayout();
     return 0;
@@ -360,16 +710,10 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     return 0;
   }
 
-  // Initialize samples per frame (240 or 480), channels count (2, 6, 8) and sample rate (48000)
+  // Initialize the Opus packet timing and negotiated input layout.
   s_samplesPerFrame = opusConfig->samplesPerFrame;
   s_channelCount = opusConfig->channelCount;
   s_sampleRate = opusConfig->sampleRate;
-
-  // Calculate buffer size in bytes for one decoded audio frame
-  size_t s_bufferSize = sizeof(opus_int16) * s_samplesPerFrame * s_channelCount;
-
-  // Resize the decode buffer based on the samples per frame and channels count
-  s_DecodeBuffer.resize(s_bufferSize);
 
   // Calculate the frame duration based on the samples per frame (240) and sample rate (48000)
   s_frameDuration = FrameDuration(opusConfig->samplesPerFrame, opusConfig->sampleRate);
@@ -411,33 +755,62 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
     // preserves the actual 2/6/8-channel layout negotiated with the host.
     s_channelCount = static_cast<size_t>(outputChannels);
     s_sampleRate = 48000;
-    if (!s_DolbyDecoder.InitializeOpus(
-          opusConfig->sampleRate, inputChannels, outputChannels,
-          opusConfig->streams, opusConfig->coupledStreams,
-          opusConfig->mapping, outputLayout)) {
-      ClLogMessage("Failed to initialize FFmpeg Opus software decoder "
-        "(%d input, %d output channels)\n", inputChannels, outputChannels);
-      return -1;
-    }
-    s_OpusPcmDecoderInitialized = s_AudioBackend == AudioBackend::Emss;
     s_WebAudioFfmpegDecoderInitialized = s_AudioBackend == AudioBackend::WebAudio;
-    if (s_OpusPcmDecoderInitialized) {
+    if (s_AudioBackend == AudioBackend::Emss) {
+      auto resources = std::atomic_load_explicit(&g_Instance->m_AudioTrackResources, std::memory_order_acquire);
+      auto contextSlot = g_Instance->m_AudioTrackContextSlot;
+      if (!resources || !contextSlot) return -1;
+      OpusPcmTranscodeProcessor::Configuration config;
+      config.sampleRate = opusConfig->sampleRate;
+      config.inputChannels = inputChannels;
+      config.outputChannels = outputChannels;
+      config.streams = opusConfig->streams;
+      config.coupledStreams = opusConfig->coupledStreams;
+      for (int channel = 0; channel < 8; ++channel) config.mapping[channel] = opusConfig->mapping[channel];
+      config.outputLayout = outputLayout;
+      auto control = std::make_shared<OpusPcmTranscodeControl>();
+      control->RequestUpmixEnabled(
+        g_Instance->m_SurroundUpmixEnabled.load(std::memory_order_acquire));
+      std::atomic_store_explicit(&s_OpusPcmControl, control, std::memory_order_release);
+      auto outputBytes = g_Instance->m_AudioBytesOutput;
+      auto worker = std::make_shared<AudioTranscodeWorker>(
+        std::make_unique<OpusPcmTranscodeProcessor>(config, control),
+        [resources, contextSlot, outputBytes](AudioTranscodeOutput&& output) {
+          auto context = std::atomic_load_explicit(contextSlot.get(), std::memory_order_acquire);
+          if (!context) return false;
+          auto lease = context->AcquireDelivery();
+          if (!lease || lease.Generation() != output.generation ||
+              lease.SessionId() != output.sessionId || !lease.OwnsResource(resources.get())) return false;
+          const TimeStamp pts(static_cast<double>(output.ptsUs) / 1000000.0);
+          const TimeStamp duration(static_cast<double>(output.durationUs) / 1000000.0);
+          samsung::wasm::ElementaryMediaPacket packet {
+            pts, pts, duration, true, output.data.size(), output.data.data(),
+            0, 0, 0, 1, output.sessionId
+          };
+          const bool appended = AppendAudioPacket(
+            &resources->track, packet, resources, outputBytes);
+          return appended && context->IsValid();
+        },
+        AudioTranscodeWorker::Completion{},
+        [](const AudioTranscodeWorker::Statistics& stats) {
+          LogAudioTranscodeWorkerStatistics("Opus->PCM", stats);
+        });
+      if (!worker->Start()) return -1;
+      auto previous = std::atomic_exchange_explicit(&s_OpusPcmWorker, worker, std::memory_order_acq_rel);
+      if (previous) previous->Stop();
+      s_OpusPcmDecoderInitialized = true;
       g_Instance->m_OpusSoftwareDecode.store(true, std::memory_order_release);
-      PublishFfmpegAudioConversion(
-        inputChannels, outputChannels, SetOpusPcmDecoderUpmixEnabled);
+      PublishFfmpegAudioConversion(inputChannels, outputChannels, SetOpusPcmTranscodeUpmixEnabled);
+      ClLogMessage("Initialized worker-owned FFmpeg Opus-to-PCM (%d -> %d channels)\\n", inputChannels, outputChannels);
+    } else {
+      if (!s_DolbyDecoder.InitializeOpus(opusConfig->sampleRate, inputChannels, outputChannels,
+            opusConfig->streams, opusConfig->coupledStreams, opusConfig->mapping, outputLayout)) return -1;
+      s_DolbyPcm.clear();
+      ClLogMessage("Initialized FFmpeg libopus decoder (%d -> %d channels; backend=WebAudio)\\n",
+        inputChannels, outputChannels);
     }
     s_DolbyPcm.clear();
     s_DolbyDecodeErrors = 0;
-    ClLogMessage("Initialized FFmpeg libopus decoder "
-      "(%d input -> %d output channels, 48 kHz PCM; backend=%s)\n",
-      inputChannels, outputChannels,
-      s_AudioBackend == AudioBackend::WebAudio ? "WebAudio" : "EMSS");
-  } else {
-    g_Instance->m_OpusDecoder = opus_multistream_decoder_create(
-      opusConfig->sampleRate, opusConfig->channelCount,
-      opusConfig->streams, opusConfig->coupledStreams,
-      opusConfig->mapping, &rc
-    );
   }
 
   // Initialize the estimated audio end time
@@ -489,11 +862,26 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
 void MoonlightInstance::AudDecCleanup(void) {
   AudDecCompleteSurroundUpmixRequest(false);
-  ClearFfmpegAudioConversion();
+  if (g_Instance != nullptr)
+    g_Instance->m_SurroundUpmixEnabled.store(false, std::memory_order_release);
   s_HostAudioInputChannels.store(0, std::memory_order_release);
-  s_OpusDolbyTranscoder.Cleanup();
-  s_EncodedDolbyPackets.clear();
-  s_OpusDolbyTranscodeErrors = 0;
+  auto transcodeWorker = std::atomic_exchange_explicit(
+    &s_OpusDolbyWorker, std::shared_ptr<AudioTranscodeWorker>{},
+    std::memory_order_acq_rel);
+  if (transcodeWorker) transcodeWorker->Stop();
+  auto pcmWorker = std::atomic_exchange_explicit(
+    &s_OpusPcmWorker, std::shared_ptr<AudioTranscodeWorker>{},
+    std::memory_order_acq_rel);
+  if (pcmWorker) pcmWorker->Stop();
+  // Stop all synchronous FFmpeg submissions before clearing retry packets or
+  // changing the session's 100/200ms route-dependent FIFO budget.
+  ClearAudioRetryQueue();
+  ClearFfmpegAudioConversion();
+  std::atomic_store_explicit(&s_OpusPcmControl,
+    std::shared_ptr<OpusPcmTranscodeControl>{}, std::memory_order_release);
+  std::atomic_store_explicit(
+    &s_OpusDolbyControl, std::shared_ptr<OpusDolbyTranscodeControl>{},
+    std::memory_order_release);
   if (g_Instance != nullptr) {
     g_Instance->m_OpusToDolbyTranscode.store(false);
   }
@@ -517,15 +905,9 @@ void MoonlightInstance::AudDecCleanup(void) {
     });
   }
 
-  // Clear the decode buffer
-  s_DecodeBuffer.clear();
-
-  // Shrink the decode buffer to fit its contents
-  s_DecodeBuffer.shrink_to_fit();
 }
 
 void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLength) {
-  const int upmixCallbackId = AudDecCaptureSurroundUpmixRequest();
   // Count compressed payload bytes for a measured incoming audio bitrate in the stats overlay.
   if (g_Instance != nullptr && sampleLength > 0 &&
       g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed) &&
@@ -541,7 +923,8 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   // Native AC-3/E-AC-3 frames remain compressed and are submitted to EMSS.
   // The selected EMSS DecodingMode controls how the TV processes the track.
   if (LiIsAc3AudioNegotiated() || LiIsEac3AudioNegotiated()) {
-    if (s_AudioBackend != AudioBackend::Emss || !g_Instance->m_AudioStarted) {
+    if (s_AudioBackend != AudioBackend::Emss || !g_Instance->m_AudioStarted ||
+        !g_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire)) {
       return;
     }
 
@@ -550,19 +933,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     s_pktPts += kDolbyFrameDuration;
 
     if (sampleData == nullptr || sampleLength <= 0) {
-      return;
-    }
-
-    if (!s_hasFirstFrame) {
-      s_firstAppend = std::chrono::steady_clock::now();
-      s_hasFirstFrame = true;
-    }
-
-    auto now = std::chrono::steady_clock::now();
-    TimeStamp ntp = now - s_firstAppend;
-    if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
-      ClLogMessage("Dropping %s packet to avoid audio overflow: PTS=%.03f NTP=%.03f\n",
-        codecName, packetPts.count(), ntp.count());
       return;
     }
 
@@ -577,12 +947,13 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       0, 0, 0, 1,
       g_Instance->m_AudioSessionId.load()
     };
-    if (!AppendAudioPacket(&g_Instance->m_AudioTrack, compressedPacket)) {
+    auto trackResources = std::atomic_load_explicit(
+      &g_Instance->m_AudioTrackResources, std::memory_order_acquire);
+    if (!trackResources || !AppendAudioPacket(&trackResources->track, compressedPacket)) {
       ClLogMessage("Append %s audio packet failed\n", codecName);
       return;
     }
 
-    s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + kDolbyFrameDuration;
     return;
   }
 
@@ -594,75 +965,30 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       return;
     }
 
-    if (!s_hasFirstFrame) {
-      s_firstAppend = std::chrono::steady_clock::now();
-      s_hasFirstFrame = true;
+    auto contextSlot = g_Instance->m_AudioTrackContextSlot;
+    auto context = contextSlot
+      ? std::atomic_load_explicit(contextSlot.get(), std::memory_order_acquire)
+      : std::shared_ptr<AudioEmssTrackContext>{};
+    if (!context) {
+      return;
     }
-    const auto now = std::chrono::steady_clock::now();
-    const TimeStamp ntp = now - s_firstAppend;
-    if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
+    auto lease = context->AcquireDelivery();
+    if (!lease) {
       return;
     }
 
-    const bool collectPerformanceStats =
-      g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed);
-    if (!s_OpusDolbyTranscoder.Transcode(
-          reinterpret_cast<const uint8_t*>(sampleData), sampleLength,
-          s_EncodedDolbyPackets)) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
-      if (++s_OpusDolbyTranscodeErrors % 100 == 1) {
-        ClLogMessage("FFmpeg Opus-to-%s transcoder failed (%d consecutive errors)\n",
-          kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3", s_OpusDolbyTranscodeErrors);
-      }
-      return;
-    }
+    AudioTranscodeInput input;
+    input.data.assign(reinterpret_cast<const uint8_t*>(sampleData),
+      reinterpret_cast<const uint8_t*>(sampleData) + sampleLength);
+    input.ptsUs = std::chrono::duration_cast<std::chrono::microseconds>(
+      s_pktPts).count();
+    input.sessionId = lease.SessionId();
+    input.generation = lease.Generation();
+    s_pktPts += s_frameDuration;
 
-    // E-AC-3 frame duration is not the 32 ms used by native AC-3/E-AC-3
-    // passthrough. Derive pacing from FFmpeg's actual encoder frame size so
-    // EMSS receives timestamps and durations matching the encoded access units.
-    const int outputFrameSamples = s_OpusDolbyTranscoder.GetOutputFrameSamples();
-    if (outputFrameSamples <= 0) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
-      return;
-    }
-    const TimeStamp encodedFrameDuration = FrameDuration(outputFrameSamples, s_sampleRate);
-
-    // Keep an upmix request pending until FFmpeg has produced at least one Dolby
-    // access unit and EMSS has accepted every access unit produced by this call.
-    // Transcode() may legitimately buffer decoded samples without producing output.
-    bool deliveredEncodedPacket = false;
-    for (const auto& encodedPacket : s_EncodedDolbyPackets) {
-      if (encodedPacket.empty()) {
-        continue;
-      }
-      const TimeStamp packetPts = s_pktPts;
-      samsung::wasm::ElementaryMediaPacket dolbyPacket {
-        packetPts,
-        packetPts,
-        encodedFrameDuration,
-        true,
-        encodedPacket.size(),
-        const_cast<unsigned char*>(encodedPacket.data()),
-        0, 0, 0, 1,
-        g_Instance->m_AudioSessionId.load()
-      };
-      if (!AppendAudioPacket(&g_Instance->m_AudioTrack, dolbyPacket)) {
-        ClLogMessage("Append FFmpeg-encoded %s packet failed\n",
-          kOpusDolbyTranscodeEac3 ? "E-AC-3" : "AC-3");
-        AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
-        return;
-      }
-      deliveredEncodedPacket = true;
-      if (collectPerformanceStats &&
-          g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
-        SaturatingAtomicAdd(g_Instance->m_AudioBytesOutput, static_cast<uint32_t>(encodedPacket.size()));
-      }
-      s_pktPts += encodedFrameDuration;
-      s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + encodedFrameDuration;
-      s_OpusDolbyTranscodeErrors = 0;
-    }
-    if (deliveredEncodedPacket) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, true);
+    auto worker = std::atomic_load_explicit(
+      &s_OpusDolbyWorker, std::memory_order_acquire);
+    if (!worker || !worker->Submit(std::move(input))) {
     }
     return;
   }
@@ -675,91 +1001,53 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
   }
 
   if (s_OpusPcmDecoderInitialized) {
-    if (!g_Instance->m_AudioStarted || sampleData == nullptr || sampleLength <= 0) return;
-    if (!s_hasFirstFrame) {
-      s_firstAppend = std::chrono::steady_clock::now();
-      s_hasFirstFrame = true;
-    }
-    const auto now = std::chrono::steady_clock::now();
-    const TimeStamp ntp = now - s_firstAppend;
-    if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) return;
-
-    int decodedSamples = 0;
-    const TimeStamp packetPts = s_pktPts;
-    if (!s_DolbyDecoder.Decode(
-          reinterpret_cast<const uint8_t*>(sampleData), sampleLength,
-          s_DolbyPcm, decodedSamples)) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
-      if (++s_DolbyDecodeErrors % 100 == 1)
-        ClLogMessage("FFmpeg rejected Opus packet (%d consecutive decode errors)\n",
-          s_DolbyDecodeErrors);
+    if (!g_Instance->m_AudioStarted || !g_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire) ||
+        sampleData == nullptr || sampleLength <= 0) {
       return;
     }
-    // The filter may buffer samples until its DSP window is complete. Do not
-    // report success until non-empty PCM has actually been accepted by EMSS.
-    if (decodedSamples <= 0 || s_DolbyPcm.empty()) return;
-
-    const TimeStamp decodedDuration = FrameDuration(decodedSamples, s_sampleRate);
-    samsung::wasm::ElementaryMediaPacket pcmPacket {
-      packetPts, packetPts, decodedDuration, true,
-      s_DolbyPcm.size() * sizeof(int16_t),
-      reinterpret_cast<unsigned char*>(s_DolbyPcm.data()),
-      0, 0, 0, 1, g_Instance->m_AudioSessionId.load()
-    };
-    if (!AppendAudioPacket(&g_Instance->m_AudioTrack, pcmPacket)) {
-      AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, false);
-      ClLogMessage("Append FFmpeg-decoded Opus PCM packet failed\n");
+    auto slot = g_Instance->m_AudioTrackContextSlot;
+    auto context = slot ? std::atomic_load_explicit(slot.get(), std::memory_order_acquire)
+                        : std::shared_ptr<AudioEmssTrackContext>{};
+    if (!context) {
       return;
     }
-    if (g_Instance->m_PerformanceStatsEnabled.load(std::memory_order_relaxed)) {
-      SaturatingAtomicAdd(g_Instance->m_AudioBytesOutput,
-        static_cast<uint32_t>(s_DolbyPcm.size() * sizeof(int16_t)));
+    auto lease = context->AcquireDelivery();
+    if (!lease) {
+      return;
     }
-    AudDecCompleteSurroundUpmixRequestForPacket(upmixCallbackId, true);
-    s_DolbyDecodeErrors = 0;
-    s_pktPts = packetPts + decodedDuration;
-    s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + decodedDuration;
+    AudioTranscodeInput input;
+    input.data.assign(reinterpret_cast<const uint8_t*>(sampleData),
+      reinterpret_cast<const uint8_t*>(sampleData) + sampleLength);
+    input.ptsUs = std::chrono::duration_cast<std::chrono::microseconds>(s_pktPts).count();
+    input.sessionId = lease.SessionId();
+    input.generation = lease.Generation();
+    s_pktPts += s_frameDuration;
+    auto worker = std::atomic_load_explicit(&s_OpusPcmWorker, std::memory_order_acquire);
+    if (!worker || !worker->Submit(std::move(input)))
     return;
   }
 
   // Check if audio playback has not started
-  if (!g_Instance->m_AudioStarted) {
-    return;
-  }
-
-  // Check if this is the first audio frame
-  if (!s_hasFirstFrame) {
-    // Record the time of the first frame
-    s_firstAppend = std::chrono::steady_clock::now();
-    // Update the flag to indicate that the first frame has been processed
-    s_hasFirstFrame = true;
-  }
-
-  // Get the current time and calculate the time elapsed since the first frame
-  auto now = std::chrono::steady_clock::now();
-  TimeStamp ntp = now - s_firstAppend;
-
-  // Check if audio synchronization is enabled and if packet dropping is necessary to avoid overflow
-  if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
-    ClLogMessage("Dropping audio packet to avoid overflow: PTS=%.03f NTP=%.03f\n", s_pktPts.count(), ntp.count());
+  if (!g_Instance->m_AudioStarted ||
+      !g_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire)) {
     return;
   }
 
   // Submit compressed Opus directly when EMSS accepted the experimental Opus track.
   if (g_Instance->m_OpusPassthrough.load()) {
-    AppendOpusPassthroughPacket(&g_Instance->m_AudioTrack,
+    auto trackResources = std::atomic_load_explicit(
+      &g_Instance->m_AudioTrackResources, std::memory_order_acquire);
+    if (!trackResources) return;
+    AppendOpusPassthroughPacket(&trackResources->track,
       g_Instance->m_AudioSessionId.load(),
       reinterpret_cast<unsigned char*>(sampleData), sampleLength);
   } else {
-    // Preserve the existing libopus-to-PCM path as the fallback.
-    DecodeAndAppendPacket(&g_Instance->m_AudioTrack,
-      g_Instance->m_AudioSessionId.load(), g_Instance->m_OpusDecoder,
-      reinterpret_cast<unsigned char*>(sampleData), sampleLength
-    );
+    // Every supported EMSS Opus mode is selected during track registration.
+    // Reaching this branch means the session has no valid decoder route.
+    ClLogMessage("Unexpected Opus packet without a selected decoder route\n");
+    return;
   }
 
-  // Update the estimated audio end time to prevent future overflow
-  s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + s_frameDuration;
 }
 
 // NOTE: The capabilities are updated before every connection in ConnectionThreadFunc, as the

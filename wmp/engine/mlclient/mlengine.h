@@ -7,7 +7,9 @@
 #define MLENGINE_H
 
 #include <stdint.h>
+#include <stddef.h>
 #include "../../../common/network_test.h"
+#include "local_test_esplus.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -85,6 +87,8 @@ void ml_engine_set_connection_warnings_enabled(int enabled);
 /* Select whether the WMP audio renderer may advertise optional AC-3/E-AC-3
  * passthrough during the next session's RTSP negotiation. */
 void ml_engine_set_dolby_passthrough_enabled(int enabled);
+/* Reveal the ESPlus Wayland video window after the startup transition is hidden. */
+void ml_engine_reveal_video_window(void);
 /* Enable/disable the live performance-statistics sampling path. */
 void ml_engine_set_performance_stats_enabled(int enabled);
 
@@ -189,12 +193,6 @@ int ml_engine_video_start_completed(void);
 int ml_engine_get_active_audio_codec(void);
 /* Audio processing route: 0=unknown, 1=hardware/direct, 2=software processing. */
 int ml_engine_get_audio_processing_route(void);
-/* Surround upmix status bits: 1=visible, 2=available, 4=enabled,
- * 8=request pending, 16=persistent FAILED state. */
-int ml_engine_get_surround_upmix_status(void);
-/* Persistent native failure reason, or 0 while the session is healthy. */
-int ml_engine_get_surround_upmix_failure_code(void);
-int ml_engine_get_surround_upmix_failure_diagnostic(int *failure_code, int *failure_stage, int *failure_av_error);
 typedef void (*ml_engine_surround_upmix_callback)(uint64_t request_id, int enabled, int success);
 void ml_engine_set_surround_upmix_callback(ml_engine_surround_upmix_callback callback);
 void ml_engine_notify_surround_upmix_applied(uint64_t request_id, int enabled, int success);
@@ -273,6 +271,29 @@ int ml_engine_gamepad_state(int index, int active_mask, int buttons, int left_tr
 int  ml_engine_stun(char **external_ipv4);
 int  ml_engine_wake_on_lan(const char *mac_address);
 int  ml_engine_probe_host_ipv4(const char *address, int port, int timeout_ms);
+
+/* Isolated local A/V test. Input buffers and index arrays are copied before
+ * the call returns. -100 means a Moonlight session is active; other negative
+ * results are documented in local_test_esplus.h.
+ */
+int ml_engine_local_esplus_test_start(
+    const uint8_t *video_data, size_t video_size,
+    const ml_local_esplus_packet_index *video_index, size_t video_count,
+    const uint8_t *audio_data, size_t audio_size,
+    const ml_local_esplus_packet_index *audio_index, size_t audio_count,
+    int audio_codec, int audio_channels, int requested_output_channels,
+    int audio_sample_rate, int video_source_width, int video_source_height,
+    int surround_upmix_enabled,
+    const uint8_t *audio_codec_data, size_t audio_codec_data_size,
+    ml_audio_playback_mode audio_playback_mode,
+    int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,
+    int legacy_mode_enabled, int game_mode_enabled,
+    int audio_sync_enabled, int video_sync_enabled,
+    int video_x, int video_y, int video_width, int video_height,
+    int viewport_width, int viewport_height);
+void ml_engine_local_esplus_test_stop(void);
+int ml_engine_local_esplus_test_state(void);
+size_t ml_engine_local_esplus_test_get_error(char *buffer, size_t capacity);
 
 #ifdef __cplusplus
 }

@@ -3,14 +3,35 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EMSDK_ROOT="${EMSDK:-/opt/emscripten-release-bundle/emsdk}"
-FFMPEG_VERSION="9.0.2-surround-upmix-v4-libopus"
+FFMPEG_VERSION="9.0.2-surround-upmix-v5-libopus-fixed"
 SOURCE_DIR="$ROOT/ffmpeg"
 WORK_DIR="${FFMPEG_WORK_DIR:-$ROOT/ffmpeg-build}"
 BUILD_SOURCE_DIR="$WORK_DIR/source"
 PREFIX="${FFMPEG_ROOT:-$ROOT/ffmpeg-install}"
 
-test -x "$EMSDK_ROOT/emsdk_env.sh" || test -f "$EMSDK_ROOT/emsdk_env.sh"
-source "$EMSDK_ROOT/emsdk_env.sh" >/dev/null
+if [[ -f "$EMSDK_ROOT/emsdk_env.sh" ]]; then
+  source "$EMSDK_ROOT/emsdk_env.sh" >/dev/null
+elif [[ -x "$EMSDK_ROOT/emsdk" ]]; then
+  eval "$("$EMSDK_ROOT/emsdk" construct_env)"
+else
+  echo "Emscripten SDK environment not found under: $EMSDK_ROOT" >&2
+  exit 1
+fi
+
+mkdir -p "$WORK_DIR/bin"
+if ! command -v em++ >/dev/null 2>&1; then
+  command -v emcc >/dev/null 2>&1 || {
+    echo "Emscripten C compiler emcc is not available after SDK initialization." >&2
+    exit 1
+  }
+  # The Samsung SDK omits the em++ launcher; argv[0] selects C++ mode in emcc.
+  ln -sfn "$(command -v emcc)" "$WORK_DIR/bin/em++"
+fi
+export PATH="$WORK_DIR/bin:$PATH"
+command -v em++ >/dev/null 2>&1 || {
+  echo "Unable to provide the em++ C++ driver using the installed emcc." >&2
+  exit 1
+}
 
 if [[ -s "$PREFIX/.ffmpeg-version" &&
       "$(cat "$PREFIX/.ffmpeg-version")" == "$FFMPEG_VERSION" &&
@@ -18,6 +39,7 @@ if [[ -s "$PREFIX/.ffmpeg-version" &&
       -s "$PREFIX/lib/libavutil.a" &&
       -s "$PREFIX/lib/libswresample.a" &&
       -s "$PREFIX/lib/libavfilter.a" &&
+      -s "$PREFIX/lib/libopus.a" &&
       -s "$PREFIX/include/libavcodec/avcodec.h" &&
       -s "$PREFIX/include/libavfilter/avfilter.h" ]]; then
   echo "FFmpeg $FFMPEG_VERSION is already installed at $PREFIX."
@@ -60,6 +82,7 @@ emconfigure ./configure \
   --enable-static \
   --disable-doc \
   --disable-extra-programs \
+  --enable-fixed-point \
   --disable-intrinsics \
   CFLAGS="-O3 -flto"
 emmake make -j2
@@ -135,7 +158,10 @@ fi
 
 emmake make -j2
 emmake make install-libs install-headers
+# Keep the exact static Opus archive used by FFmpeg available to the final link.
+cp "$OPUS_PREFIX/lib/libopus.a" "$PREFIX/lib/libopus.a"
 
+test -s "$PREFIX/lib/libopus.a"
 test -s "$PREFIX/lib/libavcodec.a"
 test -s "$PREFIX/lib/libavutil.a"
 test -s "$PREFIX/lib/libswresample.a"

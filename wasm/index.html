@@ -92,6 +92,12 @@
 
     </div>
   </div>
+  <div id="settings-transition-overlay" aria-hidden="true">
+    <div id="wasmSpinner" class="mdl-progress mdl-js-progress mdl-progress__indeterminate">
+      <img src="static/res/ic_moonlight_logo.svg" id="wasmSpinnerLogo">
+      <h4 id="wasmSpinnerMessage"></h4>
+    </div>
+  </div>
   <div id="stream-transition-layer" aria-hidden="true">
     <canvas id="stream-transition-frame" width="0" height="0" aria-hidden="true"></canvas>
     <div id="loadingSpinner" class="loading-spinner">
@@ -115,7 +121,7 @@
     <header id="main-header" class="mdl-layout__header">
       <div class="mdl-layout__header-row">
         <button type="button" id="goBackBtn" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" role="link" aria-label="Go back">
-          <i class="navigation-button-icons material-icons">keyboard_arrow_left</i>
+          <i class="navigation-button-icons material-symbols-outlined">keyboard_arrow_left</i>
         </button>
 
         <!-- Header logo and title -->
@@ -126,7 +132,7 @@
         <!-- Navigation bar -->
         <nav class="mdl-navigation">
           <button type="button" id="settingsBtn" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" role="link" aria-label="Settings">
-            <i class="navigation-button-icons material-icons">settings</i>
+            <i class="navigation-button-icons material-symbols-outlined">settings</i>
           </button>
 
           <button type="button" id="refreshHostsBtn" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Rescan Network">
@@ -141,12 +147,16 @@
             <i class="navigation-button-icons material-symbols-outlined">stadia_controller</i>
           </button>
 
+          <button type="button" id="localAudioTestBtn" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" hidden aria-label="Local Sound Test" data-i18n-aria-label="Local Sound Test">
+            <i class="navigation-button-icons material-symbols-outlined">surround_sound</i>
+          </button>
+
           <button type="button" id="supportBtn" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Support">
-            <i class="navigation-button-icons material-icons">help</i>
+            <i class="navigation-button-icons material-symbols-outlined">help</i>
           </button>
 
           <button type="button" id="restoreDefaultsBtn" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Restore Defaults">
-            <i class="navigation-button-icons material-icons">settings_backup_restore</i>
+            <i class="navigation-button-icons material-symbols-outlined">settings_backup_restore</i>
           </button>
 
         </nav>
@@ -793,7 +803,6 @@
             </div>
           </div>
           <div id="advancedSettings" class="settings-options">
-
             <div class="setting-option">
               <label><span data-i18n="Streaming engine">Streaming engine</span>
                 <span class="badge badge-experimental" data-i18n="Experimental">Experimental</span>
@@ -1023,14 +1032,9 @@
       </div>
       <div id="game-grid"></div>
       <div id="listener"></div>
-      <!-- Wasm module placeholder, Wasm gets thrown into here -->
-      <div id="wasmSpinner" class="mdl-progress mdl-js-progress mdl-progress__indeterminate">
-        <img src="static/res/ic_moonlight_logo.svg" id="wasmSpinnerLogo">
-        <h4 id="wasmSpinnerMessage"></h4>
-      </div>
     </main>
   </div>
-  </div>
+    </div>
   <div id="stream-diagnostics-layer">
     <div id="connection-warnings"></div>
     <div id="performance-stats"></div>
@@ -1039,6 +1043,7 @@
   <script defer src="static/js/material.min.js"></script>
   <script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script>
   <script type="text/javascript" src="platform/ambilight.js"></script>
+  <script type="text/javascript" src="platform/tv_audio_diagnostics.js"></script>
   <script type="text/javascript" src="platform/messages.js"></script>
   <script type="text/javascript" src="platform/ui_render_resolution.js"></script>
   <script type="text/javascript" src="platform/i18n.js"></script>
@@ -1047,6 +1052,7 @@
   <script type="text/javascript" src="platform/gamepad.js"></script>
   <script type="text/javascript" src="platform/audio.js"></script>
   <script type="text/javascript" src="platform/wmp_transport.js"></script>
+  <script type="text/javascript" src="platform/local_test_assets.js"></script>
   <script type="text/javascript" src="platform/ambient_waves_webgl.js"></script>
   <script type="text/javascript" src="platform/ambient_bubbles_webgl.js"></script>
   <script type="text/javascript" src="platform/ambient_symbols_webgl.js"></script>
@@ -1062,6 +1068,7 @@
   <script type="text/javascript" src="platform/screensaver.js"></script>
   <script type="text/javascript" src="platform/navigation.js"></script>
   <script type="text/javascript" src="platform/remote_controller.js"></script>
+  <script type="text/javascript" src="platform/local_audio_test_dialog.js"></script>
   <script type="text/javascript" src="static/js/utils.js"></script>
   <!-- Network discovery scripts are loaded on demand after known hosts are checked. -->
   <div id="popup-layer">
@@ -1075,9 +1082,54 @@
     <div id="settingsTooltip" class="mdl-tooltip" for="settingsBtn" data-i18n="Settings">Settings</div>
     <div id="refreshHostsTooltip" class="mdl-tooltip" for="refreshHostsBtn" data-i18n="Rescan Network">Rescan Network</div>
     <div id="gamepadTestTooltip" class="mdl-tooltip" for="gamepadTestBtn" data-i18n="Gamepad Test">Gamepad Test</div>
+    <div id="localAudioTestTooltip" class="mdl-tooltip" for="localAudioTestBtn" data-i18n="Local Sound Test">Local Sound Test</div>
     <div id="regenerateAppImagesTooltip" class="mdl-tooltip" for="regenerateAppImagesBtn" data-i18n="Regenerate app image thumbnails">Regenerate app image thumbnails</div>
     <div id="supportTooltip" class="mdl-tooltip" for="supportBtn" data-i18n="Support">Support</div>
     <div id="restoreDefaultsTooltip" class="mdl-tooltip" for="restoreDefaultsBtn" data-i18n="Restore Defaults">Restore Defaults</div>
+  <div id="localAudioTestOverlay" class="dialog-overlay local-audio-test-overlay">
+    <dialog id="localAudioTestDialog" class="mdl-dialog local-audio-test-dialog">
+      <h3 class="mdl-dialog__title" data-i18n="Sound Test">Sound Test</h3>
+      <div class="mdl-dialog__content local-audio-test-content">
+        <div id="localAudioTestAudioWarning" class="local-audio-test-audio-warning" role="note" hidden>
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          <p data-i18n="The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.">The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.</p>
+        </div>
+        <pre id="localAudioTestError" class="local-audio-test-error" hidden></pre>
+        <div id="localAudioTestVideoSlot" class="local-audio-test-video-slot">
+          <video id="localAudioTestVideo" autoplay poster="static/res/local-audio-test-poster.png" tabindex="-1" aria-hidden="true"></video>
+          <div id="localAudioTestSpinnerOverlay" class="local-audio-test-spinner-overlay" aria-hidden="true" hidden></div>
+          <div id="localAudioTestSpinner" class="local-audio-test-spinner" role="presentation" aria-hidden="true" hidden></div>
+        </div>
+        <div id="localAudioTestInfoPanel" class="local-audio-test-info-panel" hidden>
+          <p class="local-audio-test-instructions" data-i18n="Select the audio format you want to test, then press Play to play it using your current Moonlight settings. Listen to check whether sound is reproduced through all the speakers connected to your TV. If some speakers are silent, adjust your audio settings and repeat the test until you get the correct surround sound output through your soundbar or other external audio device.">Select the audio format you want to test, then press Play to play it using your current Moonlight settings. Listen to check whether sound is reproduced through all the speakers connected to your TV. If some speakers are silent, adjust your audio settings and repeat the test until you get the correct surround sound output through your soundbar or other external audio device.</p>
+        </div>
+        <div class="local-audio-test-track">
+          <div class="local-audio-test-codec-menu">
+            <button type="button" id="selectLocalAudioTestCodec" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="E-AC-3" data-i18n="Dolby Digital Plus (E-AC-3) (5.1)">Dolby Digital Plus (E-AC-3) (5.1)</button>
+            <ul class="localAudioTestCodecMenu mdl-menu mdl-menu--bottom-left mdl-js-menu mdl-js-ripple-effect" for="selectLocalAudioTestCodec">
+              <li class="mdl-menu__item" data-value="E-AC-3" data-i18n="Dolby Digital Plus (E-AC-3) (5.1)">Dolby Digital Plus (E-AC-3) (5.1)</li>
+              <li class="mdl-menu__item" data-value="Opus">Opus (5.1)</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="mdl-dialog__actions">
+        <button type="button" id="localAudioTestInfo" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Information" data-i18n-aria-label="Information" title="Information" data-i18n-title="Information">
+          <i class="material-icons" aria-hidden="true">info_outline</i>
+        </button>
+        <button type="button" id="localAudioTestPlay" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Play" data-i18n-aria-label="Play" title="Play" data-i18n-title="Play">
+          <i class="material-symbols-outlined" aria-hidden="true">play_arrow</i>
+        </button>
+        <button type="button" id="localAudioTestStop" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Stop" data-i18n-aria-label="Stop" title="Stop" data-i18n-title="Stop" disabled>
+          <i class="material-symbols-outlined" aria-hidden="true">stop</i>
+        </button>
+        <button type="button" id="localAudioTestClose" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Close" data-i18n-aria-label="Close" title="Close" data-i18n-title="Close">
+          <i class="material-symbols-outlined" aria-hidden="true">close</i>
+        </button>
+      </div>
+    </dialog>
+  </div>
+
   <div id="addHostDialogOverlay" class="dialog-overlay">
     <dialog id="addHostDialog" class="mdl-dialog">
       <h3 id="addHostDialogTitle" class="mdl-dialog__title" data-i18n="Add Host">Add Host</h3>
@@ -1325,6 +1377,7 @@
         <div id="updateAppDialogText"></div>
       </div>
       <div class="mdl-dialog__actions">
+        <button type="button" id="updateInTvStore" hidden class="mdl-button mdl-js-button mdl-button--raised mdl-button--colored mdl-js-ripple-effect" data-i18n="Update in TV-Store">Update in TV-Store</button>
         <button type="button" id="closeUpdateApp" autofocus class="mdl-button mdl-js-button mdl-button--raised mdl-button--colored mdl-js-ripple-effect" data-i18n="Close">Close</button>
       </div>
     </dialog>

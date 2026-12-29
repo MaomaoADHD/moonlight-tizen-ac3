@@ -1216,7 +1216,7 @@ const Views = {
       items.push('settingsBtn', 'refreshHostsBtn');
       const gamepadTestButton = document.getElementById('gamepadTestBtn');
       if (gamepadTestButton && !gamepadTestButton.hidden) items.push('gamepadTestBtn');
-      items.push('supportBtn');
+      items.push('localAudioTestBtn', 'supportBtn');
       return items;
     }),
     up: function() {},
@@ -2285,6 +2285,28 @@ const Views = {
       unmark(this.view.current());
     },
   },
+  SelectLocalAudioTestCodecMenu: {
+    isActive: () => isPopupMenuActive('selectLocalAudioTestCodec'),
+    view: new ListView(() => document.querySelectorAll('.localAudioTestCodecMenu .mdl-menu__item:not([hidden])')),
+    up: function() { this.view.prevOption(); },
+    down: function() { this.view.nextOption(); },
+    left: function() {},
+    right: function() {},
+    accept: function() {
+      clickElement(this.view.current());
+      closeActiveVisibleMenu();
+      setTimeout(() => focusElement('selectLocalAudioTestCodec'), 250);
+    },
+    back: function() {
+      closePopupMenu('selectLocalAudioTestCodec');
+      closeActiveVisibleMenu();
+      focusElement('selectLocalAudioTestCodec');
+    },
+    press: function() {},
+    switch: function() {},
+    enter: function() { markSelectedMenuItem(this.view, 'selectLocalAudioTestCodec'); },
+    leave: function() { unmark(this.view.current()); },
+  },
   SelectDolbyChannelLayoutMenu: {
     isActive: () => isPopupMenuActive('dolbyChannelLayoutMenu'),
     view: new ListView(() => document.querySelectorAll('.dolbyChannelLayoutMenu .mdl-menu__item:not([hidden])')),
@@ -2672,9 +2694,9 @@ const Views = {
     },
   },
   UpdateMoonlightDialog: {
-    view: new ListView(() => [
-      'closeUpdateApp'
-    ]),
+    view: new ListView(() => Array.from(
+      document.querySelectorAll('#updateAppDialog .mdl-dialog__actions button:not([hidden])')
+    ).map(button => button.id)),
     up: function() {
       const textArea = resolveElement('updateAppDialogContent');
       if (document.activeElement === textArea) {
@@ -2688,7 +2710,7 @@ const Views = {
       if (document.activeElement === textArea) {
         const atBottom = textArea.scrollTop + textArea.clientHeight >= textArea.scrollHeight - 2;
         if (atBottom) {
-          focusElement('closeUpdateApp');
+          focusElement(this.view.current());
         } else {
           textArea.scrollTop = Math.min(
             textArea.scrollHeight - textArea.clientHeight,
@@ -2696,11 +2718,17 @@ const Views = {
           );
         }
       } else {
-        focusElement('closeUpdateApp');
+        focusElement(this.view.current());
       }
     },
-    left: function() {},
-    right: function() {},
+    left: function() {
+      this.view.prev();
+      focusElement(this.view.current());
+    },
+    right: function() {
+      this.view.next();
+      focusElement(this.view.current());
+    },
     accept: function() {
       clickElement(this.view.current());
     },
@@ -2709,17 +2737,18 @@ const Views = {
     },
     press: function() {},
     switch: function() {
-      focusDialogTextOrClose('updateAppDialogContent', 'closeUpdateApp');
+      focusDialogTextOrClose('updateAppDialogContent', this.view.current());
     },
     enter: function() {
       mark(this.view.current());
-      setTimeout(() => focusDialogTextOrClose('updateAppDialogContent', 'closeUpdateApp'), 100);
+      setTimeout(() => focusDialogTextOrClose('updateAppDialogContent', this.view.current()), 100);
     },
     leave: function() {
       unmark(this.view.current());
       setTimeout(() => {
         blurElement('updateAppDialogContent');
-        blurElement('closeUpdateApp');
+        Array.from(document.querySelectorAll('#updateAppDialog .mdl-dialog__actions button'))
+          .forEach(button => blurElement(button.id));
       }, 100);
     },
   },
@@ -2820,7 +2849,7 @@ const Views = {
       if (regenerateButton && !regenerateButton.hidden) items.push('regenerateAppImagesBtn');
       const gamepadTestButton = document.getElementById('gamepadTestBtn');
       if (gamepadTestButton && !gamepadTestButton.hidden) items.push('gamepadTestBtn');
-      items.push('quitRunningAppBtn');
+      items.push('localAudioTestBtn', 'quitRunningAppBtn');
       return items;
     }),
     up: function() {},
@@ -3271,6 +3300,17 @@ const Navigation = (function() {
 var selectedPopupMenuContainer = null;
 var popupMenuSelectionObserver = new MutationObserver(function() {
   var visibleContainer = document.querySelector('.mdl-menu__container.is-visible');
+
+  // The selected menu option is highlighted only while its popup is open.
+  // Otherwise its stale .hovered class can coexist with the newly focused
+  // dialog control (for example, Play in the local sound test).
+  if (selectedPopupMenuContainer && selectedPopupMenuContainer !== visibleContainer) {
+    selectedPopupMenuContainer.querySelectorAll('.mdl-menu__item.' + hoveredClassName)
+      .forEach(function(item) {
+        item.classList.remove(hoveredClassName);
+        item.dispatchEvent(new Event('mouseleave'));
+      });
+  }
   if (!visibleContainer) {
     selectedPopupMenuContainer = null;
     return;

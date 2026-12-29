@@ -95,10 +95,11 @@ def main() -> int:
             "WASM FFmpeg build must include the pan and aresample filters used by EMSS")
     require('"chl_in=stereo:chl_out=%s:lfe=1:win_size=1024:overlap=0.5"' in wasm_filter,
             "EMSS surround graph options differ from the validated autonomous pipeline")
-    require("avfilter_link(source, 0, format, 0)" in wasm_filter and
-            "avfilter_link(format, 0, pan, 0)" in wasm_filter and
-            "avfilter_link(pan, 0, surround, 0)" in wasm_filter,
-            "EMSS filter graph must normalize format, then route source -> FL/FR pan -> surround")
+    require("avfilter_link(source, 0, pan, 0)" in wasm_filter and
+            "avfilter_link(pan, 0, surround, 0)" in wasm_filter and
+            "avfilter_link(source, 0, format, 0)" not in wasm_filter and
+            "avfilter_link(format, 0, pan, 0)" not in wasm_filter,
+            "EMSS filter graph must route source -> FL/FR pan -> surround without an explicit aresample stage")
     candidate_transcoder = function_text(
         candidate_transcoder_source,
         "bool OpusDolbyTranscoder::Transcode(",
@@ -164,8 +165,15 @@ def main() -> int:
     baseline_direct = baseline_decoder[
         baseline_decoder.find("const int maximumSamples = swr_get_out_samples"):
     ]
-    # The only difference in this tail is an explanatory comment; compare
-    # executable lines so comments cannot create a false regression.
+    # Compare only the PCM packet path. The final result-reporting block now
+    # exposes separate filter-applied and request-state outputs; it is not part
+    # of the decoder's sample-processing path being checked against the baseline.
+    candidate_direct = candidate_direct.split(
+        "  // Report two distinct facts:", 1
+    )[0] + "  return true;\\n}\\n"
+    baseline_direct = baseline_direct.split(
+        "  // A valid Opus packet may produce no output yet", 1
+    )[0] + "  return true;\\n}\\n"
     candidate_direct = "\n".join(
         line for line in candidate_direct.splitlines()
         if not line.lstrip().startswith("//")
@@ -188,10 +196,10 @@ def main() -> int:
 
     for path, setter_signature, next_signature in (
         ("wasm/dolby_decoder.cpp",
-         "void DolbySoftwareDecoder::SetUpmixEnabled(",
+         "bool DolbySoftwareDecoder::SetUpmixEnabled(",
          "bool DolbySoftwareDecoder::InitializeOpus("),
         ("wasm/opus_dolby_transcoder.cpp",
-         "void OpusDolbyTranscoder::SetUpmixEnabled(",
+         "bool OpusDolbyTranscoder::SetUpmixEnabled(",
          "bool OpusDolbyTranscoder::Initialize("),
     ):
         source = (ROOT / path).read_text()

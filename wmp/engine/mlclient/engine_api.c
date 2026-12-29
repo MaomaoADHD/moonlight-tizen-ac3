@@ -21,6 +21,7 @@
 #include "mlengine.h"
 #include "mldiag.h"
 #include "mltrace.h"
+#include "wmp_opus_eac3_worker.h"
 
 extern void VidEsplus_FillCallbacks(PDECODER_RENDERER_CALLBACKS cb);
 extern void AudEsplus_FillCallbacks(PAUDIO_RENDERER_CALLBACKS cb);  /* audio_opus.c */
@@ -31,9 +32,6 @@ extern void AudEsplus_SetAudioPlaybackMode(int mode);                 /* audio_o
 extern int AudEsplus_UsesPulseAudio(void);                              /* audio_opus.c */
 extern int AudEsplus_GetActiveAudioCodec(void);
 extern int AudEsplus_GetAudioProcessingRoute(void);
-extern int AudEsplus_GetSurroundUpmixStatus(void);
-extern int AudEsplus_GetSurroundUpmixFailureCode(void);
-extern int AudEsplus_GetSurroundUpmixFailureDiagnostic(int*, int*, int*);
 extern int AudEsplus_SetSurroundUpmixEnabled(int enabled, uint64_t request_id);
 extern uint32_t AudEsplus_TakeOpusSoftwareDecodeAverageUs(void);
 
@@ -361,6 +359,10 @@ static int start_connection(void) {
 }
 
 
+void ml_engine_reveal_video_window(void) {
+  esplus_reveal_window();
+}
+
 void ml_engine_set_performance_stats_enabled(int enabled) {
   esplus_set_performance_stats_enabled(enabled);
   LiSetPerformanceStatsEnabled(enabled != 0);
@@ -404,20 +406,6 @@ void ml_engine_notify_surround_upmix_applied(uint64_t request_id, int enabled, i
       __atomic_load_n(&g_surround_upmix_callback, __ATOMIC_ACQUIRE);
   if (callback && request_id != 0)
     callback(request_id, enabled != 0, success != 0);
-}
-
-int ml_engine_get_surround_upmix_status(void) {
-  return AudEsplus_GetSurroundUpmixStatus();
-}
-
-int ml_engine_get_surround_upmix_failure_code(void) {
-  return AudEsplus_GetSurroundUpmixFailureCode();
-}
-
-int ml_engine_get_surround_upmix_failure_diagnostic(
-    int* failure_code, int* failure_stage, int* failure_av_error) {
-  return AudEsplus_GetSurroundUpmixFailureDiagnostic(
-      failure_code, failure_stage, failure_av_error);
 }
 
 int ml_engine_set_surround_upmix_enabled(int enabled, uint64_t request_id) {
@@ -526,7 +514,11 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   uint32_t host_count, host_min, host_max;
   uint64_t host_total;
   RTP_AUDIO_FEC_STATS audio_fec = {0};
-  if (!out || out->struct_size < (int32_t)sizeof *out) return GS_INVALID;
+  const int32_t out_size = out ? out->struct_size : 0;
+  const int32_t legacy_size = (int32_t)(
+      offsetof(ml_engine_stream_info, video_constraint_flags) +
+      sizeof out->video_constraint_flags);
+  if (!out || out_size < legacy_size) return GS_INVALID;
 
   out->encryption_status = LiGetEncryptionStatus();
   out->video_hdr_active = __atomic_load_n(&esplus_stats.video_hdr_active, __ATOMIC_RELAXED);
@@ -775,6 +767,54 @@ int ml_engine_get_capture_timing_info(ml_engine_capture_timing_info *out) {
 
 int ml_engine_last_error(char *buf, int len) { return mldiag_last(buf, len); }
 
+/* Local fixture dimensions are supplied by the JSON index, not parsed from H.264. */
+int ml_engine_local_esplus_test_start(
+    const uint8_t *video_data, size_t video_size,
+    const ml_local_esplus_packet_index *video_index, size_t video_count,
+    const uint8_t *audio_data, size_t audio_size,
+    const ml_local_esplus_packet_index *audio_index, size_t audio_count,
+    int audio_codec, int audio_channels, int requested_output_channels,
+    int audio_sample_rate, int video_source_width, int video_source_height,
+    int surround_upmix_enabled,
+    const uint8_t *audio_codec_data, size_t audio_codec_data_size,
+    ml_audio_playback_mode audio_playback_mode,
+    int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,
+    int legacy_mode_enabled, int game_mode_enabled,
+    int audio_sync_enabled, int video_sync_enabled,
+    int video_x, int video_y, int video_width, int video_height,
+    int viewport_width, int viewport_height)
+{
+  if (__atomic_load_n(&g_running, __ATOMIC_ACQUIRE) ||
+      __atomic_load_n(&g_started, __ATOMIC_ACQUIRE))
+    return -100; /* Never compete with a real Moonlight session. */
+  return ml_local_esplus_test_start(
+      video_data, video_size, video_index, video_count,
+      audio_data, audio_size, audio_index, audio_count,
+      audio_codec, audio_channels, requested_output_channels, audio_sample_rate,
+      video_source_width, video_source_height, surround_upmix_enabled,
+      audio_codec_data, audio_codec_data_size, audio_playback_mode,
+      dolby_passthrough_enabled, dolby_channel_layout,
+      legacy_mode_enabled, game_mode_enabled,
+      audio_sync_enabled, video_sync_enabled,
+      video_x, video_y, video_width, video_height,
+      viewport_width, viewport_height);
+}
+
+void ml_engine_local_esplus_test_stop(void)
+{
+  ml_local_esplus_test_stop();
+}
+
+int ml_engine_local_esplus_test_state(void)
+{
+  return ml_local_esplus_test_state();
+}
+
+size_t ml_engine_local_esplus_test_get_error(char *buffer, size_t capacity)
+{
+  return ml_local_esplus_test_get_error(buffer, capacity);
+}
+
 int ml_engine_running(void) {   /* polled every 500 ms by the host: trace only changes */
   static int last = -1; int r = __atomic_load_n(&g_running, __ATOMIC_ACQUIRE);
   if (r != last) { MLT("ml_engine_running -> %d", r); last = r; }
@@ -791,6 +831,8 @@ void ml_engine_wait(void) {
 }
 
 void ml_engine_stop(void) {
+  /* Never unload the native image while the isolated ESPlus test worker remains alive. */
+  ml_local_esplus_test_stop();
   __atomic_store_n(&g_video_ready_latched, 0, __ATOMIC_RELEASE);
   ml_engine_set_performance_stats_enabled(0);
   MLT("ml_engine_stop phase=begin started=%d reason=host_stop_request", g_started);
@@ -841,6 +883,14 @@ static int start_session_impl(const char *host, int width, int height, int fps, 
                               int game_mode, int audio_sync_enabled, int video_sync_enabled, int legacy_mode_enabled) {
   MLT("ml_engine_start_session legacy_mode=%d game_mode=%d audio_sync_enabled=%d video_sync_enabled=%d",
       legacy_mode_enabled != 0, game_mode != 0, audio_sync_enabled != 0, video_sync_enabled != 0);
+  {
+    int local_test_state = ml_local_esplus_test_state();
+    if (local_test_state == 1 || local_test_state == 2 || local_test_state == 3) {
+      MLT("ml_engine_start_session rejected: isolated ESPlus test is active state=%d",
+          local_test_state);
+      return GS_INVALID;
+    }
+  }
   MLT("ml_engine_start_session host=%s %dx%d@%d %dkbps rikey=%s rikeyid=%d appver=%s gfever=%s rtsp=%s scm=%d codec=%s hdr=%d audio=%s full_range=%d audio_enabled=%d",
       host ? "(configured)" : "(null)", width, height, fps, bitrate_kbps, rikey_hex ? "(set)" : "(null)",
       rikeyid, app_version ? app_version : "(null)", gfe_version ? gfe_version : "(null)",

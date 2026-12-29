@@ -22,7 +22,7 @@ public:
   OpusDolbyTranscoder& operator=(const OpusDolbyTranscoder&) = delete;
 
   bool Initialize(const void* opusConfiguration, int outputChannels,
-    bool useBackSurround, bool eac3);
+    bool useBackSurround, bool eac3, uint16_t preSkipSamples = 0);
   void SetUpmixEnabled(bool enabled);
 #ifdef MOONLIGHT_UPMIX_TESTING
   int GetTestLastTranscodeFailureStage() const { return m_TestLastTranscodeFailureStage; }
@@ -44,7 +44,8 @@ public:
   }
 #endif
   bool Transcode(const uint8_t* data, int size,
-    std::vector<std::vector<uint8_t>>& encodedPackets, bool collectStats);
+    std::vector<std::vector<uint8_t>>& encodedPackets, bool collectStats,
+    uint32_t skipSamples = 0, uint32_t discardPaddingSamples = 0);
   void Cleanup();
   double GetAverageProcessingLatencyMs() const;
   int GetOutputFrameSamples() const;
@@ -138,6 +139,7 @@ private:
   std::atomic<uint32_t> m_UpmixFailureCount{0};
   uint64_t m_ChannelLayout = 0;
   int m_Channels = 0;
+  int m_InputChannels = 0;
   int m_InputSampleFormat = -1;
   int64_t m_NextEncoderPts = 0;
   std::atomic<uint64_t> m_ProcessingTimeNs{0};
@@ -162,7 +164,13 @@ private:
 extern "C" {
 #endif
 int opus_eac3_transcoder_init(const void* opus_configuration, int channels);
+int opus_eac3_transcoder_init_with_preskip(const void* opus_configuration,
+    int output_channels, uint16_t pre_skip_samples);
 int opus_eac3_transcoder_process(const uint8_t* data, int size, int collect_stats,
+    const uint8_t** packet_data, int* packet_sizes,
+    int packet_capacity, int* packet_count);
+int opus_eac3_transcoder_process_with_trim(const uint8_t* data, int size,
+    int collect_stats, uint32_t skip_samples, uint32_t discard_padding_samples,
     const uint8_t** packet_data, int* packet_sizes,
     int packet_capacity, int* packet_count);
 int opus_eac3_transcoder_frame_samples(void);

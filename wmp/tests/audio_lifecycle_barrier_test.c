@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "esplus_player.h"
+#include "../engine/mlclient/shared_av_scheduler.h"
 
 extern int __real_pthread_mutex_lock(pthread_mutex_t *mutex);
 extern int __real_pthread_mutex_unlock(pthread_mutex_t *mutex);
@@ -245,6 +246,7 @@ int esplus_opus_fallback_ready(void) { return 0; }
 void LiReportVideoRendererError(void) {}
 /* The lifecycle harness does not link the video feed implementation. */
 void VidEsplus_NotifyVideoReady(void) {}
+void VidEsplus_NotifyAudioQueued(void) {}
 
 #include "../engine/mlclient/dolby_pcm_decoder.h"
 #include "../engine/mlclient/engine_pulseaudio.h"
@@ -252,6 +254,7 @@ void VidEsplus_NotifyVideoReady(void) {}
 #include "../engine/mlclient/mlengine.h"
 
 int dolby_pcm_decoder_set_upmix_enabled(int enabled) { (void)enabled; return 0; }
+int wmp_opus_eac3_worker_set_upmix_enabled(int enabled) { (void)enabled; return 0; }
 int dolby_pcm_decoder_init_opus(const void *config, int channels)
 { (void)config; (void)channels; return -1; }
 int dolby_pcm_decoder_init_pulseaudio(int eac3, int channels, int rate)
@@ -272,6 +275,7 @@ void ml_engine_notify_surround_upmix_applied(uint64_t request_id, int enabled, i
     g_upmix_notify_enabled = enabled;
     g_upmix_notify_success = success;
 }
+
 
 #include "../engine/mlclient/audio_opus.c"
 
@@ -309,6 +313,27 @@ int real_esplus_opus_fallback_ready_unused(void);
 #include "../engine/mlclient/esplus_player.c"
 #undef esplus_opus_fallback_ready
 #undef esplus_audio_preroll_record
+
+static bool test_shared_av_scheduler_selection(void)
+{
+    if (wmp_av_scheduler_select(0, 0, 0, 0, 0) != WMP_AV_SCHEDULER_NONE)
+        return false;
+    if (wmp_av_scheduler_select(1, 100, 0, 0, 0) != WMP_AV_SCHEDULER_AUDIO)
+        return false;
+    if (wmp_av_scheduler_select(0, 0, 0, 1, 100) != WMP_AV_SCHEDULER_VIDEO)
+        return false;
+    if (wmp_av_scheduler_select(1, 90, 0, 1, 100) != WMP_AV_SCHEDULER_AUDIO)
+        return false;
+    if (wmp_av_scheduler_select(1, 110, 0, 1, 100) != WMP_AV_SCHEDULER_VIDEO)
+        return false;
+    if (wmp_av_scheduler_select(1, 100, 0, 1, 100) != WMP_AV_SCHEDULER_VIDEO)
+        return false;
+    if (wmp_av_scheduler_select(1, 10, 1, 1, 100) != WMP_AV_SCHEDULER_VIDEO)
+        return false;
+    if (wmp_av_scheduler_select(1, 10, 1, 0, 0) != WMP_AV_SCHEDULER_NONE)
+        return false;
+    return true;
+}
 
 static bool check_tracker_clean(bool *saw_ordered_pair)
 {
@@ -393,6 +418,27 @@ static bool run_smoke_check(void)
 }
 
 
+/* The lifecycle harness does not link the native transcode worker. */
+int wmp_opus_eac3_worker_submit(const uint8_t *data, int size,
+                                int collect_stats, uint64_t generation)
+{
+    (void)data;
+    (void)size;
+    (void)collect_stats;
+    (void)generation;
+    return -1;
+}
+void wmp_opus_eac3_worker_stop(void) {}
+int wmp_opus_eac3_worker_get_upmix_failure_diagnostic(
+    int *failure_code, int *failure_stage, int *failure_av_error)
+{
+    (void)failure_code;
+    (void)failure_stage;
+    (void)failure_av_error;
+    return -1;
+}
+uint32_t wmp_opus_eac3_worker_average_latency_us(void) { return 0; }
+
 /* External dependencies are deliberately stubbed at the test boundary. */
 /* Upmix failure getters are healthy-session stubs for this lifecycle-only harness. */
 int opus_eac3_transcoder_process(const uint8_t *data, int size, int collect_stats,
@@ -420,12 +466,6 @@ int opus_eac3_transcoder_get_upmix_failure_diagnostic(
     return 0;
 }
 uint32_t opus_eac3_transcoder_average_latency_us(void) { return 0; }
-int opus_multistream_decode(OpusMSDecoder *st, const unsigned char *data,
-    opus_int32 len, opus_int16 *pcm, int frame_size, int decode_fec)
-{
-    (void)st; (void)data; (void)len; (void)pcm; (void)frame_size; (void)decode_fec;
-    return -1;
-}
 wmp_esplus_call_result_t wmp_esplus_adapter_start(wmp_esplus_adapter_t *adapter)
 {
     wmp_esplus_call_result_t r = { WMP_ESPLUS_CALL_SUCCESS, 0 };
@@ -473,7 +513,6 @@ int dolby_pcm_decoder_process(const uint8_t *data, int size, int stats,
 }
 uint32_t dolby_pcm_decoder_average_latency_us(void) { return 0; }
 void dolby_pcm_decoder_cleanup(void) {}
-void opus_multistream_decoder_destroy(OpusMSDecoder *st) { (void)st; }
 
 static void gate_reset(bool block)
 {
@@ -1016,13 +1055,16 @@ static bool test_audio_pending_duration_limit(void)
 {
     uint8_t payload[4] = { 1, 2, 3, 4 };
     wmp_esplus_packet_t packet;
-    audio_pending_packet_t *saved_head, *saved_tail;
+    audio_pending_packet_t *saved_head, *saved_tail, *saved_overflow;
     unsigned saved_count;
     size_t saved_bytes;
     uint64_t saved_duration, saved_rebase_pts;
     int saved_pts_initialized, saved_pts_rebase_to_clock;
     uint8_t *large_payload = NULL;
     bool ok = true;
+    int (*saved_upmix_setter)(int) = __atomic_load_n(&s_ffmpeg_upmix_setter, __ATOMIC_ACQUIRE);
+    int saved_ffmpeg_input_channels = __atomic_load_n(&s_ffmpeg_input_channels, __ATOMIC_RELAXED);
+    int saved_ffmpeg_output_channels = __atomic_load_n(&s_ffmpeg_output_channels, __ATOMIC_RELAXED);
 
     memset(&packet, 0, sizeof(packet));
     packet.type = WMP_ESPLUS_STREAM_AUDIO;
@@ -1033,6 +1075,7 @@ static bool test_audio_pending_duration_limit(void)
     pthread_mutex_lock(&s_audio_pending_lock);
     saved_head = s_audio_pending_head;
     saved_tail = s_audio_pending_tail;
+    saved_overflow = s_audio_pending_overflow;
     saved_count = s_audio_pending_count;
     saved_bytes = s_audio_pending_bytes;
     saved_duration = s_audio_pending_duration_ns;
@@ -1040,6 +1083,7 @@ static bool test_audio_pending_duration_limit(void)
     saved_pts_initialized = s_audio_pending_pts_initialized;
     saved_pts_rebase_to_clock = s_audio_pending_pts_rebase_to_clock;
     s_audio_pending_head = s_audio_pending_tail = NULL;
+    s_audio_pending_overflow = NULL;
     s_audio_pending_count = 0;
     s_audio_pending_bytes = 0;
     s_audio_pending_duration_ns = 0;
@@ -1047,6 +1091,25 @@ static bool test_audio_pending_duration_limit(void)
     s_audio_pending_pts_initialized = 0;
     s_audio_pending_pts_rebase_to_clock = 0;
     pthread_mutex_unlock(&s_audio_pending_lock);
+
+    audio_clear_ffmpeg_conversion();
+    ok = ok && audio_pending_max_duration_ns() == 100000000ull;
+    audio_publish_ffmpeg_conversion(2, 6, audio_set_opus_eac3_upmix);
+    ok = ok && audio_pending_max_duration_ns() == 200000000ull;
+    packet.duration_ns = 150000000ull;
+    pthread_mutex_lock(&s_audio_pending_lock);
+    ok = ok && audio_pending_enqueue_locked(&packet, 1) == 0 &&
+         s_audio_pending_duration_ns == 150000000ull;
+    pthread_mutex_unlock(&s_audio_pending_lock);
+    audio_pending_clear("ffmpeg_duration_limit_test", 1);
+
+    audio_clear_ffmpeg_conversion();
+    ok = ok && audio_pending_max_duration_ns() == 100000000ull;
+    pthread_mutex_lock(&s_audio_pending_lock);
+    ok = ok && audio_pending_enqueue_locked(&packet, 1) != 0 &&
+         s_audio_pending_duration_ns == 0;
+    pthread_mutex_unlock(&s_audio_pending_lock);
+    packet.duration_ns = 500000ull;
 
     /* 129 half-millisecond packets exceed the former fixed 128-packet cap. */
     for (unsigned i = 0; i < 129; ++i) {
@@ -1060,15 +1123,15 @@ static bool test_audio_pending_duration_limit(void)
          s_audio_pending_duration_ns == 64500000ull;
     packet.duration_ns = 35500000ull;
     ok = ok && audio_pending_enqueue_locked(&packet, 1) == 0 &&
-         s_audio_pending_duration_ns == AUDIO_PENDING_MAX_DURATION_NS;
+         s_audio_pending_duration_ns == audio_pending_max_duration_ns();
     packet.duration_ns = 1ull;
     ok = ok && audio_pending_enqueue_locked(&packet, 1) != 0 &&
-         s_audio_pending_duration_ns == AUDIO_PENDING_MAX_DURATION_NS;
+         s_audio_pending_duration_ns == audio_pending_max_duration_ns();
     audio_pending_pop_locked();
     ok = ok && s_audio_pending_duration_ns == 99500000ull;
     packet.duration_ns = 500000ull;
     ok = ok && audio_pending_enqueue_locked(&packet, 1) == 0 &&
-         s_audio_pending_duration_ns == AUDIO_PENDING_MAX_DURATION_NS;
+         s_audio_pending_duration_ns == audio_pending_max_duration_ns();
     pthread_mutex_unlock(&s_audio_pending_lock);
 
     audio_pending_clear("duration_limit_test", 1);
@@ -1096,13 +1159,14 @@ static bool test_audio_pending_duration_limit(void)
     packet.duration_ns = 0;
     pthread_mutex_lock(&s_audio_pending_lock);
     ok = ok && audio_pending_enqueue_locked(&packet, 1) != 0;
-    packet.duration_ns = AUDIO_PENDING_MAX_DURATION_NS + 1ull;
+    packet.duration_ns = audio_pending_max_duration_ns() + 1ull;
     ok = ok && audio_pending_enqueue_locked(&packet, 1) != 0;
     pthread_mutex_unlock(&s_audio_pending_lock);
 
     pthread_mutex_lock(&s_audio_pending_lock);
     s_audio_pending_head = saved_head;
     s_audio_pending_tail = saved_tail;
+    s_audio_pending_overflow = saved_overflow;
     s_audio_pending_count = saved_count;
     s_audio_pending_bytes = saved_bytes;
     s_audio_pending_duration_ns = saved_duration;
@@ -1110,6 +1174,12 @@ static bool test_audio_pending_duration_limit(void)
     s_audio_pending_pts_initialized = saved_pts_initialized;
     s_audio_pending_pts_rebase_to_clock = saved_pts_rebase_to_clock;
     pthread_mutex_unlock(&s_audio_pending_lock);
+    if (saved_upmix_setter != NULL) {
+        audio_publish_ffmpeg_conversion(saved_ffmpeg_input_channels,
+            saved_ffmpeg_output_channels, saved_upmix_setter);
+    } else {
+        audio_clear_ffmpeg_conversion();
+    }
     return ok;
 }
 
@@ -1202,6 +1272,7 @@ static bool test_surround_upmix_failed_status(void)
     __atomic_store_n(&s_surround_upmix_request_id, 0, __ATOMIC_RELEASE);
 
     status = AudEsplus_GetSurroundUpmixStatus();
+    audio_clear_ffmpeg_conversion();
     ok = status == 17 &&
          AudEsplus_GetSurroundUpmixFailureCode() == 7 &&
          AudEsplus_GetSurroundUpmixFailureDiagnostic(
@@ -1239,6 +1310,10 @@ static bool run_concurrency_suite(void)
         return false;
     }
     bool ok = true;
+    if (!test_shared_av_scheduler_selection()) {
+        fprintf(stderr, "Shared A/V scheduler selection failed\n");
+        ok = false;
+    }
     if (!test_audio_pending_duration_limit()) { fprintf(stderr, "Audio pending duration limit failed\\n"); ok = false; }
     if (!test_metadata_callback_pairs_balance()) { fprintf(stderr, "Metadata callback pairs did not balance\n"); ok = false; }
     if (!test_begin_waits_for_producer()) { fprintf(stderr, "Begin did not drain producer\n"); ok = false; }

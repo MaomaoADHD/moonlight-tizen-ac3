@@ -19,7 +19,7 @@ function remoteControllerHandler(e) {
 
   // In native-engine mode the WASM input loop does not own the stream.
   // Forward TV remote navigation keys directly to Moonlight Common C instead.
-  if (isInGame === true && isDialogOpen !== true && window._activeStreamingEngine === 'ESPLUSPLAYER' &&
+  if (window._streamTransitionHiddenForSession === true && isDialogOpen !== true && window._activeStreamingEngine === 'ESPLUSPLAYER' &&
       window.ESPlusPlayerTransport &&
       typeof window.ESPlusPlayerTransport.sendKey === 'function') {
     let virtualKey = 0;
@@ -73,9 +73,18 @@ function remoteControllerHandler(e) {
     case tvKey.KEY_PLAY_PAUSE:
     case tvKey.KEY_PAUSE:
     case tvKey.KEY_PLAY:
-      // Use the registered Tizen remote-controller events for media keys.
-      if (isInGame || (typeof window.isNativeStreamingEngineActive === 'function' &&
-          window.isNativeStreamingEngineActive())) {
+      // The local sound-test dialog owns its own playback action. Handle it before
+      // the streaming-menu path so this key never changes a streaming session.
+      if (window.MoonlightLocalAudioTestDialog &&
+          typeof window.MoonlightLocalAudioTestDialog.isOpen === 'function' &&
+          window.MoonlightLocalAudioTestDialog.isOpen()) {
+        e.preventDefault();
+        window.MoonlightLocalAudioTestDialog.play();
+        break;
+      }
+      // Special streaming controls are enabled only after the startup transition
+      // has fully disappeared, and are disabled as soon as the closing transition begins.
+      if (window._streamTransitionHiddenForSession === true) {
         e.preventDefault();
         toggleStreamMenuDialog();
       }
@@ -102,7 +111,7 @@ function remoteControllerHandler(e) {
       break;
     case tvKey.KEY_RED:
       // Terminate the connection
-      if (isInGame === true) {
+      if (window._streamTransitionHiddenForSession === true) {
         requestManualStreamStop();
       }
       break;
