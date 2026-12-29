@@ -1384,7 +1384,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     if ((s_audio_playback_mode == ML_ENGINE_AUDIO_PLAYBACK_DIRECT ||
          s_audio_playback_mode == ML_ENGINE_AUDIO_PLAYBACK_MOONLIGHT_PCM) &&
         !s_dolby && s_dolby_passthrough_enabled) {
-        if (wmp_opus_eac3_worker_start(config, s_channel_count, 0) != 0) {
+        if (wmp_opus_eac3_worker_start(config, s_channel_count) != 0) {
             ALOG("Cannot adapt the host Opus fallback to E-AC-3 for %d channels; refusing an Opus output while Dolby is requested\n",
                  s_channel_count);
             esplus_audio_registration_complete(0);
