@@ -39,8 +39,6 @@ public:
         m_Control(std::move(control)) {}
 
   bool Initialize() override {
-    m_SourceArrivedAt = {};
-    m_HaveSourceArrival = false;
     try {
       m_Initialized = m_Transcoder.Initialize(
           &m_Opus, m_OutputChannels, true, true, 0);
@@ -77,9 +75,6 @@ public:
       return false;
     }
 
-    if (!m_HaveSourceArrival) {
-      m_SourceArrivedAt = input.arrivedAt;
-      m_HaveSourceArrival = true;
     }
 
     const bool applyUpmix =
@@ -139,8 +134,6 @@ public:
         packet.data = std::move(encoded);
         packet.durationUs = durationUs;
         packet.generation = input.generation;
-        packet.producedAt = AudioTranscodeWorker::Clock::now();
-        packet.sourceArrivedAt = m_SourceArrivedAt;
         output.push_back(std::move(packet));
       }
     } catch (...) {
@@ -148,7 +141,6 @@ public:
       wmp_audio_transcode_failed();
       return false;
     }
-    if (!output.empty()) m_SourceArrivedAt = input.arrivedAt;
     if (requestId != 0)
       CompleteRequest(requestId,
           m_Control->failureCode.load(std::memory_order_acquire) == 0);
@@ -158,8 +150,6 @@ public:
   void Cleanup() override {
     m_Transcoder.Cleanup();
     m_Initialized = false;
-    m_SourceArrivedAt = {};
-    m_HaveSourceArrival = false;
     PublishDiagnostics();
   }
 
@@ -200,8 +190,6 @@ private:
   int m_OutputChannels = 0;
   std::shared_ptr<Control> m_Control;
   OpusDolbyTranscoder m_Transcoder;
-  AudioTranscodeWorker::Clock::time_point m_SourceArrivedAt{};
-  bool m_HaveSourceArrival = false;
   bool m_Initialized = false;
   bool m_HasInitializedBefore = false;
 };
