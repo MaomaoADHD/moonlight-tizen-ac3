@@ -3693,7 +3693,7 @@ function hostMenuDialog(host) {
       'data-i18n': 'Refresh apps',
       text: t('Refresh apps'),
       icon: 'refresh',
-      disabled: !host.online,
+      disabled: !host.online || !host.paired,
       action: function() {
         // Refresh the list of apps for the target host
         snackbarLogLong('Refreshing the list of %1$s applications...', host.hostname);
