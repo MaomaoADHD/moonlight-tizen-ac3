@@ -125,9 +125,9 @@ int main() {
   assert(state->initialize == state->destroy);
   assert(!worker.Start());
 
-  // Utilization measures only outstanding work: while Process() is active,
-  // the timestamp is visible without taking the worker mutex; once processing
-  // finishes and delivery completes, the worker reports idle.
+  // Utilization measures queued backlog, not the age or duration of the
+  // packet currently being processed. The active packet still consumes one
+  // admission slot, reducing the queue capacity by one.
   std::atomic<bool> measuredProcessEntered{false}, releaseMeasuredProcess{false};
   class MeasuredDelayProcessor final : public AudioTranscodeProcessor {
   public:
@@ -162,11 +162,13 @@ int main() {
   assert(measuredWorker.Start());
   assert(measuredWorker.Submit(MakeInput(50)));
   assert(WaitUntil([&] { return measuredProcessEntered.load(std::memory_order_acquire); }));
-  std::this_thread::sleep_for(10ms);
-  const int activeUtilization = measuredWorker.GetBufferUtilizationPercent();
-  assert(activeUtilization > 0 && activeUtilization < 100);
+  assert(measuredWorker.GetBufferUtilizationPercent() == 0);
+  assert(measuredWorker.Submit(MakeInput(51)));
+  assert(measuredWorker.Submit(MakeInput(52)));
+  const int queuedUtilization = measuredWorker.GetBufferUtilizationPercent();
+  assert(queuedUtilization == 50);
   releaseMeasuredProcess.store(true, std::memory_order_release);
-  assert(WaitUntil([&] { return measuredDelivered.load(std::memory_order_acquire); }));
+  assert(WaitUntil([&] { return measuredWorker.GetStatistics().inputProcessed == 3; }));
   assert(measuredWorker.GetBufferUtilizationPercent() == 0);
   measuredWorker.Stop();
   measuredWorker.WaitForRetirement();
@@ -215,7 +217,7 @@ int main() {
   }
   std::this_thread::sleep_for(10ms);
   const int queuedUtilization = saturationWorker.GetBufferUtilizationPercent();
-  assert(queuedUtilization > 0 && queuedUtilization < 100);
+  assert(queuedUtilization == 100);
   assert(saturationWorker.GetStatistics().inputDroppedCapacity == 6);
   releaseDelivery.store(true, std::memory_order_release);
   assert(WaitUntil([&] { return saturationState->delivered.load() == 3; }));
