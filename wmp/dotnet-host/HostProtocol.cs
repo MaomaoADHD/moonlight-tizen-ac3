@@ -170,7 +170,7 @@ namespace MoonlightWmpHost
         internal static void NativeSurroundUpmixStatusChanged(int status)
         {
             // This native callback runs on the audio thread. Capture the volatile
-            // session identity and queue the MessagePort work; never take Gate here.
+            // session identity and enqueue; MessagePort work runs on one worker.
             string appId = _activeSessionAppId;
             string remotePort = _activeSessionRemotePort;
             uint sessionId = _activeSessionId;
@@ -181,29 +181,47 @@ namespace MoonlightWmpHost
                 AppId = appId, RemotePort = remotePort,
                 SessionId = sessionId, Status = status & 3
             };
-            ThreadPool.QueueUserWorkItem(delegate(object state)
+            lock (SurroundUpmixStatusDispatchGate)
             {
-                var message = (SurroundUpmixStatusMessage)state;
-                try
+                SurroundUpmixStatusMessages.Enqueue(update);
+                if (_surroundUpmixStatusDispatchScheduled) return;
+                _surroundUpmixStatusDispatchScheduled = true;
+                ThreadPool.QueueUserWorkItem(delegate
                 {
-                    lock (Gate)
+                    while (true)
                     {
-                        if (_activeSessionId != message.SessionId ||
-                            _activeSessionAppId != message.AppId ||
-                            _activeSessionRemotePort != message.RemotePort ||
-                            _lastSurroundUpmixAvailabilityStatus == message.Status)
-                            return;
-                        _lastSurroundUpmixAvailabilityStatus = message.Status;
+                        SurroundUpmixStatusMessage message;
+                        lock (SurroundUpmixStatusDispatchGate)
+                        {
+                            if (SurroundUpmixStatusMessages.Count == 0)
+                            {
+                                _surroundUpmixStatusDispatchScheduled = false;
+                                return;
+                            }
+                            message = SurroundUpmixStatusMessages.Dequeue();
+                        }
+                        try
+                        {
+                            lock (Gate)
+                            {
+                                if (_activeSessionId != message.SessionId ||
+                                    _activeSessionAppId != message.AppId ||
+                                    _activeSessionRemotePort != message.RemotePort ||
+                                    _lastSurroundUpmixAvailabilityStatus == message.Status)
+                                    continue;
+                                _lastSurroundUpmixAvailabilityStatus = message.Status;
+                            }
+                            Event(message.AppId, message.RemotePort,
+                                "SurroundUpmixStatusMsg: " +
+                                message.Status.ToString(CultureInfo.InvariantCulture), null);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Error("WMP surround upmix status dispatch failed: " + ex.Message);
+                        }
                     }
-                    Event(message.AppId, message.RemotePort,
-                        "SurroundUpmixStatusMsg: " +
-                        message.Status.ToString(CultureInfo.InvariantCulture), null);
-                }
-                catch (Exception ex)
-                {
-                    Log.Error("WMP surround upmix status dispatch failed: " + ex.Message);
-                }
-            }, update);
+                });
+            }
         }
 
         private static void OnNetworkTestProgress(IntPtr progressPointer, IntPtr userdata)
@@ -396,6 +414,10 @@ namespace MoonlightWmpHost
             internal uint SessionId;
             internal int Status;
         }
+        private static readonly object SurroundUpmixStatusDispatchGate = new object();
+        private static readonly Queue<SurroundUpmixStatusMessage> SurroundUpmixStatusMessages =
+            new Queue<SurroundUpmixStatusMessage>();
+        private static bool _surroundUpmixStatusDispatchScheduled;
 
         // Native callbacks only enqueue bounded records. This file is written by
         // the managed diagnostic dispatcher, never from a packet/native callback.
