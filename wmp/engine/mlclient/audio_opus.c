@@ -28,8 +28,6 @@ int AudEsplus_GetSurroundUpmixStatus(void);
 
 #define ALOG(...) fprintf(stderr, "[audio] " __VA_ARGS__)
 #define DOLBY_SAMPLE_RATE 48000u
-/* Session age budget; the worker derives packet capacity from negotiated Opus duration. */
-#define AUDIO_TRANSCODE_MAX_AGE_US 500000u
 
 static int s_sample_rate = 48000;
 static int s_channel_count;
@@ -1380,7 +1378,7 @@ static int ar_init(int audioConfig, const POPUS_MULTISTREAM_CONFIGURATION config
     if ((s_audio_playback_mode == ML_ENGINE_AUDIO_PLAYBACK_DIRECT ||
          s_audio_playback_mode == ML_ENGINE_AUDIO_PLAYBACK_MOONLIGHT_PCM) &&
         !s_dolby && s_dolby_passthrough_enabled) {
-        if (wmp_opus_eac3_worker_start(config, s_channel_count, AUDIO_TRANSCODE_MAX_AGE_US) != 0) {
+        if (wmp_opus_eac3_worker_start(config, s_channel_count, 0) != 0) {
             ALOG("Cannot adapt the host Opus fallback to E-AC-3 for %d channels; refusing an Opus output while Dolby is requested\n",
                  s_channel_count);
             esplus_audio_registration_complete(0);
