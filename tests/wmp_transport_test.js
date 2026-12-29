@@ -770,8 +770,8 @@ assert.ok(ffmpegPcmWorker.includes('const bool appended = AppendAudioPacket(') &
   ffmpegPcmWorker.includes('&resources->track, packet, resources, outputBytes);') &&
   ffmpegPcmWorker.includes('return appended && context->IsValid();') &&
   emssPlayer.includes('const bool audioTranscoding = audioEnabled && audioTrackRegistered &&') &&
-  emssPlayer.includes('const float audioBitrate = audioTranscoding\\n      ? stats.receivedAudioOutputBitrateKbps : stats.receivedAudioBitrateKbps;') &&
-  emssPlayer.includes('append("Audio input: %s (%.0f kbps)\\\\n"'),
+  emssPlayer.includes('const float audioBitrate = audioTranscoding\n      ? stats.receivedAudioOutputBitrateKbps : stats.receivedAudioBitrateKbps;') &&
+  emssPlayer.includes('append("Audio input: %s (%.0f kbps)\\n"'),
   'EMSS must report the input codec and incoming bitrate, and count FFmpeg output only when EMSS accepts or retains the packet');
 assert.ok(esplusPlayer.includes('case WMP_ESPLUS_AUDIO_MIME_EAC3: registered_codec = 3;') &&
   esplusPlayer.includes('case WMP_ESPLUS_AUDIO_MIME_PCM_S16LE: registered_codec = 4;'),
