@@ -1098,15 +1098,15 @@ static bool test_audio_pending_duration_limit(void)
          s_audio_pending_duration_ns == 64500000ull;
     packet.duration_ns = 35500000ull;
     ok = ok && audio_pending_enqueue_locked(&packet, 1) == 0 &&
-         s_audio_pending_duration_ns == AUDIO_PENDING_MAX_DURATION_NS;
+         s_audio_pending_duration_ns == audio_pending_max_duration_ns();
     packet.duration_ns = 1ull;
     ok = ok && audio_pending_enqueue_locked(&packet, 1) != 0 &&
-         s_audio_pending_duration_ns == AUDIO_PENDING_MAX_DURATION_NS;
+         s_audio_pending_duration_ns == audio_pending_max_duration_ns();
     audio_pending_pop_locked();
     ok = ok && s_audio_pending_duration_ns == 99500000ull;
     packet.duration_ns = 500000ull;
     ok = ok && audio_pending_enqueue_locked(&packet, 1) == 0 &&
-         s_audio_pending_duration_ns == AUDIO_PENDING_MAX_DURATION_NS;
+         s_audio_pending_duration_ns == audio_pending_max_duration_ns();
     pthread_mutex_unlock(&s_audio_pending_lock);
 
     audio_pending_clear("duration_limit_test", 1);
@@ -1134,7 +1134,7 @@ static bool test_audio_pending_duration_limit(void)
     packet.duration_ns = 0;
     pthread_mutex_lock(&s_audio_pending_lock);
     ok = ok && audio_pending_enqueue_locked(&packet, 1) != 0;
-    packet.duration_ns = AUDIO_PENDING_MAX_DURATION_NS + 1ull;
+    packet.duration_ns = audio_pending_max_duration_ns() + 1ull;
     ok = ok && audio_pending_enqueue_locked(&packet, 1) != 0;
     pthread_mutex_unlock(&s_audio_pending_lock);
 
