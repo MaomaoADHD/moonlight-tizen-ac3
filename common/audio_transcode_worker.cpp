@@ -35,17 +35,19 @@ void AudioTranscodeWorker::Stop() {
   if (!state) return;
 
   std::unique_ptr<AudioTranscodeProcessor> processor;
-  Delivery delivery;
   Retirement retirement;
   Statistics statistics;
   {
     std::unique_lock<std::mutex> lock(state->mutex);
     state->accepting = false;
     state->changed.wait(lock, [&] { return !state->processing; });
-    if (state->retired) return;
+    if (state->retired) {
+      state->changed.wait(lock, [&] { return state->retirementComplete; });
+      return;
+    }
     state->retired = true;
     processor = std::move(state->processor);
-    delivery = std::move(state->delivery);
+    state->delivery = {};
     retirement = state->retirement;
     statistics = state->statistics;
   }
@@ -54,14 +56,22 @@ void AudioTranscodeWorker::Stop() {
     processor->Cleanup();
     processor.reset();
   }
-  if (retirement) retirement(statistics);
+  try {
+    if (retirement) retirement(statistics);
+  } catch (...) {
+  }
+  {
+    std::lock_guard<std::mutex> lock(state->mutex);
+    state->retirementComplete = true;
+  }
+  state->changed.notify_all();
 }
 
 void AudioTranscodeWorker::WaitForRetirement() {
   auto state = m_State;
   if (!state) return;
   std::unique_lock<std::mutex> lock(state->mutex);
-  state->changed.wait(lock, [&] { return state->retired; });
+  state->changed.wait(lock, [&] { return state->retirementComplete; });
 }
 
 // Deliberately process and deliver on the Submit caller; no input backlog or worker thread.
