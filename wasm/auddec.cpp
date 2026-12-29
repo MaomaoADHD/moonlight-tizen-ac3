@@ -231,6 +231,7 @@ struct PendingEmssAudioPacket {
   std::vector<unsigned char> payload;
   std::shared_ptr<std::atomic<uint32_t>> outputBytes;
   uint64_t durationNs = 0;
+  uint64_t generation = 0;
 };
 
 std::mutex s_AudioRetryMutex;
@@ -312,6 +313,8 @@ static bool AppendAudioPacket(
         ? std::atomic_load_explicit(oldest.contextSlot.get(), std::memory_order_acquire)
         : std::shared_ptr<AudioEmssTrackContext>{};
     if (oldest.owner.get() != owner.get() || oldest.track != track ||
+        oldest.packet.session_id != packet.session_id ||
+        oldest.generation != lease.Generation() ||
         !oldestContext || oldestContext != context || !oldestContext->IsValid()) {
       ClearAudioRetryQueueLocked();
     }
@@ -331,6 +334,8 @@ static bool AppendAudioPacket(
     return target->AppendPacket(value).operation_result;
   };
   auto isRetryable = [](samsung::wasm::OperationResult result) {
+    // EMSS buffer-full is BACKPRESSURE; invalid track state is the
+    // not-prepared condition. Other errors are permanent and are not retried.
     return result == samsung::wasm::OperationResult::kAppendBufferFull ||
         result == samsung::wasm::OperationResult::kAppendInvalidTrackState;
   };
@@ -395,6 +400,7 @@ static bool AppendAudioPacket(
     pending.packet.data = pending.payload.data();
     pending.outputBytes = std::move(outputBytes);
     pending.durationNs = durationNs;
+    pending.generation = lease.Generation();
 
     if (durationNs <= limitNs - s_AudioRetryDurationNs) {
       s_AudioRetryQueue.push_back(std::move(pending));
