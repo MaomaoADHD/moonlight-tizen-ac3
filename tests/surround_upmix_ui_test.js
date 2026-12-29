@@ -77,16 +77,27 @@ function upmixOption(audioConfig) {
 }
 
 async function run() {
-  assert.strictEqual(upmixOption('Stereo'), undefined,
-    'the control is hidden when the requested host layout is stereo');
+  assert.strictEqual(upmixOption('51Surround'), undefined,
+    'the control is hidden until the backend confirms a multichannel input');
+  context.window.updateCachedSurroundUpmixStatus(1);
+  let option = upmixOption('Stereo');
+  assert.ok(option && option.disabled,
+    'six or more input channels expose the control, but it stays disabled without FFmpeg');
+  const unavailableAction = option.action();
+  await unavailableAction;
+  assert.strictEqual(messageCalls.length, 0,
+    'an unavailable control must not dispatch a backend request');
+  context.window.updateCachedSurroundUpmixStatus(3);
+  option = upmixOption('51Surround');
+  assert.ok(option && !option.disabled,
+    'the control becomes enabled only after FFmpeg conversion availability is reported');
+
   context.window._activeStreamingEngine = 'WEBAUDIO';
   assert.strictEqual(upmixOption('51Surround'), undefined,
     'Web Audio must not expose an unsupported upmix control');
 
   context.window._activeStreamingEngine = 'EMSS';
-  let option = upmixOption('51Surround');
-  assert.ok(option && !option.disabled,
-    'the initial confirmed state is disabled and the multichannel control is available');
+  option = upmixOption('51Surround');
 
   const failedRequest = option.action();
   assert.strictEqual(context.surroundUpmixRequestPending, true,
@@ -130,6 +141,9 @@ async function run() {
   await Promise.resolve();
   const staleIndex = emssRequests.length - 1;
   context.resetSurroundUpmixSessionState();
+  assert.strictEqual(upmixOption('51Surround'), undefined,
+    'a new session starts with no cached multichannel availability');
+  context.window.updateCachedSurroundUpmixStatus(3);
   const currentRequest = context.setSurroundUpmixEnabled(true);
   await Promise.resolve();
   const currentIndex = emssRequests.length - 1;
@@ -144,6 +158,7 @@ async function run() {
 
   // WMP follows exactly the same JavaScript pending/cache contract.
   context.window._activeStreamingEngine = 'ESPLUSPLAYER';
+  context.window.updateCachedSurroundUpmixStatus(3);
   const nativeResponse = deferred();
   context.window.ESPlusPlayerTransport = {
     setSurroundUpmixEnabled: function(enabled) {
