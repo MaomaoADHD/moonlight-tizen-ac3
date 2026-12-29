@@ -4,8 +4,16 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 
 ## v2.1.1
 
+### Added
+- **Sound test:** A panel has been added to perform local sound tests using the playback settings in Moonlight to verify the 5.1 discrete output.
+- **Statistics overlay:** Several indicators have been added to alert users to settings that could potentially be incompatible with surround sound output.
+
 ### Changed
 - **Diagnosis:** Moonlight now checks the audio output mode currently configured on the TV and warns of potential incompatibilities if surround sound output is selected, as the current settings could cause it to fail. The active settings can also be viewed in the System Information panel under the “About” section in Moonlight's settings.
+- **Virtual Surround Sound Mix:** The simulated virtual surround sound mix has been improved for sources or games that only provide output through the front channels. This mode can be enabled or disabled, in certain configurations, from the broadcast menu. The setting is not persistent and can be enabled or disabled for each broadcast.
+
+### Fixed
+- **Video interface for the native player:** The way the native player's video interface is displayed has been modified to try to resolve the issue of a completely black screen that occurred on certain TV models (see [#297](https://github.com/fidoboy/moonlight-tizen-ac3/issues/297)).
 
 ## v2.1.0
 
