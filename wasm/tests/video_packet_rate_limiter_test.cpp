@@ -17,9 +17,8 @@ static bool Check(bool condition, const char* message) {
 
 int main() {
   VideoPacketRateLimiter limiter;
-  limiter.Reset(100); // 10 ms minimum interval.
+  limiter.Reset(60); // 16.667 ms minimum interval.
 
-  auto start = Clock::now();
   limiter.WaitForNextDelivery();
   const auto firstDelivery = Clock::now();
   limiter.WaitForNextDelivery();
@@ -27,7 +26,7 @@ int main() {
 
   const auto burstInterval = std::chrono::duration_cast<std::chrono::milliseconds>(
     secondDelivery - firstDelivery);
-  if (!Check(burstInterval >= std::chrono::milliseconds(9),
+  if (!Check(burstInterval >= std::chrono::milliseconds(16),
              "A burst was not rate-limited")) {
     return 1;
   }
@@ -72,7 +71,6 @@ int main() {
     return 1;
   }
 
-  (void)start;
   std::cout << "Video packet rate limiter tests passed\n";
   return 0;
 }
