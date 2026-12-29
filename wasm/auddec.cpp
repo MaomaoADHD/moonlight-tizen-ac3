@@ -278,7 +278,7 @@ static bool AppendAudioPacket(
     const samsung::wasm::ElementaryMediaPacket& packet,
     std::shared_ptr<void> owner = {},
     std::shared_ptr<std::atomic<uint32_t>> outputBytes = {}) {
-  if (track == nullptr || packet.data == nullptr || packet.dataSize == 0 ||
+  if (track == nullptr || packet.data == nullptr || packet.data_size == 0 ||
       g_Instance == nullptr) return false;
 
   if (!owner) {
@@ -293,7 +293,7 @@ static bool AppendAudioPacket(
       : std::shared_ptr<AudioEmssTrackContext>{};
   if (!context) return false;
   auto lease = context->AcquireDelivery();
-  if (!lease || lease.SessionId() != packet.sessionId ||
+  if (!lease || lease.SessionId() != packet.session_id ||
       !lease.OwnsResource(owner.get())) return false;
 
   const double durationSeconds = packet.duration.count();
@@ -322,7 +322,7 @@ static bool AppendAudioPacket(
   auto recordAccepted = [](const PendingEmssAudioPacket& entry) {
     if (entry.outputBytes) {
       SaturatingAtomicAdd(*entry.outputBytes,
-          static_cast<uint32_t>(entry.packet.dataSize));
+          static_cast<uint32_t>(entry.packet.data_size));
     }
   };
 
