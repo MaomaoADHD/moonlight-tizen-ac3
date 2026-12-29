@@ -6,6 +6,9 @@
 #include "opus_pcm_transcode_processor.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <deque>
+#include <mutex>
 #include <chrono>
 #include <string>
 
@@ -215,11 +218,137 @@ static inline TimeStamp FrameDuration(double samplesPerFrame, double sampleRate)
   return TimeStamp(samplesPerFrame / sampleRate);
 }
 
-static bool AppendAudioPacket(
-  samsung::wasm::ElementaryMediaTrack* track,
-  const samsung::wasm::ElementaryMediaPacket& packet) {
-  return track != nullptr && track->AppendPacket(packet);
+namespace {
+constexpr uint64_t kAudioRetryDirectLimitNs = 100000000ull;
+constexpr uint64_t kAudioRetryFfmpegLimitNs = 200000000ull;
+constexpr unsigned kAudioRetryBudget = 16;
+
+struct PendingEmssAudioPacket {
+  std::shared_ptr<void> owner;
+  std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>> contextSlot;
+  samsung::wasm::ElementaryMediaTrack* track = nullptr;
+  samsung::wasm::ElementaryMediaPacket packet{};
+  std::vector<unsigned char> payload;
+  std::shared_ptr<std::atomic<uint32_t>> outputBytes;
+  uint64_t durationNs = 0;
+};
+
+std::mutex s_AudioRetryMutex;
+std::deque<PendingEmssAudioPacket> s_AudioRetryQueue;
+uint64_t s_AudioRetryDurationNs = 0;
+
+static uint64_t AudioRetryDurationLimitNs() {
+  return s_FfmpegUpmixSetter.load(std::memory_order_acquire) != nullptr
+      ? kAudioRetryFfmpegLimitNs : kAudioRetryDirectLimitNs;
 }
+
+static void ClearAudioRetryQueueLocked() {
+  s_AudioRetryQueue.clear();
+  s_AudioRetryDurationNs = 0;
+}
+
+static bool AppendAudioPacket(
+    samsung::wasm::ElementaryMediaTrack* track,
+    const samsung::wasm::ElementaryMediaPacket& packet,
+    std::shared_ptr<void> owner = {},
+    std::shared_ptr<std::atomic<uint32_t>> outputBytes = {}) {
+  if (track == nullptr || packet.data == nullptr || packet.dataSize == 0 ||
+      g_Instance == nullptr) return false;
+
+  if (!owner) {
+    auto resources = std::atomic_load_explicit(
+      &g_Instance->m_AudioTrackResources, std::memory_order_acquire);
+    if (!resources || &resources->track != track) return false;
+    owner = resources;
+  }
+  auto contextSlot = g_Instance->m_AudioTrackContextSlot;
+  auto context = contextSlot
+      ? std::atomic_load_explicit(contextSlot.get(), std::memory_order_acquire)
+      : std::shared_ptr<AudioEmssTrackContext>{};
+  if (!context) return false;
+  auto lease = context->AcquireDelivery();
+  if (!lease || lease.SessionId() != packet.sessionId ||
+      !lease.OwnsResource(owner.get())) return false;
+
+  const double durationSeconds = packet.duration.count();
+  if (!std::isfinite(durationSeconds) || durationSeconds <= 0.0) return false;
+  const double durationNsValue = durationSeconds * 1000000000.0;
+  if (durationNsValue > static_cast<double>(UINT64_MAX)) return false;
+  const uint64_t durationNs = static_cast<uint64_t>(durationNsValue);
+  if (durationNs == 0) return false;
+
+  std::lock_guard<std::mutex> lock(s_AudioRetryMutex);
+  // A queue must never carry packets across track resources or generations.
+  if (!s_AudioRetryQueue.empty()) {
+    const auto& head = s_AudioRetryQueue.front();
+    auto headContext = head.contextSlot
+        ? std::atomic_load_explicit(head.contextSlot.get(), std::memory_order_acquire)
+        : std::shared_ptr<AudioEmssTrackContext>{};
+    if (head.owner.get() != owner.get() || head.track != track ||
+        !headContext || headContext->IsValid() == false ||
+        headContext->IsValid() != context->IsValid()) {
+      ClearAudioRetryQueueLocked();
+    }
+  }
+
+  auto recordAccepted = [](const PendingEmssAudioPacket& entry) {
+    if (entry.outputBytes) {
+      SaturatingAtomicAdd(*entry.outputBytes,
+          static_cast<uint32_t>(entry.packet.dataSize));
+    }
+  };
+
+  unsigned retries = 0;
+  while (!s_AudioRetryQueue.empty() && retries < kAudioRetryBudget) {
+    auto& pending = s_AudioRetryQueue.front();
+    pending.packet.data = pending.payload.data();
+    if (!pending.track->AppendPacket(pending.packet)) break;
+    recordAccepted(pending);
+    s_AudioRetryDurationNs -= pending.durationNs;
+    s_AudioRetryQueue.pop_front();
+    ++retries;
+  }
+
+  // If older packets remain, preserve FIFO order by queueing this newer one.
+  // Otherwise try direct delivery before allocating a retry copy.
+  if (s_AudioRetryQueue.empty() && track->AppendPacket(packet)) {
+    if (outputBytes) {
+      SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.dataSize));
+    }
+    return true;
+  }
+
+  const uint64_t limitNs = AudioRetryDurationLimitNs();
+  if (durationNs > limitNs || s_AudioRetryDurationNs > limitNs ||
+      durationNs > limitNs - s_AudioRetryDurationNs) {
+    return false;
+  }
+
+  try {
+    PendingEmssAudioPacket pending;
+    pending.owner = std::move(owner);
+    pending.contextSlot = std::move(contextSlot);
+    pending.track = track;
+    pending.packet = packet;
+    pending.payload.assign(packet.data, packet.data + packet.dataSize);
+    pending.packet.data = pending.payload.data();
+    pending.outputBytes = std::move(outputBytes);
+    pending.durationNs = durationNs;
+    s_AudioRetryQueue.push_back(std::move(pending));
+    s_AudioRetryQueue.back().packet.data =
+        s_AudioRetryQueue.back().payload.data();
+    s_AudioRetryDurationNs += durationNs;
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+static void ClearAudioRetryQueue() {
+  std::lock_guard<std::mutex> lock(s_AudioRetryMutex);
+  ClearAudioRetryQueueLocked();
+}
+} // namespace
 
 static bool s_LoggedFirstOpusPassthroughPacket = false;
 
@@ -385,12 +514,8 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
           output.sessionId
         };
 
-        const auto appendResult = resources->track.AppendPacket(dolbyPacket);
-        const bool appended = static_cast<bool>(appendResult);
-        if (appended) {
-          SaturatingAtomicAdd(*outputBytes,
-            static_cast<uint32_t>(output.data.size()));
-        }
+        const bool appended = AppendAudioPacket(
+          &resources->track, dolbyPacket, resources, outputBytes);
         return appended && context->IsValid();
       },
       AudioTranscodeWorker::Completion{},
@@ -539,8 +664,8 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
             pts, pts, duration, true, output.data.size(), output.data.data(),
             0, 0, 0, 1, output.sessionId
           };
-          const bool appended = static_cast<bool>(resources->track.AppendPacket(packet));
-          if (appended) SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(output.data.size()));
+          const bool appended = AppendAudioPacket(
+            &resources->track, packet, resources, outputBytes);
           return appended && context->IsValid();
         },
         AudioTranscodeWorker::Completion{},
@@ -613,6 +738,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 }
 
 void MoonlightInstance::AudDecCleanup(void) {
+  ClearAudioRetryQueue();
   AudDecCompleteSurroundUpmixRequest(false);
   if (g_Instance != nullptr)
     g_Instance->m_SurroundUpmixEnabled.store(false, std::memory_order_release);
