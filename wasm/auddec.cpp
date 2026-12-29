@@ -220,6 +220,21 @@ static inline TimeStamp FrameDuration(double samplesPerFrame, double sampleRate)
 }
 
 namespace {
+template <typename Function>
+bool RunAudioRetryOperation(Function&& operation) {
+#if defined(__cpp_exceptions)
+  try {
+    operation();
+    return true;
+  } catch (...) {
+    return false;
+  }
+#else
+  operation();
+  return true;
+#endif
+}
+
 constexpr uint64_t kAudioRetryDirectLimitNs = 100000000ull;
 constexpr uint64_t kAudioRetryFfmpegLimitNs = 200000000ull;
 constexpr unsigned kAudioRetryBudget = 16;
@@ -256,9 +271,9 @@ static void PromoteAudioRetryOverflowLocked() {
   const uint64_t limitNs = AudioRetryDurationLimitNs();
   if (s_AudioRetryOverflow.durationNs > limitNs ||
       s_AudioRetryDurationNs > limitNs - s_AudioRetryOverflow.durationNs) return;
-  try {
-    s_AudioRetryQueue.push_back(std::move(s_AudioRetryOverflow));
-  } catch (...) {
+  if (!RunAudioRetryOperation([&] {
+        s_AudioRetryQueue.push_back(std::move(s_AudioRetryOverflow));
+      })) {
     DropAudioRetryOverflowLocked();
     return;
   }
@@ -283,13 +298,12 @@ static bool AppendAudioPacket(
   if (track == nullptr || packet.data == nullptr || packet.data_size == 0 ||
       g_Instance == nullptr) return false;
 
-  if (!owner) {
-    auto resources = std::atomic_load_explicit(
-      &g_Instance->m_AudioTrackResources, std::memory_order_acquire);
-    if (!resources || &resources->track != track) return false;
-    owner = resources;
-  }
-  auto contextSlot = g_Instance->m_AudioTrackContextSlot;
+  std::shared_ptr<void> currentOwner;
+  std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>> contextSlot;
+  if (!g_Instance->GetAudioTrackAppendContext(
+          track, currentOwner, contextSlot)) return false;
+  if (!owner) owner = std::move(currentOwner);
+  else if (owner.get() != currentOwner.get()) return false;
   auto context = contextSlot
       ? std::atomic_load_explicit(contextSlot.get(), std::memory_order_acquire)
       : std::shared_ptr<AudioEmssTrackContext>{};
@@ -394,7 +408,7 @@ static bool AppendAudioPacket(
   if (s_AudioRetryOverflowValid || durationNs > limitNs ||
       s_AudioRetryDurationNs > limitNs) return false;
 
-  try {
+  return RunAudioRetryOperation([&] {
     PendingEmssAudioPacket pending;
     pending.owner = std::move(owner);
     pending.contextSlot = std::move(contextSlot);
@@ -419,10 +433,7 @@ static bool AppendAudioPacket(
       s_AudioRetryOverflow.packet.data = s_AudioRetryOverflow.payload.data();
       s_AudioRetryOverflowValid = true;
     }
-    return true;
-  } catch (...) {
-    return false;
-  }
+  });
 }
 
 static void ClearAudioRetryQueue() {
