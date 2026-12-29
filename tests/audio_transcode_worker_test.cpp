@@ -152,11 +152,9 @@ int main() {
   AudioTranscodeWorker::Limits measuredLimits;
   measuredLimits.inputMaxAge = 100ms;
   measuredLimits.inputPacketDuration = 20ms;
-  std::atomic<bool> measuredDelivered{false};
   AudioTranscodeWorker measuredWorker(
       std::make_unique<MeasuredDelayProcessor>(measuredProcessEntered, releaseMeasuredProcess),
       [&](AudioTranscodeOutput&&) {
-        measuredDelivered.store(true, std::memory_order_release);
         return true;
       }, measuredLimits);
   assert(measuredWorker.Start());
