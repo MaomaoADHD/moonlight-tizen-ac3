@@ -5360,20 +5360,22 @@ function renderReleaseNotesMarkdown(markdown, container) {
 }
 
 // Extract only the release notes section from the released update.
+// Extract only the public release-notes section shown in the update dialog.
 function extractReleaseNotes(releaseNotes) {
   const lines = String(releaseNotes || '').split(/\r?\n/);
 
-  // Remove the first Markdown level-two heading, regardless of its title.
+  // Remove the initial release title, leaving the Highlights content.
   if (lines[0] && /^##\s+/.test(lines[0])) {
     lines.shift();
   }
 
-  // Exclude the appended changelog details section and everything after it.
-  const changelogDetailsIndex = lines.findIndex(function(line) {
-    return /^##\s+.*Changelog details\s+/i.test(line);
+  // The installer section and all following material (including the
+  // expandable technical changelog) are not part of the update summary.
+  const installerSectionIndex = lines.findIndex(function(line) {
+    return /^##[ \t]+Download the installer[ \t]*#*[ \t]*$/i.test(line);
   });
-  if (changelogDetailsIndex !== -1) {
-    lines.splice(changelogDetailsIndex);
+  if (installerSectionIndex !== -1) {
+    lines.splice(installerSectionIndex);
   }
 
   return lines.join('\n').trim() || null;
