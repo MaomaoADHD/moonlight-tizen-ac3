@@ -98,6 +98,7 @@ private:
     bool accepting = false;
     bool processing = false;
     bool retired = false;
+    bool retirementComplete = false;
     bool haveGeneration = false;
     int32_t activeSessionId = 0;
     uint64_t activeGeneration = 0;
