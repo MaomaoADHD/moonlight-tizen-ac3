@@ -24,8 +24,6 @@
 #include <pthread.h>
 #include <unistd.h>
 
-int AudDecGetTranscodeBufferUsagePercent();
-
 #include "samsung/wasm/elementary_audio_track_config.h"
 #include "samsung/wasm/emss_version_info.h"
 #include "samsung/wasm/elementary_media_packet.h"
