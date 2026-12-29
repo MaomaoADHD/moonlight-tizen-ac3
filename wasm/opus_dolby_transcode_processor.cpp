@@ -115,8 +115,6 @@ bool OpusDolbyTranscodeProcessor::Process(
   const bool upmixRequestAccepted =
     !deferUpmixRequest && m_Control->IsRequestAccepted();
 
-  }
-
   std::vector<std::vector<uint8_t>> encodedPackets;
   bool upmixStateApplied = false;
 #if defined(MOONLIGHT_SURROUND_UPMIX_DIAGNOSTICS)
