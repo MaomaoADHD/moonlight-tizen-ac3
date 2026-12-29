@@ -3901,3 +3901,34 @@ html:not(.streaming-active) body * {
     background-color: var(--theme-accent) !important;
 }
 
+
+
+/* Temporary instructions layer for the local sound test. */
+.local-audio-test-content { position: relative; }
+.local-audio-test-info-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: 32px 48px;
+    overflow: auto;
+    color: var(--theme-text-primary);
+    background-color: var(--theme-background-dark, #1A1C24);
+    pointer-events: none;
+}
+.local-audio-test-info-panel[hidden] { display: none !important; }
+.local-audio-test-info-panel .local-audio-test-instructions {
+    width: 640px;
+    max-width: 100%;
+    margin: 0 auto;
+    color: inherit;
+}
+@media (max-width: 700px) {
+    .local-audio-test-info-panel { padding: 24px; }
+}
