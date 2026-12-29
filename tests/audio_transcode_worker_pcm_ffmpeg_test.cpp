@@ -81,10 +81,6 @@ int main() {
   std::mutex mutex;
   std::vector<AudioTranscodeOutput> delivered;
   std::thread::id workerThread;
-  AudioTranscodeWorker::Limits limits;
-  limits.inputMaxAge = 100ms;
-  limits.inputPacketDuration = 20ms;
-
   AudioTranscodeWorker worker(
     std::make_unique<OpusPcmTranscodeProcessor>(fixture.config, control),
     [&](AudioTranscodeOutput&& packet) {
@@ -98,7 +94,7 @@ int main() {
       std::lock_guard<std::mutex> lock(mutex);
       delivered.push_back(std::move(packet));
       return true;
-    }, limits);
+    });
 
   assert(worker.Start());
   for (size_t i = 0; i < fixture.packets.size(); ++i) {
