@@ -24,6 +24,7 @@ bool AudioTranscodeWorker::Start() {
   auto state = m_State;
   std::lock_guard<std::mutex> lock(state->mutex);
   if (state->started || !state->processor || !state->delivery) return false;
+  if (!state->processor->Initialize()) return false;
   state->started = true;
   state->accepting = true;
   return true;
