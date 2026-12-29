@@ -647,7 +647,7 @@ static void audio_submit_or_queue(const wmp_esplus_packet_t *packet, uint32_t co
                s_audio_pending_duration_ns <= audio_pending_max_duration_ns() &&
                packet->duration_ns >
                    audio_pending_max_duration_ns() - s_audio_pending_duration_ns) {
-        /* Keep one deferred current packet outside the 100 ms FIFO budget.
+        /* Keep one deferred current packet outside the active FIFO duration budget.
          * It is promoted only after an older packet retires; if that retry
          * remains blocked, the deferred packet is dropped. */
         s_audio_pending_overflow = calloc(1, sizeof(*s_audio_pending_overflow));
