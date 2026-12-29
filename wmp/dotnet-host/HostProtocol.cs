@@ -169,20 +169,17 @@ namespace MoonlightWmpHost
 
         internal static void NativeSurroundUpmixStatusChanged(int status)
         {
-            string appId, remotePort;
-            uint sessionId;
-            int normalizedStatus = status & 3;
-            lock (Gate)
-            {
-                appId = _activeSessionAppId;
-                remotePort = _activeSessionRemotePort;
-                sessionId = _activeSessionId;
-                if (String.IsNullOrEmpty(appId) || String.IsNullOrEmpty(remotePort) ||
-                    sessionId == 0 || _lastSurroundUpmixAvailabilityStatus == normalizedStatus) return;
-                _lastSurroundUpmixAvailabilityStatus = normalizedStatus;
-            }
+            // This native callback runs on the audio thread. Capture the volatile
+            // session identity and queue the MessagePort work; never take Gate here.
+            string appId = _activeSessionAppId;
+            string remotePort = _activeSessionRemotePort;
+            uint sessionId = _activeSessionId;
+            if (String.IsNullOrEmpty(appId) || String.IsNullOrEmpty(remotePort) || sessionId == 0)
+                return;
+
             var update = new SurroundUpmixStatusMessage {
-                AppId = appId, RemotePort = remotePort, SessionId = sessionId, Status = normalizedStatus
+                AppId = appId, RemotePort = remotePort,
+                SessionId = sessionId, Status = status & 3
             };
             ThreadPool.QueueUserWorkItem(delegate(object state)
             {
@@ -193,13 +190,19 @@ namespace MoonlightWmpHost
                     {
                         if (_activeSessionId != message.SessionId ||
                             _activeSessionAppId != message.AppId ||
-                            _activeSessionRemotePort != message.RemotePort) return;
+                            _activeSessionRemotePort != message.RemotePort ||
+                            _lastSurroundUpmixAvailabilityStatus == message.Status)
+                            return;
+                        _lastSurroundUpmixAvailabilityStatus = message.Status;
                     }
                     Event(message.AppId, message.RemotePort,
                         "SurroundUpmixStatusMsg: " +
                         message.Status.ToString(CultureInfo.InvariantCulture), null);
                 }
-                catch (Exception ex) { Log.Error("WMP surround upmix status dispatch failed: " + ex.Message); }
+                catch (Exception ex)
+                {
+                    Log.Error("WMP surround upmix status dispatch failed: " + ex.Message);
+                }
             }, update);
         }
 
@@ -381,9 +384,9 @@ namespace MoonlightWmpHost
         private static bool _stageDispatchScheduled;
         private static string _stageAppId;
         private static string _stageRemotePort;
-        private static string _activeSessionAppId;
-        private static string _activeSessionRemotePort;
-        private static uint _activeSessionId;
+        private static volatile string _activeSessionAppId;
+        private static volatile string _activeSessionRemotePort;
+        private static volatile uint _activeSessionId;
         private static bool _activeDebugMode;
         private static int _lastSurroundUpmixAvailabilityStatus = -1;
         private sealed class SurroundUpmixStatusMessage
