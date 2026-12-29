@@ -1054,7 +1054,7 @@ static bool test_audio_pending_duration_limit(void)
 {
     uint8_t payload[4] = { 1, 2, 3, 4 };
     wmp_esplus_packet_t packet;
-    audio_pending_packet_t *saved_head, *saved_tail;
+    audio_pending_packet_t *saved_head, *saved_tail, *saved_overflow;
     unsigned saved_count;
     size_t saved_bytes;
     uint64_t saved_duration, saved_rebase_pts;
@@ -1074,6 +1074,7 @@ static bool test_audio_pending_duration_limit(void)
     pthread_mutex_lock(&s_audio_pending_lock);
     saved_head = s_audio_pending_head;
     saved_tail = s_audio_pending_tail;
+    saved_overflow = s_audio_pending_overflow;
     saved_count = s_audio_pending_count;
     saved_bytes = s_audio_pending_bytes;
     saved_duration = s_audio_pending_duration_ns;
@@ -1081,6 +1082,7 @@ static bool test_audio_pending_duration_limit(void)
     saved_pts_initialized = s_audio_pending_pts_initialized;
     saved_pts_rebase_to_clock = s_audio_pending_pts_rebase_to_clock;
     s_audio_pending_head = s_audio_pending_tail = NULL;
+    s_audio_pending_overflow = NULL;
     s_audio_pending_count = 0;
     s_audio_pending_bytes = 0;
     s_audio_pending_duration_ns = 0;
@@ -1093,8 +1095,20 @@ static bool test_audio_pending_duration_limit(void)
     ok = ok && audio_pending_max_duration_ns() == 100000000ull;
     audio_publish_ffmpeg_conversion(2, 6, audio_set_opus_eac3_upmix);
     ok = ok && audio_pending_max_duration_ns() == 200000000ull;
+    packet.duration_ns = 150000000ull;
+    pthread_mutex_lock(&s_audio_pending_lock);
+    ok = ok && audio_pending_enqueue_locked(&packet, 1) == 0 &&
+         s_audio_pending_duration_ns == 150000000ull;
+    pthread_mutex_unlock(&s_audio_pending_lock);
+    audio_pending_clear("ffmpeg_duration_limit_test", 1);
+
     audio_clear_ffmpeg_conversion();
     ok = ok && audio_pending_max_duration_ns() == 100000000ull;
+    pthread_mutex_lock(&s_audio_pending_lock);
+    ok = ok && audio_pending_enqueue_locked(&packet, 1) != 0 &&
+         s_audio_pending_duration_ns == 0;
+    pthread_mutex_unlock(&s_audio_pending_lock);
+    packet.duration_ns = 500000ull;
 
     /* 129 half-millisecond packets exceed the former fixed 128-packet cap. */
     for (unsigned i = 0; i < 129; ++i) {
@@ -1151,6 +1165,7 @@ static bool test_audio_pending_duration_limit(void)
     pthread_mutex_lock(&s_audio_pending_lock);
     s_audio_pending_head = saved_head;
     s_audio_pending_tail = saved_tail;
+    s_audio_pending_overflow = saved_overflow;
     s_audio_pending_count = saved_count;
     s_audio_pending_bytes = saved_bytes;
     s_audio_pending_duration_ns = saved_duration;
