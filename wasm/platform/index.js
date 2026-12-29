@@ -3861,6 +3861,34 @@ function getConnectedGamepadForTest() {
   return null;
 }
 
+// Match the channel count shown by the configuration summary bar.
+function hasConfiguredMultichannelAudioOutput(snapshot) {
+  if (!snapshot || snapshot.audioBackend === 'Disabled') return false;
+
+  var audioValue = snapshot.audioConfig || 'Stereo';
+  var playbackEngine = String(snapshot.streamingEngine || 'EMSS');
+  var isNativeEngine = playbackEngine === 'ESPLUSPLAYER';
+  var audioLayout = snapshot.dolbyChannelLayout;
+
+  // EMSS reports the selected speaker layout in the summary instead of the
+  // requested host channel count.
+  if (!isNativeEngine && snapshot.audioBackend === 'EMSS' && audioLayout) {
+    switch (audioLayout) {
+      case 'Stereo': audioValue = 'Stereo'; break;
+      case 'Surround': audioValue = '3.0'; break;
+      case '3_1': audioValue = '3.1'; break;
+      case 'Normal':
+      case 'Back': audioValue = '5.1'; break;
+      case '7_1': audioValue = '7.1'; break;
+      // Discrete keeps the channel count negotiated with the host.
+    }
+  }
+
+  if (audioValue === '51Surround') audioValue = '5.1';
+  else if (audioValue === '71Surround') audioValue = '7.1';
+  return audioValue === '5.1' || audioValue === '7.1';
+}
+
 // Keep the gamepad test entry visible only while a controller is connected.
 function updateGamepadTestButtonVisibility() {
   var connected = !!getConnectedGamepadForTest();
@@ -3876,7 +3904,10 @@ function updateGamepadTestButtonVisibility() {
   var button = document.getElementById('gamepadTestBtn');
   if (button) button.hidden = !(connected && (onHostsView || onAppsView));
   var localAudioTestButton = document.getElementById('localAudioTestBtn');
-  if (localAudioTestButton) localAudioTestButton.hidden = !(onHostsView || onAppsView);
+  var hasMultichannelOutput = hasConfiguredMultichannelAudioOutput(configSummarySnapshot);
+  if (localAudioTestButton) {
+    localAudioTestButton.hidden = !(hasMultichannelOutput && (onHostsView || onAppsView));
+  }
 }
 
 // Consume gamepad input exclusively while the controller test modal is open.
@@ -12777,6 +12808,7 @@ function applyPersistedPreferenceToSnapshot(key, value) {
   preferences.dolbyChannelLayout = activeLayout ||
     'Stereo';
   configSummarySnapshot.dolbyChannelLayout = preferences.dolbyChannelLayout;
+  updateGamepadTestButtonVisibility();
 }
 
 // Re-evaluate the settings dependency matrix only from the committed snapshot.
@@ -14827,6 +14859,10 @@ function updateConfigSummaryBar(snapshot) {
     });
     return;
   }
+  // The local sound-test entry follows the same persisted audio configuration,
+  // even when the user has disabled the summary bar itself.
+  updateGamepadTestButtonVisibility();
+
   var summaryPosition = configSummaryPreferenceLoaded
     ? normalizeConfigSummaryPosition(snapshot.preferences.showConfigSummaryBar == null
       ? 'bottom' : snapshot.preferences.showConfigSummaryBar) : 'hidden';
