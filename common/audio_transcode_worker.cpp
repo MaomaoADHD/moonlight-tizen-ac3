@@ -64,6 +64,7 @@ void AudioTranscodeWorker::WaitForRetirement() {
   state->changed.wait(lock, [&] { return state->retired; });
 }
 
+// Deliberately process and deliver on the Submit caller; no input backlog or worker thread.
 bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
   auto state = m_State;
   if (input.data.empty()) return false;
