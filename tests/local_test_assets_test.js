@@ -384,11 +384,11 @@ async function main() {
   assert.strictEqual(nav.view.current(), 'selectLocalAudioTestCodec',
     'Up from Play must return to the codec selector');
   nav.down();
-  assert.strictEqual(nav.view.current(), 'localAudioTestPlay',
-    'Down from the selector must enter the action row on Play');
+  assert.strictEqual(nav.view.current(), 'localAudioTestInfo',
+    'Down from the selector must enter the action row on Info');
   nav.right();
-  assert.strictEqual(nav.view.current(), 'localAudioTestClose',
-    'Right must skip the disabled Stop button while idle');
+  assert.strictEqual(nav.view.current(), 'localAudioTestPlay',
+    'Right from Info must focus Play');
   nav.right();
   assert.strictEqual(nav.view.current(), 'localAudioTestClose',
     'Right at the end of the action row must not wrap');
@@ -398,6 +398,9 @@ async function main() {
   assert.strictEqual(nav.view.current(), 'selectLocalAudioTestCodec');
   dialogElements.localAudioTestStop.disabled = false;
   nav.down();
+  assert.strictEqual(nav.view.current(), 'localAudioTestInfo');
+  nav.right();
+  assert.strictEqual(nav.view.current(), 'localAudioTestPlay');
   nav.right();
   assert.strictEqual(nav.view.current(), 'localAudioTestStop',
     'Stop must join horizontal navigation when enabled');
