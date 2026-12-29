@@ -118,8 +118,6 @@ bool OpusPcmTranscodeProcessor::Process(
   if (packet.durationUs <= 0) return false;
   packet.sessionId = input.sessionId;
   packet.generation = input.generation;
-  // Opus->PCM emits the decoded samples for this packet directly. Once
-  // emitted, the next packet starts a new source-age span.
   m_NextOutputPtsUs += packet.durationUs;
   output.push_back(std::move(packet));
   return true;
