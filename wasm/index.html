@@ -1100,7 +1100,9 @@
           <div id="localAudioTestSpinnerOverlay" class="local-audio-test-spinner-overlay" aria-hidden="true" hidden></div>
           <div id="localAudioTestSpinner" class="local-audio-test-spinner" role="presentation" aria-hidden="true" hidden></div>
         </div>
-        <p class="local-audio-test-instructions" data-i18n="Select the audio format you want to test, then press Play to play it using your current Moonlight settings. Listen to check whether sound is reproduced through all the speakers connected to your TV. If some speakers are silent, adjust your audio settings and repeat the test until you get the correct surround sound output through your soundbar or other external audio device.">Select the audio format you want to test, then press Play to play it using your current Moonlight settings. Listen to check whether sound is reproduced through all the speakers connected to your TV. If some speakers are silent, adjust your audio settings and repeat the test until you get the correct surround sound output through your soundbar or other external audio device.</p>
+        <div id="localAudioTestInfoPanel" class="local-audio-test-info-panel" hidden>
+          <p class="local-audio-test-instructions" data-i18n="Select the audio format you want to test, then press Play to play it using your current Moonlight settings. Listen to check whether sound is reproduced through all the speakers connected to your TV. If some speakers are silent, adjust your audio settings and repeat the test until you get the correct surround sound output through your soundbar or other external audio device.">Select the audio format you want to test, then press Play to play it using your current Moonlight settings. Listen to check whether sound is reproduced through all the speakers connected to your TV. If some speakers are silent, adjust your audio settings and repeat the test until you get the correct surround sound output through your soundbar or other external audio device.</p>
+        </div>
         <div class="local-audio-test-track">
           <div class="local-audio-test-codec-menu">
             <button type="button" id="selectLocalAudioTestCodec" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="E-AC-3" data-i18n="Dolby Digital Plus (E-AC-3) (5.1)">Dolby Digital Plus (E-AC-3) (5.1)</button>
@@ -1112,6 +1114,9 @@
         </div>
       </div>
       <div class="mdl-dialog__actions">
+        <button type="button" id="localAudioTestInfo" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Information" data-i18n-aria-label="Information" title="Information" data-i18n-title="Information">
+          <i class="material-symbols-outlined" aria-hidden="true">info_outline</i>
+        </button>
         <button type="button" id="localAudioTestPlay" class="mdl-button mdl-js-button mdl-button--icon mdl-js-ripple-effect" aria-label="Play" data-i18n-aria-label="Play" title="Play" data-i18n-title="Play">
           <i class="material-symbols-outlined" aria-hidden="true">play_arrow</i>
         </button>
