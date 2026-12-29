@@ -67,8 +67,6 @@ void AudioTranscodeWorker::WaitForRetirement() {
 bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
   auto state = m_State;
   if (input.data.empty()) return false;
-  if (input.arrivedAt.time_since_epoch().count() == 0)
-    input.arrivedAt = Clock::now();
 
   std::unique_lock<std::mutex> lock(state->mutex);
   if (!state->started || !state->accepting || state->retired ||
@@ -135,8 +133,6 @@ bool AudioTranscodeWorker::Submit(AudioTranscodeInput input) {
         }
         if (packet.sessionId == 0) packet.sessionId = input.sessionId;
         if (packet.generation == 0) packet.generation = input.generation;
-        if (packet.producedAt.time_since_epoch().count() == 0)
-          packet.producedAt = Clock::now();
 
         const auto deliveryStart = Clock::now();
         bool delivered = false;
