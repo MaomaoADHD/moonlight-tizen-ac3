@@ -825,5 +825,6 @@
   "Technical error:": "Erreur technique :",
   "Select AC-3 or Opus, then select Play.": "Sélectionnez E-AC-3 ou Opus, puis sélectionnez Lire.",
   "Dolby Digital Plus (E-AC-3) (5.1)": "Dolby Digital Plus (E-AC-3) (5.1)",
-  "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.": "La sortie audio du téléviseur est réglée sur PCM, ce qui peut empêcher l'obtention du son surround. Vérifiez les paramètres audio avancés du téléviseur et sélectionnez Automatique ou Non traité. L'option Non traité est disponible uniquement avec une sortie HDMI eARC."
+  "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.": "La sortie audio du téléviseur est réglée sur PCM, ce qui peut empêcher l'obtention du son surround. Vérifiez les paramètres audio avancés du téléviseur et sélectionnez Automatique ou Non traité. L'option Non traité est disponible uniquement avec une sortie HDMI eARC.",
+  "Information": "Informations"
 }
