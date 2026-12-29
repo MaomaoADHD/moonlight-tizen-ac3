@@ -515,14 +515,10 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   uint64_t host_total;
   RTP_AUDIO_FEC_STATS audio_fec = {0};
   const int32_t out_size = out ? out->struct_size : 0;
-  const int32_t legacy_size =
-      (int32_t)offsetof(ml_engine_stream_info, audio_transcode_buffer_utilization_percent);
+  const int32_t legacy_size = (int32_t)(
+      offsetof(ml_engine_stream_info, video_constraint_flags) +
+      sizeof out->video_constraint_flags);
   if (!out || out_size < legacy_size) return GS_INVALID;
-
-  if (out_size >= (int32_t)(offsetof(ml_engine_stream_info,
-                                     audio_transcode_buffer_utilization_percent) +
-                            sizeof out->audio_transcode_buffer_utilization_percent))
-    out->audio_transcode_buffer_utilization_percent = -1;
 
   out->encryption_status = LiGetEncryptionStatus();
   out->video_hdr_active = __atomic_load_n(&esplus_stats.video_hdr_active, __ATOMIC_RELAXED);
@@ -570,12 +566,6 @@ int ml_engine_get_stream_info(ml_engine_stream_info *out) {
   // sampling and rolling calculations unless the overlay is currently requested.
   if (!__atomic_load_n(&esplus_performance_stats_enabled, __ATOMIC_ACQUIRE))
     return 0;
-
-  if (out_size >= (int32_t)(offsetof(ml_engine_stream_info,
-                                     audio_transcode_buffer_utilization_percent) +
-                            sizeof out->audio_transcode_buffer_utilization_percent))
-    out->audio_transcode_buffer_utilization_percent =
-        wmp_opus_eac3_worker_buffer_utilization_percent();
 
   {
     uint64_t queue_total_us = __atomic_exchange_n(
