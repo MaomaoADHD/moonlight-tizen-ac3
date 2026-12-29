@@ -349,8 +349,12 @@ assert.ok(auddecSource.includes('kAudioRetryDirectLimitNs = 100000000ull') &&
   auddecSource.includes('kAudioRetryFfmpegLimitNs = 200000000ull') &&
   auddecSource.includes('kAudioRetryBudget = 16') &&
   auddecSource.includes('pending.track->AppendPacket(pending.packet)') &&
-  auddecSource.includes('s_AudioRetryQueue'),
-  'EMSS must retain rejected packets in a bounded FIFO with 16 retries and a 100/200ms route-dependent limit');
+  auddecSource.includes('s_AudioRetryQueue') &&
+  auddecSource.includes('OperationResult::kAppendBufferFull') &&
+  auddecSource.includes('OperationResult::kAppendInvalidTrackState') &&
+  auddecSource.includes('OperationResult::kAppendIgnored') &&
+  auddecSource.includes('s_AudioRetryOverflowValid'),
+  'EMSS must retain transiently rejected packets in order, retry at most 16 times, and use the 100/200ms route-dependent duration budget');
 assert.ok(audioOpus.includes('#define AUDIO_PENDING_RETRY_BUDGET 16u') &&
   audioOpus.includes('return audio_ffmpeg_conversion_active() ? 200000000ull : 100000000ull;'),
   'WMP retry FIFO must keep its 16-retry budget and double its duration limit only when FFmpeg is active');
