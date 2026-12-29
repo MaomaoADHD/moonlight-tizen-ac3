@@ -344,6 +344,25 @@ static bool AppendAudioPacket(
     }
   };
 
+  auto getAudioSyncTime = [&](const samsung::wasm::ElementaryMediaPacket& value,
+                              TimeStamp& ntp) {
+    if (!s_hasFirstFrame) {
+      s_firstAppend = std::chrono::steady_clock::now();
+      s_hasFirstFrame = true;
+    }
+    ntp = std::chrono::steady_clock::now() - s_firstAppend;
+    if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
+      ClLogMessage("Dropping audio packet after retry FIFO to avoid audio overflow: "
+        "PTS=%.03f NTP=%.03f estimated-end=%.03f\\n",
+        value.pts.count(), ntp.count(), s_estimatedAudioEnd.count());
+      return false;
+    }
+    return true;
+  };
+  auto recordSubmitted = [](const samsung::wasm::ElementaryMediaPacket& value,
+                            TimeStamp ntp) {
+    s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + value.duration;
+  };
   auto appendResult = [](samsung::wasm::ElementaryMediaTrack* target,
                          const samsung::wasm::ElementaryMediaPacket& value) {
     return target->AppendPacket(value).operation_result;
@@ -359,9 +378,17 @@ static bool AppendAudioPacket(
   while (!s_AudioRetryQueue.empty() && retries < kAudioRetryBudget) {
     auto& pending = s_AudioRetryQueue.front();
     pending.packet.data = pending.payload.data();
-    const auto result = appendResult(pending.track, pending.packet);
+    TimeStamp ntp;
     ++retries;
+    if (!getAudioSyncTime(pending.packet, ntp)) {
+      s_AudioRetryDurationNs -= pending.durationNs;
+      s_AudioRetryQueue.pop_front();
+      PromoteAudioRetryOverflowLocked();
+      continue;
+    }
+    const auto result = appendResult(pending.track, pending.packet);
     if (result == samsung::wasm::OperationResult::kSuccess) {
+      recordSubmitted(pending.packet, ntp);
       recordAccepted(pending);
       s_AudioRetryDurationNs -= pending.durationNs;
       s_AudioRetryQueue.pop_front();
@@ -390,8 +417,11 @@ static bool AppendAudioPacket(
   // Otherwise try direct delivery before allocating a retry copy.
   if (s_AudioRetryQueue.empty() && !s_AudioRetryOverflowValid &&
       retries < kAudioRetryBudget) {
+    TimeStamp ntp;
+    if (!getAudioSyncTime(packet, ntp)) return true;
     const auto result = appendResult(track, packet);
     if (result == samsung::wasm::OperationResult::kSuccess) {
+      recordSubmitted(packet, ntp);
       if (outputBytes) {
         SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.data_size));
       }
@@ -638,7 +668,7 @@ int MoonlightInstance::AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONF
 
     s_estimatedAudioEnd = 0s;
     s_hasFirstFrame = false;
-    s_AudioSyncEnabled = false;
+    s_AudioSyncEnabled = g_Instance->m_AudioSyncEnabled;
     PublishFfmpegAudioConversion(
       opusConfig->channelCount, outputChannels,
       SetOpusDolbyTranscoderUpmixEnabled);
@@ -906,19 +936,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       return;
     }
 
-    if (!s_hasFirstFrame) {
-      s_firstAppend = std::chrono::steady_clock::now();
-      s_hasFirstFrame = true;
-    }
-
-    auto now = std::chrono::steady_clock::now();
-    TimeStamp ntp = now - s_firstAppend;
-    if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
-      ClLogMessage("Dropping %s packet to avoid audio overflow: PTS=%.03f NTP=%.03f\n",
-        codecName, packetPts.count(), ntp.count());
-      return;
-    }
-
     // Native Dolby packets remain compressed until EMSS applies the selected DecodingMode.
     samsung::wasm::ElementaryMediaPacket compressedPacket {
       packetPts,
@@ -937,7 +954,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
       return;
     }
 
-    s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + kDolbyFrameDuration;
     return;
   }
 
@@ -1017,24 +1033,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     return;
   }
 
-  // Check if this is the first audio frame
-  if (!s_hasFirstFrame) {
-    // Record the time of the first frame
-    s_firstAppend = std::chrono::steady_clock::now();
-    // Update the flag to indicate that the first frame has been processed
-    s_hasFirstFrame = true;
-  }
-
-  // Get the current time and calculate the time elapsed since the first frame
-  auto now = std::chrono::steady_clock::now();
-  TimeStamp ntp = now - s_firstAppend;
-
-  // Check if audio synchronization is enabled and if packet dropping is necessary to avoid overflow
-  if (s_AudioSyncEnabled && ntp + kAudioBufferMargin < s_estimatedAudioEnd) {
-    ClLogMessage("Dropping audio packet to avoid overflow: PTS=%.03f NTP=%.03f\n", s_pktPts.count(), ntp.count());
-    return;
-  }
-
   // Submit compressed Opus directly when EMSS accepted the experimental Opus track.
   if (g_Instance->m_OpusPassthrough.load()) {
     auto trackResources = std::atomic_load_explicit(
@@ -1050,8 +1048,6 @@ void MoonlightInstance::AudDecDecodeAndPlaySample(char* sampleData, int sampleLe
     return;
   }
 
-  // Update the estimated audio end time to prevent future overflow
-  s_estimatedAudioEnd = std::max(s_estimatedAudioEnd, ntp) + s_frameDuration;
 }
 
 // NOTE: The capabilities are updated before every connection in ConnectionThreadFunc, as the
