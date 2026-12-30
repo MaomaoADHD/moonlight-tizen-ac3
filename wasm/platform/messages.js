@@ -632,6 +632,9 @@ function hidePerformanceStatsForStreamTermination() {
   performanceStatsPresentationInitialized = false;
   performanceStatsFirstRevealCompleted = false;
   performanceStatsOverlayVisible = false;
+  if (window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.release('stats');
+  }
   performanceStatsOverlayBackground = null;
   performanceStatsNetworkLookupStarted = false;
   performanceStatsNetworkStatusReady = false;
@@ -672,13 +675,29 @@ function revealPerformanceStatsOverlayWhenReady() {
   performanceStatsFirstRevealAt = 0;
   performanceStatsFirstRevealCompleted = true;
   performanceStatsOverlayVisible = true;
-  overlay.style.visibility = 'visible';
-  fadeInUiElement(overlay, 'inline-block', function() {
-    if (performanceStatsOverlayTransition === 'opening' &&
-        performanceStatsCollectionRequested && performanceStatsOverlayVisible) {
-      performanceStatsOverlayTransition = 'idle';
+  var revealOverlay = function() {
+    if (performanceStatsStreamTerminated || !performanceStatsOverlayVisible) {
+      if (window.moonlightVideoWindowOverlay) {
+        window.moonlightVideoWindowOverlay.release('stats');
+      }
+      return;
     }
-  });
+    overlay.style.visibility = 'visible';
+    fadeInUiElement(overlay, 'inline-block', function() {
+      if (performanceStatsOverlayTransition === 'opening' &&
+          performanceStatsCollectionRequested && performanceStatsOverlayVisible) {
+        performanceStatsOverlayTransition = 'idle';
+      }
+    });
+  };
+  if (window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.acquire('stats').then(revealOverlay, function(error) {
+      console.warn('[messages.js] Could not lower the native video window for statistics:', error);
+      revealOverlay();
+    });
+  } else {
+    revealOverlay();
+  }
 }
 
 // JavaScript owns both overlay request points: the completed startup transition
@@ -702,6 +721,9 @@ function abortPerformanceStatsOverlayRequest() {
     overlay.style.opacity = '0';
     overlay.style.visibility = 'hidden';
     overlay.style.background = 'transparent';
+  }
+  if (window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.release('stats');
   }
 }
 
@@ -773,7 +795,12 @@ function hidePerformanceStatsOverlay() {
           !performanceStatsCollectionRequested && !performanceStatsOverlayVisible) {
         performanceStatsOverlayTransition = 'idle';
       }
+      if (window.moonlightVideoWindowOverlay) {
+        window.moonlightVideoWindowOverlay.release('stats');
+      }
     });
+  } else if (window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.release('stats');
   }
   setPerformanceStatsCollectionEnabled(false);
 }
