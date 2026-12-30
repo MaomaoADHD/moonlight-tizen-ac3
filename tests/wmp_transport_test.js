@@ -740,7 +740,7 @@ assert.ok(statsLayoutInitializer.includes('ensurePerformanceStatsOverlayElements
   'the immutable layout contract must construct the DOM immediately without consuming the first real render');
 const statsRenderer = sliceRequired(messagesJs, messagesJs.indexOf('function renderPerformanceStatsText('), messagesJs.indexOf('function beginPerformanceStatsStream()'), "statistics renderer");
 assert.ok(!statsRenderer.includes('buildPerformanceStatsFixedRows') &&
-  statsRenderer.includes('var lines = String(text || \'\').split(\'\\n\');') &&
+  statsRenderer.includes('var lines = String(text || \'\').split(\'\n\');') &&
   statsRenderer.includes('if (initializeLayout) {') &&
   statsRenderer.includes("var valueToken = valueText.match(/^(\\S+)([\\s\\S]*)$/);") &&
   statsRenderer.includes("var marker = valueToken && valueToken[1].match(/\\|HQ(G)?$/);") &&
@@ -831,7 +831,7 @@ assert.ok(ffmpegPcmWorker.includes('const bool appended = AppendAudioPacket(') &
   ffmpegPcmWorker.includes('return appended && context->IsValid();') &&
   emssPlayer.includes('const bool audioTranscoding = audioEnabled && audioTrackRegistered &&') &&
   emssPlayer.includes('const float audioBitrate = audioTranscoding\n      ? stats.receivedAudioOutputBitrateKbps : stats.receivedAudioBitrateKbps;') &&
-  emssPlayer.includes('append("Audio input: %s (%.0f kbps)\\n"'),
+  emssPlayer.includes('append("Audio input: %s (%.0f kbps)\n"'),
   'EMSS must report the input codec and incoming bitrate, and count FFmpeg output only when EMSS accepts or retains the packet');
 assert.ok(esplusPlayer.includes('case WMP_ESPLUS_AUDIO_MIME_EAC3: registered_codec = 3;') &&
   esplusPlayer.includes('case WMP_ESPLUS_AUDIO_MIME_PCM_S16LE: registered_codec = 4;'),
@@ -1252,7 +1252,7 @@ vm.runInNewContext(source, transportContext);
 
 (async function() {
   const videoWindowOverlayManagerSource = extractSourceRange(settingsJs,
-    'var videoWindowOverlayReasons = {};', '\\nfunction setInGameState(active)',
+    'var videoWindowOverlayReasons = {};', '\nfunction setInGameState(active)',
     'video-window overlay manager');
   const videoWindowOverlayCalls = [];
   const videoWindowOverlayTestWindow = {
@@ -1272,7 +1272,7 @@ vm.runInNewContext(source, transportContext);
     console: {warn: function() {}},
     setTimeout: setTimeout
   };
-  vm.runInNewContext('var isInGame = false;\\n' + videoWindowOverlayManagerSource,
+  vm.runInNewContext('var isInGame = false;\n' + videoWindowOverlayManagerSource,
     videoWindowOverlayTestContext);
   videoWindowOverlayTestContext.isInGame = true;
   const videoWindowOverlayManager = videoWindowOverlayTestWindow.moonlightVideoWindowOverlay;
@@ -2212,9 +2212,9 @@ vm.runInNewContext(source, transportContext);
     typeof networkTestHarness.status === 'number' ? 'exit=' + networkTestHarness.status : 'no exit status',
     networkTestHarness.stdout || '',
     networkTestHarness.stderr || ''
-  ].filter(Boolean).join('\\n');
+  ].filter(Boolean).join('\n');
   assert.strictEqual(networkTestHarness.status, 0,
-    'the shared C network-test algorithm must pass functional tests (120s timeout):\\n' +
+    'the shared C network-test algorithm must pass functional tests (120s timeout):\n' +
     networkTestHarnessDiagnostics);
   assert.ok(appListBody.includes('(requiresNativeWmpApplicationBackend() || this._useNativeWmpStreamHttp === true)') &&
     appListBody.includes("sendMessage('openUrl', [appListUrl, this.ppkstr, false])") &&
@@ -2501,7 +2501,7 @@ vm.runInNewContext(source, transportContext);
     nested: {reason: 'certificate revoked'}
   };
   const originalCause = new Error('underlying TLS alert');
-  const originalError = new Error('TLS client certificate rejected by Sunshine\\npeer sent alert: bad certificate');
+  const originalError = new Error('TLS client certificate rejected by Sunshine\npeer sent alert: bad certificate');
   originalError.code = -101;
   originalError.nativePayload = originalPayload;
   originalError.cause = originalCause;
