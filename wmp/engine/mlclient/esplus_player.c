@@ -2316,6 +2316,19 @@ static void *window_lower_main(void *arg)
     return NULL;
 }
 
+static void *window_lower_before_first_video_main(void *arg)
+{
+    (void)arg;
+    if (s_win && p_ecore_wl2_window_lower) {
+        ecore_wl2_window_lower(s_win);
+        if (s_disp) ecore_wl2_display_flush(s_disp);
+        if (s_disp && ecore_wl2_display_sync)
+            ecore_wl2_display_sync(s_disp);
+        MLT("Wayland video window lowered and synchronized before first video packet");
+    }
+    return NULL;
+}
+
 /*
  * In default mode, keep the window activated throughout ESPlusPlayer setup,
  * then lower it synchronously immediately before the first video packet is
@@ -2345,7 +2358,7 @@ static void esplus_lower_window_before_first_video(void)
     if (s_win && p_ecore_wl2_window_lower &&
         ecore_main_loop_thread_safe_call_sync) {
         WINDOW_DIAG("before_first_video_window_lower");
-        ecore_main_loop_thread_safe_call_sync(window_lower_main, NULL);
+        ecore_main_loop_thread_safe_call_sync(window_lower_before_first_video_main, NULL);
         WINDOW_DIAG("after_first_video_window_lower");
     } else {
         MLT("window setup warning: first-video lower unavailable; continuing with current stacking");
