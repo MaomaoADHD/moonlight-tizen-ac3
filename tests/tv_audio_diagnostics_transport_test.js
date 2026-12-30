@@ -153,6 +153,8 @@ async function rejected(promise) {
     'debug service errors must use the Tizen logging API with its required tag and message arguments');
   assert.strictEqual(serviceSource.indexOf('Log.Error(message);'), -1,
     'debug service must not use the invalid one-argument logging call');
+  assert.ok(/#if DEBUG\\s+string sessionId = Item\\(request, "sessionId"\\);\\s+#endif/.test(serviceSource),
+    'debug session metadata must not even be read by Release service builds');
 
   console.log('PASS: TV diagnostics transport logs launch, port, request and response anomalies only in debug builds');
 })().catch(function(error) { console.error(error); process.exitCode = 1; });
