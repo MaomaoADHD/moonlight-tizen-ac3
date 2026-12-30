@@ -3015,12 +3015,14 @@ vm.runInNewContext(source, transportContext);
 });
 
 
-// App-list reconciliation must be observational when the rendered state is unchanged.
+
+
+// Background app-list reads must not touch the DOM when the rendered state is unchanged.
 (async function testAppListReconciliationFastPath() {
   const reconcileSource = extractSourceRange(
     wasmIndexJs,
     'function createRenderedAppListSnapshot(appList) {',
-    '\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;',
+    '\\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;',
     'app-list reconciliation implementation');
   const host = {
     currentGame: 0,
@@ -3028,6 +3030,7 @@ vm.runInNewContext(source, transportContext);
     _lastRenderedApplist: [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta'}]
   };
   let domAccesses = 0;
+  let locked = false;
   const testWindow = {api: host, _appsGridActive: true};
   const context = {
     window: testWindow,
@@ -3037,20 +3040,21 @@ vm.runInNewContext(source, transportContext);
     Number: Number,
     String: String,
     console: {warn: function() {}},
+    appListInteractionLocked: false,
     $: function() { domAccesses++; throw new Error('unchanged reconciliation must not access the DOM'); },
     stylizeBoxArts: function() { throw new Error('unchanged reconciliation must not stylize cards'); },
-    lockAppListInteraction: function() { throw new Error('unchanged reconciliation must not lock interaction'); },
+    lockAppListInteraction: function() { locked = true; },
+    unlockAppListInteraction: function() { locked = false; },
     showApps: function() { throw new Error('unchanged reconciliation must not rebuild the grid'); }
   };
-  vm.runInNewContext(reconcileSource + '\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;', context);
+  vm.runInNewContext(reconcileSource + '\\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;', context);
   await testWindow.reconcileVisibleAppGrid(host, [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta'}]);
   assert.strictEqual(domAccesses, 0,
     'identical app-list and running state must not read or write the DOM');
-  assert.strictEqual(host._lastRenderedCurrentGame, 0,
-    'an unchanged running-app state must not need a DOM reconciliation');
+  assert.strictEqual(locked, false,
+    'identical app-list and running state must not lock app navigation');
 
   const changedCards = [];
-  context.$ = function() { return {is: function() { return true; }}; };
   context.stylizeBoxArts = function(currentHost, apps, ids) { changedCards.push.apply(changedCards, ids); };
   host.currentGame = 2;
   await testWindow.reconcileVisibleAppGrid(host, [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta'}]);
@@ -3058,6 +3062,33 @@ vm.runInNewContext(source, transportContext);
     'a running-app-only transition must target only the newly affected card');
   assert.strictEqual(host._lastRenderedCurrentGame, 2,
     'the running-app snapshot must advance after the targeted card update');
+
+  let renderedOptions = null;
+  context.lockAppListInteraction = function() { locked = true; };
+  context.showApps = function(currentHost, options) {
+    renderedOptions = options;
+    currentHost._memCachedApplist = options.appListOverride.slice();
+    currentHost._lastRenderedApplist = context.createRenderedAppListSnapshot(options.appListOverride);
+    currentHost._lastRenderedCurrentGame = Number(currentHost.currentGame) || 0;
+    return Promise.resolve();
+  };
+  const changedList = [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta updated'}];
+  await testWindow.reconcileVisibleAppGrid(host, changedList);
+  assert.ok(renderedOptions && renderedOptions.appListOverride === changedList,
+    'a changed host list must be passed directly to the differential renderer');
+  assert.strictEqual(host._lastRenderedApplist[1].title, 'Beta updated',
+    'the rendered snapshot must reflect the list after the renderer completes');
+  assert.strictEqual(locked, false,
+    'a completed differential render must release its interaction lock');
+
+  assert.ok(!pollSource.includes("$('#game-grid').is(':visible')") &&
+    pollSource.includes('window._appsGridActive === true'),
+    'background app-list polling must use the in-memory Apps-view state instead of querying DOM visibility');
+  assert.ok(!cachedConfirmationSource.includes('
+  lockAppListInteraction();') &&
+    !cachedConfirmationSource.includes('snackbarLogPersistent') &&
+    !cachedConfirmationSource.includes('sortAppsForHost'),
+    'cached confirmation must not lock, show a snackbar, or read sort controls when the host list is unchanged');
 
   console.log('App-list reconciliation fast-path tests passed.');
 })().catch(error => {
