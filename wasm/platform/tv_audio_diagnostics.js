@@ -55,8 +55,9 @@
     publishState();
   }
   function runNativeDiagnostics() {
-    if (finalized || compatibilityState === 'WRONG' ||
-        compatibilityChannelCount < 6 || sessionBackend === 'Disabled') {
+    if (finalized || sessionEngine !== 'ESPLUSPLAYER' ||
+        compatibilityState === 'WRONG' || compatibilityChannelCount < 6 ||
+        sessionBackend === 'Disabled') {
       return Promise.resolve(null);
     }
     if (nativeQueryPromise) return nativeQueryPromise;
