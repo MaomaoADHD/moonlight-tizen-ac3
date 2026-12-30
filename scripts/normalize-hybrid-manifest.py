@@ -209,16 +209,42 @@ def main():
     ):
         fail("TV diagnostics service must declare the background-network category")
 
+    # Tizen Core embeds dependency TPKs but does not reliably merge their
+    # package-level privileges into the outer WGT manifest. Merge the exact
+    # declarations from both independently built service TPKs before validating
+    # the final package manifest.
+    privileges_node = next(
+        (node for node in list(root) if local_name(node) == "privileges"),
+        None,
+    )
+    if privileges_node is None:
+        privileges_node = ET.Element(f"{{{NAMESPACE}}}privileges")
+        dependencies_node = next(
+            (node for node in list(root) if local_name(node) == "dependencies"),
+            None,
+        )
+        insert_at = list(root).index(dependencies_node) if dependencies_node is not None else len(root)
+        root.insert(insert_at, privileges_node)
+
+    declared_privileges = {
+        (node.text or "").strip()
+        for node in privileges_node
+        if local_name(node) == "privilege"
+    }
+    for service_root in (wmp_root, diagnostics_root):
+        for node in service_root.iter():
+            if local_name(node) != "privilege":
+                continue
+            privilege = (node.text or "").strip()
+            if privilege and privilege not in declared_privileges:
+                ET.SubElement(privileges_node, f"{{{NAMESPACE}}}privilege").text = privilege
+                declared_privileges.add(privilege)
+
     required_privileges = {
         "http://tizen.org/privilege/internet",
         "http://tizen.org/privilege/network.get",
         "http://tizen.org/privilege/appmanager.launch",
         "http://developer.samsung.com/privilege/esplay",
-    }
-    declared_privileges = {
-        (node.text or "").strip()
-        for node in root.iter()
-        if local_name(node) == "privilege"
     }
     missing_privileges = sorted(required_privileges - declared_privileges)
     if missing_privileges:
