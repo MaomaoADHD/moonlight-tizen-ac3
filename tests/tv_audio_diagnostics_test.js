@@ -202,6 +202,18 @@ function create(audioBackend, audioConfig, outputMode, options) {
   await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'WRONG','SPDIF PCM remains negative despite a conflicting public mode');
 
+  // The startup transition may finish while native diagnostics are still pending.
+  // Its UI boundary must not finalize the independent diagnostic session.
+  r=create('EMSS','51Surround','DOLBY',{engine:'EMSS',layout:'Normal',nativePending:true});
+  r.api.audioStarted('EMSS',r.api.getSessionToken());
+  assert.strictEqual(r.api.getState(),'PENDING');
+  assert.strictEqual(r.nativeCalls(),1);
+  r.runTimer(0);
+  assert.strictEqual(r.api.getState(),'PENDING','the independent native read remains pending after the public Tizen read');
+  r.resolveNativeAt(0,{status:'ok',payload:{avocAudioFormat:3,spdifOutFormat:2}});
+  await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'OK','a valid native response must still be evaluated after the startup transition has completed');
+
   r=create('Disabled','71Surround','DOLBY',{engine:'ESPLUSPLAYER'});
   assert.strictEqual(r.state,'NOT_APPLICABLE');
 
