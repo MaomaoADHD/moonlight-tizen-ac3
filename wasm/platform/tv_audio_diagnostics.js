@@ -116,7 +116,7 @@
     } else {
       var request;
       var requestFailed = false;
-      try { request = transport.getTvAudioDiagnostics(compatibilityChannelCount); }
+      try { request = transport.getTvAudioDiagnostics(compatibilityChannelCount, token); }
       catch (error) {
         requestFailed = true;
         debugLog('native request threw synchronously', {sessionToken:token, error:String(error)});
