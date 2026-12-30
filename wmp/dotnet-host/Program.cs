@@ -25,10 +25,12 @@ namespace MoonlightWmpHost
         {
             try
             {
-                Log.Info("WMP_LIFECYCLE phase=" + phase +
+                string prefix = _isTvAudioDiagnosticsProcess ? "TV_AUDIO_DIAGNOSTICS" : "WMP_LIFECYCLE";
+                string state = _isTvAudioDiagnosticsProcess ? "standalone" : HostProtocol.GetLifecycleSnapshot();
+                Log.Info(prefix + " phase=" + phase +
                     " utc=" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
                     " pid=" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) +
-                    " state={" + HostProtocol.GetLifecycleSnapshot() + "}" +
+                    " state={" + state + "}" +
                     " detail=" + (detail ?? String.Empty));
             }
             catch (Exception ex)
