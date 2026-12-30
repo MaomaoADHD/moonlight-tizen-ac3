@@ -2199,13 +2199,16 @@ function waitForSnackbarPhaseCourtesy() {
 function releaseSnackbarVideoWindowIfIdle(snackbarElement) {
   snackbarElement = snackbarElement || document.getElementById('snackbar');
   if (!snackbarElement) return;
-  var snackbar = snackbarElement.MaterialSnackbar;
-  var hasQueuedNotifications = snackbar && Array.isArray(snackbar.queuedNotifications_) &&
-    snackbar.queuedNotifications_.length > 0;
-  if (!snackbarElement.classList.contains('mdl-snackbar--active') &&
-      !hasQueuedNotifications && window.moonlightVideoWindowOverlay) {
-    window.moonlightVideoWindowOverlay.release('snackbar');
-  }
+  // Allow the courtesy gap and MDL's queued-notification handoff to complete.
+  window.setTimeout(function() {
+    var snackbar = snackbarElement.MaterialSnackbar;
+    var hasQueuedNotifications = snackbar && Array.isArray(snackbar.queuedNotifications_) &&
+      snackbar.queuedNotifications_.length > 0;
+    if (!snackbarElement.classList.contains('mdl-snackbar--active') &&
+        !hasQueuedNotifications && window.moonlightVideoWindowOverlay) {
+      window.moonlightVideoWindowOverlay.release('snackbar');
+    }
+  }, SNACKBAR_PHASE_COURTESY_MS + 50);
 }
 
 function beginSnackbarVideoWindowTracking() {
@@ -2215,10 +2218,8 @@ function beginSnackbarVideoWindowTracking() {
   snackbarElement.addEventListener('transitionend', function(event) {
     if (event.target !== snackbarElement || event.propertyName !== 'transform') return;
     // MDL may start the next queued notification during the same transition.
-    // Check after its own transition handler has run before releasing the lease.
-    window.setTimeout(function() {
-      releaseSnackbarVideoWindowIfIdle(snackbarElement);
-    }, 0);
+    // The helper checks again after its transition handler and courtesy gap.
+    releaseSnackbarVideoWindowIfIdle(snackbarElement);
   });
 }
 
