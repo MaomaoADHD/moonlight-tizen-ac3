@@ -6859,14 +6859,11 @@ function showApps(host, options) {
 // A cached-list confirmation runs silently in the background.
 // Keeping the operation object lets navigation or a newer host selection invalidate its result.
 var activeCachedAppListConfirmation = null;
-var cachedAppListConfirmationSequence = 0;
 
 function cancelActiveCachedAppListConfirmation() {
   var operation = activeCachedAppListConfirmation;
   // Invalidate even an operation whose response is already being reconciled;
-  // its eventual completion must not unlock or update a newer view.
-  cachedAppListConfirmationSequence++;
-
+  // its eventual completion must not update a newer view.
   if (operation) {
     activeCachedAppListConfirmation = null;
     operation.cancelled = true;
@@ -6897,7 +6894,6 @@ function showAppsWithCachedList(host) {
 
   var cachedAppList = host._memCachedApplist.slice();
   var operation = {
-    sequence: ++cachedAppListConfirmationSequence,
     cancelled: false
   };
   activeCachedAppListConfirmation = operation;
