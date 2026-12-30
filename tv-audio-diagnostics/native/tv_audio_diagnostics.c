@@ -120,6 +120,10 @@ int moonlight_tv_audio_diagnostics_query_json(char *buffer, size_t capacity,
               cec_codec >= 0 && cec_codec <= 3;
     pthread_mutex_unlock(&query_lock);
 
+    char speaker_json[16];
+    if (has_speaker) snprintf(speaker_json, sizeof(speaker_json), "%d", speaker);
+    else strcpy(speaker_json, "null");
+
     int written = snprintf(buffer, capacity,
         "{\"avocAudioFormat\":%s,\"spdifOutFormat\":%s,"
         "\"passThroughAvailable\":%s,\"avocEarcEnabled\":%s,"
@@ -134,7 +138,7 @@ int moonlight_tv_audio_diagnostics_query_json(char *buffer, size_t capacity,
         has_earc_enabled ? (earc_enabled ? "true" : "false") : "null",
         has_earc_active ? (earc_active ? "true" : "false") : "null",
         has_arc ? (arc_connected ? "true" : "false") : "null",
-        has_speaker ? (speaker == 0 ? "0" : speaker == 1 ? "1" : "2") : "null",
+        speaker_json,
         has_sid_optical_out ? (sid_optical_out ? "true" : "false") : "null",
         has_sid_optical ? (sid_optical ? "true" : "false") : "null",
         has_sid_audio_out ? (sid_audio_out ? "true" : "false") : "null",
