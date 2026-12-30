@@ -538,8 +538,8 @@ void MoonlightInstance::SourceListener::OnSourceClosed() {
 }
 
 MoonlightInstance::AudioTrackListener::AudioTrackListener(
-  MoonlightInstance* instance
-) : m_Instance(instance) {}
+  MoonlightInstance* instance, uint32_t diagnosticSessionToken
+) : m_Instance(instance), m_DiagnosticSessionToken(diagnosticSessionToken) {}
 
 void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   ClLogMessage("AUDIO ElementaryMediaTrack::OnTrackOpen\n");
@@ -591,10 +591,8 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   }
   m_Instance->RefreshAudioTrackContext();
   int32_t diagnosticSessionId = 0;
-  uint32_t diagnosticSessionToken = 0;
-  if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId, nullptr,
-                                       &diagnosticSessionToken)) {
-    NotifyTvAudioNativeSession(diagnosticSessionId, diagnosticSessionToken);
+  if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId)) {
+    NotifyTvAudioNativeSession(diagnosticSessionId, m_DiagnosticSessionToken);
   }
 }
 
@@ -640,16 +638,14 @@ void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::Se
   if (m_Instance->m_AudioStarted.load(std::memory_order_acquire)) {
     m_Instance->RefreshAudioTrackContext();
     int32_t diagnosticSessionId = 0;
-    uint32_t diagnosticSessionToken = 0;
-    if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId, nullptr,
-                                         &diagnosticSessionToken)) {
-      NotifyTvAudioNativeSession(diagnosticSessionId, diagnosticSessionToken);
+    if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId)) {
+      NotifyTvAudioNativeSession(diagnosticSessionId, m_DiagnosticSessionToken);
     }
   }
 }
 
 bool MoonlightInstance::GetAudioTrackIdentity(
-    int32_t& sessionId, uint64_t* generation, uint32_t* diagnosticSessionToken) {
+    int32_t& sessionId, uint64_t* generation) {
   auto slot = m_AudioTrackContextSlot;
   if (!slot) return false;
   auto context = std::atomic_load_explicit(
@@ -659,8 +655,6 @@ bool MoonlightInstance::GetAudioTrackIdentity(
   if (!lease) return false;
   sessionId = lease.SessionId();
   if (generation) *generation = lease.Generation();
-  if (diagnosticSessionToken)
-    *diagnosticSessionToken = lease.DiagnosticSessionToken();
   return true;
 }
 
@@ -725,7 +719,7 @@ void MoonlightInstance::RefreshAudioTrackContext() {
   auto context = std::make_shared<AudioEmssTrackContext>(
     generation,
     sessionId,
-    s_TvAudioDiagnosticsSessionToken.load(std::memory_order_acquire),
+    resources->diagnosticSessionToken,
     resources);
   std::atomic_store_explicit(slot.get(), std::move(context),
     std::memory_order_release);
@@ -1434,8 +1428,10 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         source = instance->m_Source;
       }
       if (!source) return;
+      const uint32_t diagnosticSessionToken =
+        s_TvAudioDiagnosticsSessionToken.load(std::memory_order_acquire);
       auto resources = std::make_shared<MoonlightInstance::AudioTrackResources>(
-        instance, std::move(source));
+        instance, std::move(source), diagnosticSessionToken);
       resources->track = std::move(track);
       const auto initialSessionId = resources->track.GetSessionId();
       {
