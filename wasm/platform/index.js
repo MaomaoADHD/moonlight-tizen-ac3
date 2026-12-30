@@ -12877,6 +12877,7 @@ function readStreamingSettingsSnapshot() {
       ac3AudioMode: false, audioSync: false, audioJitter: 100,
       playHostAudio: false, decryptHostAudio: false, videoCodec: 'H264',
       hdrMode: false, fullRange: false, gameMode: gameModeDefault, legacyMode: false,
+      videoWindowPriority: false,
       disableWarnings: false, performanceStats: false, hostUsageStats: false,
       dolbyChannelLayout: 'Stereo',
       // A fresh installation starts with a stereo speaker layout.
@@ -12998,6 +12999,7 @@ function readStreamingSettingsSnapshot() {
       fullRange: boolValue(values.fullRange, false) ? 1 : 0,
       gameMode: boolValue(values.gameMode, gameModeDefault) ? 1 : 0,
       legacyMode: engine === 'ESPLUSPLAYER' && boolValue(values.legacyMode, false) ? 1 : 0,
+      videoWindowPriority: engine === 'ESPLUSPLAYER' && boolValue(values.videoWindowPriority, false) ? 1 : 0,
       disableWarnings: boolValue(values.disableWarnings, false) ? 1 : 0,
       performanceStats: boolValue(values.performanceStats, false) ? 1 : 0,
       hostUsageStats: boolValue(values.hostUsageStats, false) ? 1 : 0,
