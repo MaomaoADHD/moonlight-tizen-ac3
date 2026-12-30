@@ -606,6 +606,10 @@ function resetPerformanceStatsGraph() {
  * the same helper again to cover unsolicited/remote termination.
  */
 function hidePerformanceStatsForStreamTermination() {
+  if (window.MoonlightTvAudioDiagnostics &&
+      typeof window.MoonlightTvAudioDiagnostics.finalize === 'function') {
+    window.MoonlightTvAudioDiagnostics.finalize();
+  }
   performanceStatsOverlayTransition = 'idle';
   performanceStatsStreamTerminated = true;
   performanceStatsCollectionRequested = false;
