@@ -119,6 +119,34 @@ namespace MoonlightTvAudioDiagnosticsService
 #endif
         }
 
+#if DEBUG
+        private static void DebugLogJsonField(string payload, string key)
+        {
+            string marker = "\"" + key + "\":";
+            int start = payload == null ? -1 : payload.IndexOf(marker, StringComparison.Ordinal);
+            string value = "<missing>";
+            if (start >= 0)
+            {
+                start += marker.Length;
+                int end = payload.IndexOf(',', start);
+                int objectEnd = payload.IndexOf('}', start);
+                if (end < 0 || (objectEnd >= 0 && objectEnd < end)) end = objectEnd;
+                if (end < 0) end = payload.Length;
+                value = payload.Substring(start, end - start).Trim();
+            }
+            string availability = value == "null" || value == "<missing>"
+                ? "unavailable-or-rejected" : "read";
+            DebugLog("native key read key=" + key + " status=" + availability + " value=" + value);
+        }
+
+        private static void DebugLogTvSidReadings(string payload)
+        {
+            DebugLogJsonField(payload, "tvSidAudioOutOptical");
+            DebugLogJsonField(payload, "tvSidOptical");
+            DebugLogJsonField(payload, "tvSidAudioOut");
+        }
+#endif
+
         protected override void OnCreate()
         {
             base.OnCreate();
@@ -206,6 +234,7 @@ namespace MoonlightTvAudioDiagnosticsService
                     DebugLog("native query " + (nativeOk ? "completed" : "failed") +
                         " id=" + id + " session=" + sessionId + " detail=" + detail +
                         " payload=" + payload);
+                    DebugLogTvSidReadings(payload);
 #else
                     payload = TvAudioDiagnosticsNative.QueryJson(channels);
 #endif

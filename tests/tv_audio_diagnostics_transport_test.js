@@ -149,6 +149,14 @@ async function rejected(promise) {
     'persistent log storage and session correlation must be excluded from Release builds');
   assert.ok(serviceSource.indexOf('audio-diag.log') !== -1,
     'debug service log filename must remain stable for sdb pull');
+  assert.ok(/#if DEBUG[\s\S]*DebugLogTvSidReadings\(payload\);[\s\S]*#endif/.test(serviceSource),
+    'TV_SID diagnostic logging must be compiled only in Debug builds');
+  ['tvSidAudioOutOptical','tvSidOptical','tvSidAudioOut'].forEach(function(key) {
+    assert.ok(serviceSource.indexOf('DebugLogJsonField(payload, "' + key + '")') !== -1,
+      'Debug service log must report the individual result for ' + key);
+  });
+  assert.ok(serviceSource.indexOf('status=" + availability + " value=" + value') !== -1,
+    'Debug service log must distinguish explicit false values from null/unavailable reads');
   assert.ok(serviceSource.indexOf('Tizen.Log.Error("TV_AUDIO_DIAGNOSTICS", message);') !== -1,
     'debug service errors must use the Tizen logging API with its required tag and message arguments');
   assert.strictEqual(serviceSource.indexOf('Log.Error(message);'), -1,
