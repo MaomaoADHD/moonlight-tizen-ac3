@@ -3013,3 +3013,54 @@ vm.runInNewContext(source, transportContext);
   console.error(error);
   process.exitCode = 1;
 });
+
+
+// App-list reconciliation must be observational when the rendered state is unchanged.
+(async function testAppListReconciliationFastPath() {
+  const reconcileSource = extractSourceRange(
+    wasmIndexJs,
+    'function createRenderedAppListSnapshot(appList) {',
+    '\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;',
+    'app-list reconciliation implementation');
+  const host = {
+    currentGame: 0,
+    _lastRenderedCurrentGame: 0,
+    _lastRenderedApplist: [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta'}]
+  };
+  let domAccesses = 0;
+  const testWindow = {api: host, _appsGridActive: true};
+  const context = {
+    window: testWindow,
+    Promise: Promise,
+    Object: Object,
+    Array: Array,
+    Number: Number,
+    String: String,
+    console: {warn: function() {}},
+    $: function() { domAccesses++; throw new Error('unchanged reconciliation must not access the DOM'); },
+    stylizeBoxArts: function() { throw new Error('unchanged reconciliation must not stylize cards'); },
+    lockAppListInteraction: function() { throw new Error('unchanged reconciliation must not lock interaction'); },
+    showApps: function() { throw new Error('unchanged reconciliation must not rebuild the grid'); }
+  };
+  vm.runInNewContext(reconcileSource + '\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;', context);
+  await testWindow.reconcileVisibleAppGrid(host, [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta'}]);
+  assert.strictEqual(domAccesses, 0,
+    'identical app-list and running state must not read or write the DOM');
+  assert.strictEqual(host._lastRenderedCurrentGame, 0,
+    'an unchanged running-app state must not need a DOM reconciliation');
+
+  const changedCards = [];
+  context.$ = function() { return {is: function() { return true; }}; };
+  context.stylizeBoxArts = function(currentHost, apps, ids) { changedCards.push.apply(changedCards, ids); };
+  host.currentGame = 2;
+  await testWindow.reconcileVisibleAppGrid(host, [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta'}]);
+  assert.deepStrictEqual(changedCards, [2],
+    'a running-app-only transition must target only the newly affected card');
+  assert.strictEqual(host._lastRenderedCurrentGame, 2,
+    'the running-app snapshot must advance after the targeted card update');
+
+  console.log('App-list reconciliation fast-path tests passed.');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
