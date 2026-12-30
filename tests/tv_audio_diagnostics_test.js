@@ -137,7 +137,7 @@ function create(audioBackend, audioConfig, outputMode, options) {
 
   result = create('EMSS', '51Surround', 'DOLBY', {nativePending:true});
   result.api.finalize();
-  result.api.beginSession('EMSS', '51Surround');
+  result.api.beginSession('EMSS', '51Surround', 'ESPLUSPLAYER', 'Stereo');
   result.resolveNativeAt(0, {status:'ok',payload:{avocAudioFormat:3}});
   await Promise.resolve();
   await Promise.resolve();
