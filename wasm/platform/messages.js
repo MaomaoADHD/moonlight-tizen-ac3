@@ -161,12 +161,6 @@ function startESPlusPlayerSession(args, sessionId) {
       });
     }
     return window.ESPlusPlayerTransport.startStream(parameters).then(function(response) {
-      try {
-        if (window.MoonlightTvAudioDiagnostics &&
-            typeof window.MoonlightTvAudioDiagnostics.runNativeDiagnostics === 'function') {
-          window.MoonlightTvAudioDiagnostics.runNativeDiagnostics();
-        }
-      } catch (audioNativeDiagnosticError) {}
       return response;
     });
   }).catch(function(error) {
@@ -209,12 +203,12 @@ const SyncFunctions = {
           typeof window.MoonlightTvAudioDiagnostics.beginSession === 'function') {
         window.MoonlightTvAudioDiagnostics.beginSession(args[18], args[19], args[34], args[31]);
       } else {
-        window.tvAudioCompatibilityState = 'OK';
+        window.tvAudioCompatibilityState = 'NOT_APPLICABLE';
         window.tvAudioCompatibilityChannelCount = 0;
         window.tvAudioOutputModeForSession = null;
       }
     } catch (audioDiagnosticError) {
-      window.tvAudioCompatibilityState = 'OK';
+      window.tvAudioCompatibilityState = 'NOT_APPLICABLE';
       window.tvAudioCompatibilityChannelCount = 0;
       window.tvAudioOutputModeForSession = null;
     }
@@ -897,6 +891,10 @@ function setPerformanceStatsPill(name, active) {
 function renderTvAudioCompatibilityPresentation() {
   var wrong = window.tvAudioCompatibilityState === 'WRONG';
   var channels = Number(window.tvAudioCompatibilityChannelCount) || 0;
+  if (wrong && !window._tvAudioCompatibilitySnackbarShownForSession) {
+    window._tvAudioCompatibilitySnackbarShownForSession = true;
+    if (typeof snackbarLogLong === 'function') snackbarLogLong(t('Incompatible TV audio'));
+  }
   var warningPillName = channels >= 8 ? '71' : channels >= 6 ? '51' : null;
   var pills = document.querySelectorAll('#performance-stats .performance-stats-pill[data-pill="51"], #performance-stats .performance-stats-pill[data-pill="71"]');
   Array.prototype.forEach.call(pills, function(pill) {

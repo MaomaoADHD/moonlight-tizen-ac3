@@ -1,21 +1,22 @@
 (function(global) {
   'use strict';
-  var compatibilityState = 'OK';
+  var compatibilityState = 'NOT_APPLICABLE';
   var compatibilityChannelCount = 0;
   var outputMode = null;
   var sessionBackend = null;
   var sessionEngine = null;
   var sessionSpeakerLayout = null;
+  var eligible = false;
   var finalized = true;
+  var queryStarted = false;
   var nativeQueryPromise = null;
   var nativeDiagnostics = null;
   var sessionToken = 0;
 
   function refreshPresentation() {
     try {
-      if (typeof global.refreshTvAudioCompatibilityPresentation === 'function') {
+      if (typeof global.refreshTvAudioCompatibilityPresentation === 'function')
         global.refreshTvAudioCompatibilityPresentation();
-      }
     } catch (error) {}
   }
   function publishState() {
@@ -30,110 +31,133 @@
     if (audioConfig === '71Surround') return 8;
     return 0;
   }
-  function markWrong() {
-    if (finalized || compatibilityState === 'WRONG') return;
-    compatibilityState = 'WRONG';
+  function markResult(state) {
+    if (finalized || !eligible || compatibilityState !== 'PENDING') return;
+    compatibilityState = state;
     publishState();
   }
   function applyNativeDiagnostics(payload, token) {
-    if (token !== sessionToken || finalized || compatibilityState === 'WRONG' ||
-        compatibilityChannelCount < 6 || !payload || typeof payload !== 'object') return;
+    if (token !== sessionToken || finalized || compatibilityState !== 'PENDING' ||
+        !payload || typeof payload !== 'object') return;
     nativeDiagnostics = payload;
+    var hasEvidence = payload.avocAudioFormat !== undefined ||
+      payload.passThroughAvailable !== undefined ||
+      payload.opticalOutputSelected !== undefined;
+    if (!hasEvidence) {
+      markResult('UNKNOWN');
+      return;
+    }
     var avocAudioFormat = Number(payload.avocAudioFormat);
-    if (avocAudioFormat === 3) {
-      markWrong();
+    if (avocAudioFormat === 3 ||
+        (avocAudioFormat === 7 && payload.passThroughAvailable === false) ||
+        (compatibilityChannelCount >= 8 && payload.opticalOutputSelected === true)) {
+      markResult('WRONG');
       return;
     }
-    if (avocAudioFormat === 7 && payload.passThroughAvailable === false) {
-      markWrong();
-      return;
-    }
-    if (compatibilityChannelCount >= 8 && payload.opticalOutputSelected === true) {
-      markWrong();
-      return;
-    }
-    publishState();
+    markResult('OK');
   }
-  function runNativeDiagnostics() {
-    if (finalized || sessionEngine !== 'ESPLUSPLAYER' ||
-        compatibilityState === 'WRONG' || compatibilityChannelCount < 6 ||
-        sessionBackend === 'Disabled') {
-      return Promise.resolve(null);
-    }
-    if (nativeQueryPromise) return nativeQueryPromise;
-    var token = sessionToken;
+  function runNativeDiagnostics(token) {
+    if (token !== sessionToken || finalized || !eligible ||
+        sessionEngine !== 'ESPLUSPLAYER' || queryStarted) return Promise.resolve(null);
+    queryStarted = true;
     var transport = global.ESPlusPlayerTransport;
     if (!transport || typeof transport.getTvAudioDiagnostics !== 'function') {
+      markResult('UNKNOWN');
       return Promise.resolve(null);
     }
     var request;
-    try { request = transport.getTvAudioDiagnostics(compatibilityChannelCount); }
-    catch (error) { return Promise.resolve(null); }
+    try {
+      request = transport.getTvAudioDiagnostics(compatibilityChannelCount);
+    } catch (error) {
+      markResult('UNKNOWN');
+      return Promise.resolve(null);
+    }
     nativeQueryPromise = Promise.resolve(request).then(function(response) {
-      if (token !== sessionToken || finalized || !response || response.status !== 'ok') return null;
+      if (token !== sessionToken || finalized) return null;
+      if (!response || response.status !== 'ok') {
+        markResult('UNKNOWN');
+        return null;
+      }
       var payload = response.payload && typeof response.payload === 'object'
         ? response.payload : {};
       applyNativeDiagnostics(payload, token);
       return payload;
     }).catch(function() {
+      if (token === sessionToken && !finalized) markResult('UNKNOWN');
       return null;
-    }).then(function(result) {
-      if (token === sessionToken) nativeQueryPromise = null;
-      return result;
     });
     return nativeQueryPromise;
   }
+  function runEmssDiagnostics(token) {
+    if (token !== sessionToken || finalized || !eligible ||
+        sessionEngine !== 'EMSS' || queryStarted) return;
+    queryStarted = true;
+    // TVAudioControl.getOutputMode() is synchronous. Defer it out of the
+    // native audio callback; it must never execute on the audio delivery path.
+    global.setTimeout(function() {
+      if (token !== sessionToken || finalized) return;
+      try {
+        var tvAudioControl = global.tizen && global.tizen.tvaudiocontrol;
+        if (!tvAudioControl || typeof tvAudioControl.getOutputMode !== 'function') {
+          markResult('UNKNOWN');
+          return;
+        }
+        var mode = tvAudioControl.getOutputMode();
+        if (typeof mode !== 'string' || !mode.trim()) {
+          markResult('UNKNOWN');
+          return;
+        }
+        outputMode = mode.trim().toUpperCase();
+        markResult(outputMode === 'PCM' ? 'WRONG' : 'OK');
+      } catch (error) {
+        outputMode = null;
+        markResult('UNKNOWN');
+      }
+    }, 0);
+  }
   function beginSession(audioBackend, audioConfig, streamingEngine, speakerLayout) {
     sessionToken++;
-    compatibilityState = 'OK';
+    compatibilityState = 'NOT_APPLICABLE';
     compatibilityChannelCount = getExpectedChannelCount(audioConfig);
     outputMode = null;
     sessionBackend = typeof audioBackend === 'string' ? audioBackend : null;
     sessionEngine = streamingEngine === 'WMP' ? 'ESPLUSPLAYER' : streamingEngine;
     sessionSpeakerLayout = typeof speakerLayout === 'string' ? speakerLayout : null;
     finalized = false;
+    eligible = sessionBackend !== 'Disabled' && compatibilityChannelCount >= 6 &&
+      (sessionEngine === 'ESPLUSPLAYER' ||
+       (sessionEngine === 'EMSS' &&
+        ['Normal', 'Back', '7_1', 'Discrete'].indexOf(sessionSpeakerLayout) !== -1));
+    queryStarted = false;
     nativeQueryPromise = null;
     nativeDiagnostics = null;
+    if (eligible) compatibilityState = 'PENDING';
     publishState();
-    if (sessionBackend === 'Disabled' || compatibilityChannelCount < 6 ||
-        (sessionEngine !== 'ESPLUSPLAYER' &&
-         ['Normal', 'Back', '7_1', 'Discrete'].indexOf(sessionSpeakerLayout) === -1)) {
-      return compatibilityState;
-    }
-    try {
-      var tvAudioControl = global.tizen && global.tizen.tvaudiocontrol;
-      if (tvAudioControl && typeof tvAudioControl.getOutputMode === 'function') {
-        var mode = tvAudioControl.getOutputMode();
-        if (typeof mode === 'string' && mode.trim()) {
-          outputMode = mode.trim().toUpperCase();
-          if (outputMode === 'PCM') {
-            markWrong();
-            return compatibilityState;
-          }
-        }
-      }
-    } catch (error) {
-      outputMode = null;
-    }
-    publishState();
-    if (sessionEngine === 'ESPLUSPLAYER') runNativeDiagnostics();
     return compatibilityState;
+  }
+  function audioStarted(engine) {
+    if (!eligible || finalized || queryStarted || engine !== sessionEngine ||
+        compatibilityState !== 'PENDING') return false;
+    var token = sessionToken;
+    if (sessionEngine === 'ESPLUSPLAYER') runNativeDiagnostics(token);
+    else if (sessionEngine === 'EMSS') runEmssDiagnostics(token);
+    return true;
   }
   function finalize() {
     finalized = true;
+    if (compatibilityState === 'PENDING') compatibilityState = 'UNKNOWN';
     publishState();
     return compatibilityState;
   }
-  function getState() {
-    return compatibilityState === 'WRONG' ? 'WRONG' : 'OK';
-  }
-  global.tvAudioCompatibilityState = 'OK';
+  function getState() { return compatibilityState; }
+
+  global.tvAudioCompatibilityState = 'NOT_APPLICABLE';
   global.tvAudioCompatibilityChannelCount = 0;
   global.tvAudioOutputModeForSession = null;
   global.tvAudioNativeDiagnosticsForSession = null;
   global.MoonlightTvAudioDiagnostics = {
     beginSession: beginSession,
-    runNativeDiagnostics: runNativeDiagnostics,
+    audioStarted: audioStarted,
     finalize: finalize,
     getState: getState
   };

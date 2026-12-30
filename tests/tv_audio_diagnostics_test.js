@@ -7,147 +7,105 @@ const source = fs.readFileSync(path.join(__dirname, '../wasm/platform/tv_audio_d
 
 function create(audioBackend, audioConfig, outputMode, options) {
   options = options || {};
-  let publicCalls = 0;
-  let nativeCalls = 0;
-  const nativeResolvers = [];
-  const windowObject = {};
-  if (!options.missingApi) {
-    windowObject.tizen = {tvaudiocontrol: {getOutputMode: function() {
+  let publicCalls = 0, nativeCalls = 0;
+  const nativeResolvers = [], timers = [];
+  const windowObject = {setTimeout: function(callback) { timers.push(callback); }};
+  if (!options.missingApi) windowObject.tizen = {tvaudiocontrol: {
+    getOutputMode: function() {
       publicCalls++;
       if (options.throwApi) throw new Error('simulated TV API failure');
       return outputMode;
-    }}};
-  }
+    }
+  }};
   if (options.nativePayload !== undefined || options.nativeReject || options.nativePending) {
-    windowObject.ESPlusPlayerTransport = {
-      getTvAudioDiagnostics: function() {
-        nativeCalls++;
-        if (options.nativeReject) return Promise.reject(new Error('simulated native failure'));
-        if (options.nativePending) {
-          return new Promise(function(resolve) { nativeResolvers.push(resolve); });
-        }
-        return Promise.resolve({status: 'ok', payload: options.nativePayload || {}});
-      }
-    };
+    windowObject.ESPlusPlayerTransport = {getTvAudioDiagnostics: function() {
+      nativeCalls++;
+      if (options.nativeReject) return Promise.reject(new Error('simulated native failure'));
+      if (options.nativePending) return new Promise(function(resolve) { nativeResolvers.push(resolve); });
+      return Promise.resolve({status:'ok',payload:options.nativePayload || {}});
+    }};
   }
-  const context = {window: windowObject, Promise: Promise};
+  const context = {window:windowObject,Promise:Promise};
   vm.createContext(context);
-  vm.runInContext(source, context, {filename: 'tv_audio_diagnostics.js'});
+  vm.runInContext(source, context, {filename:'tv_audio_diagnostics.js'});
   const api = windowObject.MoonlightTvAudioDiagnostics;
-  const state = api.beginSession(audioBackend, audioConfig,
-    options.engine || 'ESPLUSPLAYER', options.layout || 'Stereo');
+  const state = api.beginSession(audioBackend,audioConfig,options.engine || 'ESPLUSPLAYER',options.layout || 'Stereo');
   return {
-    window: windowObject,
-    api: api,
-    state: state,
-    publicCalls: publicCalls,
-    nativeCalls: function() { return nativeCalls; },
-    resolveNativeAt: function(index, value) { if (nativeResolvers[index]) nativeResolvers[index](value); }
+    window:windowObject,api:api,state:state,
+    publicCalls:function(){return publicCalls;},
+    nativeCalls:function(){return nativeCalls;},
+    runTimer:function(i){if(timers[i])timers[i]();},
+    timerCount:function(){return timers.length;},
+    resolveNativeAt:function(i,v){if(nativeResolvers[i])nativeResolvers[i](v);}
   };
 }
 
 (async function() {
-  let result = create('EMSS', '51Surround', 'PCM', {nativePayload:{avocAudioFormat:8}});
-  assert.strictEqual(result.state, 'WRONG');
-  assert.strictEqual(result.window.tvAudioCompatibilityChannelCount, 6);
-  assert.strictEqual(result.window.tvAudioOutputModeForSession, 'PCM');
-  assert.strictEqual(result.nativeCalls(), 0, 'public PCM mismatch short-circuits native probes');
-  assert.strictEqual(result.api.finalize(), 'WRONG');
+  let r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal'});
+  assert.strictEqual(r.state,'PENDING');
+  assert.strictEqual(r.publicCalls(),0,'no query before first accepted audio');
+  assert.strictEqual(r.api.audioStarted('EMSS'),true);
+  assert.strictEqual(r.publicCalls(),0,'TV API query is deferred');
+  assert.strictEqual(r.timerCount(),1);
+  r.runTimer(0);
+  assert.strictEqual(r.api.getState(),'WRONG');
+  assert.strictEqual(r.window.tvAudioOutputModeForSession,'PCM');
 
-  result = create('EMSS', '51Surround', 'DOLBY', {nativePayload:{avocAudioFormat:3}});
-  await result.api.runNativeDiagnostics();
-  assert.strictEqual(result.api.getState(), 'WRONG', 'AVOC PCM is incompatible with multichannel');
+  r=create('EMSS','51Surround','DOLBY',{engine:'EMSS',layout:'Back'});
+  r.api.audioStarted('EMSS'); r.runTimer(0);
+  assert.strictEqual(r.api.getState(),'OK');
 
-  result = create('EMSS', '71Surround', 'DOLBY', {
-    nativePayload:{avocAudioFormat:7,passThroughAvailable:false}
+  r=create('EMSS','71Surround','PCM',{engine:'EMSS',layout:'Stereo'});
+  assert.strictEqual(r.state,'NOT_APPLICABLE');
+  assert.strictEqual(r.api.audioStarted('EMSS'),false);
+  assert.strictEqual(r.publicCalls(),0);
+  ['Surround','3_1'].forEach(function(layout) {
+    r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:layout});
+    assert.strictEqual(r.state,'NOT_APPLICABLE');
   });
-  await result.api.runNativeDiagnostics();
-  assert.strictEqual(result.api.getState(), 'WRONG', 'unavailable selected pass-through is incompatible');
-
-  result = create('EMSS', '71Surround', 'DOLBY_DIGITAL_PLUS', {
-    nativePayload:{avocAudioFormat:8,earcLinkActive:false,speakerSelection:1,
-      tvSidAudioOutOptical:true,opticalOutputSelected:null}
-  });
-  await result.api.runNativeDiagnostics();
-  assert.strictEqual(result.api.getState(), 'OK', 'unmapped route/earc values are inconclusive');
-
-  result = create('EMSS', '71Surround', 'DOLBY', {
-    nativePayload:{avocAudioFormat:8,opticalOutputSelected:true}
-  });
-  await result.api.runNativeDiagnostics();
-  assert.strictEqual(result.api.getState(), 'WRONG', 'confirmed optical route cannot carry 7.1');
-
-  result = create('EMSS', '51Surround', 'DOLBY', {
-    nativePayload:{avocAudioFormat:8,opticalOutputSelected:true}
-  });
-  await result.api.runNativeDiagnostics();
-  assert.strictEqual(result.api.getState(), 'OK', 'optical supports compressed 5.1');
-
-  result = create('EMSS', '51Surround', 'DOLBY', {nativeReject:true});
-  await result.api.runNativeDiagnostics();
-  assert.strictEqual(result.api.getState(), 'OK', 'native failure is fail-safe');
-
-  result = create('EMSS', '51Surround', null, {missingApi:true});
-  assert.strictEqual(result.state, 'OK');
-  await result.api.runNativeDiagnostics();
-  assert.strictEqual(result.api.getState(), 'OK');
-
-  result = create('EMSS', '51Surround', null, {throwApi:true});
-  await result.api.runNativeDiagnostics();
-  assert.strictEqual(result.api.getState(), 'OK');
-
-  result = create('EMSS', '51Surround', 'PCM', {engine:'EMSS', layout:'Stereo'});
-  assert.strictEqual(result.state, 'OK', 'EMSS Stereo layout must suppress multichannel incompatibility');
-  assert.strictEqual(result.publicCalls, 0, 'EMSS Stereo layout must not query TV output mode');
-  assert.strictEqual(result.nativeCalls(), 0, 'EMSS must not run ESPlus native diagnostics');
-
-  ['Surround', '3_1'].forEach(function(layout) {
-    result = create('EMSS', '51Surround', 'PCM', {engine:'EMSS', layout:layout});
-    assert.strictEqual(result.state, 'OK', layout + ' layout is not a multichannel speaker output');
-    assert.strictEqual(result.publicCalls, 0);
+  ['Normal','Back','7_1','Discrete'].forEach(function(layout) {
+    r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:layout});
+    assert.strictEqual(r.state,'PENDING');
   });
 
-  ['Normal', 'Back', '7_1', 'Discrete'].forEach(function(layout) {
-    result = create('EMSS', '51Surround', 'PCM', {engine:'EMSS', layout:layout});
-    assert.strictEqual(result.state, 'WRONG', layout + ' layout with 6+ requested channels must detect PCM');
-    assert.strictEqual(result.publicCalls, 1);
-  });
+  r=create('EMSS','71Surround','PCM',{engine:'EMSS',layout:'Discrete'});
+  assert.strictEqual(r.api.audioStarted('ESPLUSPLAYER'),false);
+  assert.strictEqual(r.api.audioStarted('EMSS'),true);
+  r.api.finalize(); r.runTimer(0);
+  assert.strictEqual(r.api.getState(),'UNKNOWN','late EMSS result ignored');
 
-  result = create('EMSS', '71Surround', 'DOLBY', {engine:'EMSS', layout:'Discrete'});
-  assert.strictEqual(result.state, 'OK', 'EMSS Discrete layout is compatible when TV output is not PCM');
+  r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal',missingApi:true});
+  r.api.audioStarted('EMSS'); r.runTimer(0);
+  assert.strictEqual(r.api.getState(),'UNKNOWN');
+  r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal',throwApi:true});
+  r.api.audioStarted('EMSS'); r.runTimer(0);
+  assert.strictEqual(r.api.getState(),'UNKNOWN');
 
-  result = create('EMSS', 'Stereo', 'PCM', {engine:'EMSS', layout:'Back'});
-  assert.strictEqual(result.state, 'OK', 'EMSS layout cannot override a stereo host request');
-  assert.strictEqual(result.publicCalls, 0);
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:3}});
+  assert.strictEqual(r.nativeCalls(),0,'native query waits for audio acceptance');
+  r.api.audioStarted('ESPLUSPLAYER');
+  await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.nativeCalls(),1);
+  assert.strictEqual(r.api.getState(),'WRONG');
 
-  result = create('EMSS', 'Stereo', 'PCM', {nativePayload:{avocAudioFormat:3}});
-  assert.strictEqual(result.state, 'OK');
-  assert.strictEqual(result.nativeCalls(), 0);
+  r=create('EMSS','71Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:7,passThroughAvailable:false}});
+  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'WRONG');
+  r=create('EMSS','71Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:8,opticalOutputSelected:true}});
+  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'WRONG');
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:8,opticalOutputSelected:true}});
+  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'OK');
 
-  result = create('Disabled', '51Surround', 'PCM', {nativePayload:{avocAudioFormat:3}});
-  assert.strictEqual(result.state, 'OK');
-  assert.strictEqual(result.nativeCalls(), 0);
+  r=create('Disabled','71Surround','DOLBY',{engine:'ESPLUSPLAYER'});
+  assert.strictEqual(r.state,'NOT_APPLICABLE');
 
-  result = create('EMSS', '71Surround', 'DOLBY', {nativePending:true});
-  result.api.finalize();
-  result.resolveNative({status:'ok',payload:{avocAudioFormat:3}});
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.strictEqual(result.api.getState(), 'OK', 'late native result cannot alter finalized state');
-
-  result = create('EMSS', '51Surround', 'DOLBY', {nativePending:true});
-  result.api.finalize();
-  result.api.beginSession('EMSS', '51Surround', 'ESPLUSPLAYER', 'Stereo');
-  result.resolveNativeAt(0, {status:'ok',payload:{avocAudioFormat:3}});
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.strictEqual(result.api.getState(), 'OK', 'result from a previous session is ignored');
-  result.resolveNativeAt(1, {status:'ok',payload:{avocAudioFormat:8}});
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.strictEqual(result.api.getState(), 'OK', 'new session remains valid after its own native result');
-  console.log('PASS: TV audio diagnostics, native fallbacks and finalization');
-})().catch(function(error) {
-  console.error(error);
-  process.exitCode = 1;
-});
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePending:true});
+  r.api.audioStarted('ESPLUSPLAYER'); r.api.finalize();
+  r.api.beginSession('EMSS','51Surround','ESPLUSPLAYER','Stereo');
+  r.resolveNativeAt(0,{status:'ok',payload:{avocAudioFormat:3}});
+  await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'NOT_APPLICABLE','previous session result ignored');
+  console.log('PASS: TV audio diagnostics gated by first accepted audio and session eligibility');
+})().catch(function(error) { console.error(error); process.exitCode=1; });
