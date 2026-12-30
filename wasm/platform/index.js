@@ -2061,7 +2061,11 @@ function beginBackgroundPollingOfHost(host, initialStatusAlreadyVerified) {
               $('#hosts-carousel-viewport').is(':hidden')) {
             // A revoked authorization makes the cached app list untrustworthy.
             // A connectivity failure alone must preserve it for the next visit.
-            if (!returnedHost.paired) returnedHost._memCachedApplist = null;
+            if (!returnedHost.paired) {
+              returnedHost._memCachedApplist = null;
+              returnedHost._lastRenderedApplist = null;
+              returnedHost._lastRenderedCurrentGame = null;
+            }
             showHostsMode(true);
             Navigation.change(Views.Hosts);
             Navigation.start();
@@ -6935,7 +6939,7 @@ function showAppsWithCachedList(host) {
     }).then(function() {
       if (!isCurrentOperation()) return;
 
-      // Start /applist immediately; only the snackbar presentation is delayed.
+      // Start /applist only after the cached grid has been painted.
       // A newer refresh supersedes this result so out-of-order responses cannot roll the UI back.
       operation.appListRefreshSequence = (host._appListRefreshSequence || 0) + 1;
       host._appListRefreshSequence = operation.appListRefreshSequence;
@@ -14038,6 +14042,8 @@ function loadHTTPCertsCb() {
           var directHost = new NvHTTP(savedHost.address, myUniqueid, savedHost.userEnteredAddress, savedHost.macAddress);
           Object.assign(directHost, savedHost);
           directHost._memCachedApplist = null;
+           directHost._lastRenderedApplist = null;
+           directHost._lastRenderedCurrentGame = null;
           directHost.httpPort = savedHost.httpPort || ((savedHost.httpsPort || 47984) + 5);
           directHost.httpsPort = savedHost.httpsPort || (directHost.httpPort - 5);
           directHost.externalPort = savedHost.externalPort || directHost.httpPort;
@@ -14088,7 +14094,9 @@ function loadHTTPCertsCb() {
           revivedHost._backgroundStatusRefreshCount = 0;
           revivedHost._backgroundStatusRefreshInProgress = false;
           revivedHost._backgroundAppListRefreshInProgress = false;
-          revivedHost._memCachedApplist = null; // Prevent using the app list cache from a previous session
+          revivedHost._memCachedApplist = null;
+           revivedHost._lastRenderedApplist = null;
+           revivedHost._lastRenderedCurrentGame = null; // Prevent using the app list cache from a previous session
           revivedHost.httpPort = hosts[hostUID].httpPort || ((hosts[hostUID].httpsPort || 47984) + 5);
           revivedHost.httpsPort = hosts[hostUID].httpsPort || (revivedHost.httpPort - 5);
           revivedHost.externalPort = hosts[hostUID].externalPort || revivedHost.httpPort;
