@@ -1458,8 +1458,8 @@ function finishNormalStartupPreparation() {
 }
 
 function loadConfigSummarySettings(callback) {
-  // Preload every persisted setting displayed in the summary strip before the
-  // normal UI is restored. getData invokes its callback on both success and
+  // Preload persisted summary settings and engine-dependent controls before
+  // the normal UI is restored. getData invokes its callback on both success and
   // read failure, so the barrier cannot be held by a missing setting.
   var pending = 11;
   var finished = false;
