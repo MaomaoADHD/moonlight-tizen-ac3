@@ -139,6 +139,6 @@ function create(audioBackend, audioConfig, outputMode, options) {
   r.api.beginSession('EMSS','51Surround','ESPLUSPLAYER','Stereo');
   r.resolveNativeAt(0,{status:'ok',payload:{avocAudioFormat:3}});
   await Promise.resolve(); await Promise.resolve();
-  assert.strictEqual(r.api.getState(),'NOT_APPLICABLE','previous session result ignored');
+  assert.strictEqual(r.api.getState(),'PENDING','previous session result must not alter the new session');
   console.log('PASS: TV audio diagnostics gated by first accepted audio and session eligibility');
 })().catch(function(error) { console.error(error); process.exitCode=1; });
