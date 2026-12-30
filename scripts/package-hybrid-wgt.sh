@@ -181,6 +181,8 @@ cp wmp/dotnet-host/Program.cs \
    wmp/dotnet-host/SurroundUpmixFailureCoordinator.cs \
    wmp/dotnet-host/SurroundUpmixPendingRequestDispatcher.cs \
    wmp/dotnet-host/TvAudioNativeDiagnostics.cs \
+   wmp/dotnet-host/TvAudioDiagnosticsService.cs \
+   tv-audio-diagnostics/TvAudioDiagnosticsNative.cs \
    wmp/dotnet-host/ManualLoader.cs \
    wmp/dotnet-host/WmpSupervisor.cs \
    "$wmp_service_project/"
@@ -235,8 +237,9 @@ print(f"WMP Tizen Core project manifest version synchronized to {version}.")
 PY
 test -s wmp/dotnet-host/lib/libmlengine_legacy.so
 test -s wmp/dotnet-host/lib/libmlengine_tizen10.so
+test -s tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so
 mkdir -p "$wmp_service_project/res/lib"
-cp wmp/dotnet-host/lib/libmlengine_legacy.so wmp/dotnet-host/lib/libmlengine_tizen10.so "$wmp_service_project/res/lib/"
+cp wmp/dotnet-host/lib/libmlengine_legacy.so wmp/dotnet-host/lib/libmlengine_tizen10.so tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so "$wmp_service_project/res/lib/"
 cat > "$wmp_service_project/tizen_dotnet_project.yaml" <<YAML
 csproj_file: WmpService.csproj
 profile: tv-samsung
