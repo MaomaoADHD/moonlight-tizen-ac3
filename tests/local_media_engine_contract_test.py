@@ -74,6 +74,18 @@ require("return m_events.source_is_closed();" in emss_worker and
         'setError("source_attach_timeout")' in emss_worker,
         "EMSS must wait for the initial SetSrc kClosed callback before registering tracks")
 
+const emss_start = body(emss, "bool openAndPlay() {", "static int submitPacket(")
+require(emss_start.find("m_source->Open(") < emss_start.find("m_media->Play(") and
+        "waitFor(" not in emss_start and
+        "media_play_timeout" not in emss_start,
+        "EMSS Low Latency must request Open then Play without waiting for either callback")
+require("return m_events.tracks_ready()" in emss_worker and
+        emss_worker.find("openAndPlay()") < emss_worker.find("return m_events.tracks_ready()") <
+        emss_worker.find("ml_local_test_feeder_start(&m_feeder, &config)"),
+        "EMSS feeder must start only after OnTrackOpen/source readiness, not after Play callback completion")
+require("setError(\"media_play_failed\"" in emss and
+        "ml_local_test_feeder_stop(&m_feeder)" in body(emss, "auto playRequest = m_media->Play(", "if (!playRequest)"),
+        "EMSS Play callback errors must be reported and interrupt an active feeder")
 require("pthread_create(&m_worker, nullptr, workerEntry, this)" in emss,
         "EMSS local test must create its own worker")
 require("ml_local_test_feeder_start(&m_feeder, &config)" in emss and
