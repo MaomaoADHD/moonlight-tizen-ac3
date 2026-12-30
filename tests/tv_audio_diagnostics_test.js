@@ -18,12 +18,16 @@ function create(audioBackend, audioConfig, outputMode, options) {
     }
   }};
   if (options.nativePayload !== undefined || options.nativeReject || options.nativePending) {
-    windowObject.ESPlusPlayerTransport = {getTvAudioDiagnostics: function() {
+    var nativeTransport = {getTvAudioDiagnostics: function() {
       nativeCalls++;
       if (options.nativeReject) return Promise.reject(new Error('simulated native failure'));
       if (options.nativePending) return new Promise(function(resolve) { nativeResolvers.push(resolve); });
       return Promise.resolve({status:'ok',payload:options.nativePayload || {}});
     }};
+    if (options.engine === 'EMSS')
+      windowObject.MoonlightTvAudioDiagnosticsTransport = nativeTransport;
+    else
+      windowObject.ESPlusPlayerTransport = nativeTransport;
   }
   const context = {window:windowObject,Promise:Promise};
   vm.createContext(context);
@@ -151,7 +155,8 @@ function create(audioBackend, audioConfig, outputMode, options) {
   r.api.audioStarted('EMSS',r.api.getSessionToken());
   r.runTimer(0);
   await Promise.resolve(); await Promise.resolve();
-  assert.strictEqual(r.nativeCalls(),1,'EMSS must use the shared native diagnostic bridge');
+  assert.strictEqual(r.nativeCalls(),1,'EMSS must use the independent TV diagnostics service');
+  assert.strictEqual(r.window.ESPlusPlayerTransport,undefined,'EMSS must never request diagnostics from WMP');
   assert.strictEqual(r.api.getState(),'OK','EMSS uses the same native evidence evaluator as WMP');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
