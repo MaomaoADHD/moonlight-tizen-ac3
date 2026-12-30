@@ -129,7 +129,7 @@ async function rejected(promise) {
 
   r = create({debug:false,launchSuccess:true,remotePortError:true});
   const silentPending = r.transport.getTvAudioDiagnostics(6);
-  for (let i=0;i<40;i++) r.runDelay(100);
+  for (let i=0;i<39;i++) r.runDelay(100);
   await rejected(silentPending);
   assert.strictEqual(r.debugEntries.length,0,'release builds must not emit transport diagnostics');
 
