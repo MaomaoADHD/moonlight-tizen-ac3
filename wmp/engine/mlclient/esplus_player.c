@@ -54,6 +54,7 @@ static void (*p_ecore_wl2_display_disconnect)(void *);
 static void *(*p_ecore_wl2_window_new)(void *, void *, int, int, int, int);
 static void (*p_ecore_wl2_window_show)(void *);
 static void (*p_ecore_wl2_window_lower)(void *);
+static void (*p_ecore_wl2_window_raise)(void *);
 static void (*p_ecore_wl2_window_activate)(void *);
 static void (*p_ecore_wl2_window_alpha_set)(void *, unsigned char);
 static void (*p_ecore_wl2_window_free)(void *);
@@ -109,6 +110,8 @@ static int ecore_runtime_load(void)
     /* Optional across firmware versions. Their absence is not a load failure. */
     *(void **)(&p_ecore_wl2_window_lower) =
         dlsym(s_ecore_wl2_lib, "ecore_wl2_window_lower");
+    *(void **)(&p_ecore_wl2_window_raise) =
+        dlsym(s_ecore_wl2_lib, "ecore_wl2_window_raise");
     *(void **)(&p_ecore_wl2_window_activate) =
         dlsym(s_ecore_wl2_lib, "ecore_wl2_window_activate");
     LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_window_alpha_set);
@@ -2314,9 +2317,50 @@ static void *window_lower_main(void *arg)
     if (s_win && p_ecore_wl2_window_lower) {
         ecore_wl2_window_lower(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Wayland video window lowered after foreground hold");
+        MLT("Wayland video window lowered");
     }
     return NULL;
+}
+
+static void *window_raise_main(void *arg)
+{
+    (void)arg;
+    if (s_win && p_ecore_wl2_window_raise) {
+        ecore_wl2_window_raise(s_win);
+        if (s_disp) ecore_wl2_display_flush(s_disp);
+        MLT("Wayland video window raised");
+    }
+    return NULL;
+}
+
+static void esplus_change_window_stack(void *(*callback)(void *), const char *operation)
+{
+    if (!esplus_native_call_enter()) return;
+    if (!s_win || !ecore_main_loop_thread_safe_call_sync || !callback) {
+        MLT("Wayland video window %s skipped: window or Ecore callback unavailable", operation);
+        esplus_native_call_leave();
+        return;
+    }
+    ecore_main_loop_thread_safe_call_sync(callback, NULL);
+    esplus_native_call_leave();
+}
+
+void esplus_raise_window(void)
+{
+    if (!p_ecore_wl2_window_raise) {
+        MLT("Wayland video window raise unavailable on this firmware");
+        return;
+    }
+    esplus_change_window_stack(window_raise_main, "raise");
+}
+
+void esplus_lower_window(void)
+{
+    if (!p_ecore_wl2_window_lower) {
+        MLT("Wayland video window lower unavailable on this firmware");
+        return;
+    }
+    esplus_change_window_stack(window_lower_main, "lower");
 }
 
 static void *window_lower_delayed_worker(void *arg)
