@@ -16,10 +16,10 @@ namespace MoonlightTvAudioDiagnosticsService
         private const string WebAppId = "MoonLightS.MoonlightWasm";
         private const string Protocol = "moonlight-tv-audio-diagnostics/1";
         private const string PortName = "MoonlightTvAudioDiagnosticsControl";
-        private const long MaxLogBytes = 2 * 1024 * 1024;
         private readonly object _gate = new object();
         private MessagePort _port;
 #if DEBUG
+        private const long MaxLogBytes = 2 * 1024 * 1024;
         private static readonly object LogGate = new object();
         private static string _logPath;
         private static string _activeSession;
@@ -103,13 +103,13 @@ namespace MoonlightTvAudioDiagnosticsService
                     string directory = Path.Combine(dataDirectory, "audio-diagnostics");
                     Directory.CreateDirectory(directory);
                     _logPath = Path.Combine(directory, "audio-diag.log");
-                    _activeSession = sessionId;
                     File.WriteAllText(_logPath,
                         "=== TV audio diagnostics session " + sessionId +
                         " utc=" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
                         " pid=" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) +
                         " expectedChannels=" + channels.ToString(CultureInfo.InvariantCulture) +
                         " ===" + Environment.NewLine, Encoding.UTF8);
+                    _activeSession = sessionId;
                 }
                 catch (Exception ex)
                 {
@@ -162,7 +162,9 @@ namespace MoonlightTvAudioDiagnosticsService
 
             Bundle request = e.Message;
             string id = Item(request, "id");
+#if DEBUG
             string sessionId = Item(request, "sessionId");
+#endif
             if (Item(request, "protocol") != Protocol ||
                 Item(request, "command") != "query" ||
                 String.IsNullOrEmpty(id))
