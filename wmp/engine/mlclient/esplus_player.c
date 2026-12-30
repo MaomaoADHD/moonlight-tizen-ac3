@@ -2297,7 +2297,6 @@ int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
 
 static int s_window_reveal_requested;
 static volatile int s_video_window_priority_enabled;
-#define ESPLUS_WINDOW_FOREGROUND_HOLD_MS 200u
 
 void esplus_configure_video_window_priority_mode_for_next_player(int enabled)
 {
@@ -2381,30 +2380,8 @@ void esplus_lower_window(void)
     esplus_change_window_stack(window_lower_main, "lower");
 }
 
-static void *window_lower_delayed_worker(void *arg)
-{
-    struct timespec delay;
-    (void)arg;
-    delay.tv_sec = ESPLUS_WINDOW_FOREGROUND_HOLD_MS / 1000u;
-    delay.tv_nsec = (long)(ESPLUS_WINDOW_FOREGROUND_HOLD_MS % 1000u) * 1000000L;
-    while (nanosleep(&delay, &delay) != 0 && errno == EINTR) {}
-
-    if (ecore_main_loop_thread_safe_call_sync)
-        ecore_main_loop_thread_safe_call_sync(window_lower_main, NULL);
-    else
-        MLT("Wayland video window lower skipped: Ecore thread-safe callback unavailable");
-    /* The reveal call transfers its native-call lifetime reference to us. */
-    esplus_native_call_leave();
-    return NULL;
-}
-
 void esplus_reveal_window(void)
 {
-    pthread_t worker;
-    pthread_attr_t attr;
-    int attr_ready = 0;
-    int create_result = -1;
-
     if (!esplus_native_call_enter()) return;
     if (!s_win || !ecore_main_loop_thread_safe_call_sync) {
         esplus_native_call_leave();
@@ -2415,35 +2392,9 @@ void esplus_reveal_window(void)
         return;
     }
 
-    /* Activate and commit the surface while it is still foreground. */
+    /* Reveal and activate the surface. Window stacking is decided at creation
+     * time and is not changed by this callback. */
     ecore_main_loop_thread_safe_call_sync(window_reveal_main, NULL);
-
-    /* Priority mode keeps the native surface foreground. JavaScript lowers it
-     * only while an HTML overlay actually needs to be visible. */
-    if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE)) {
-        MLT("Wayland video window remains foreground: video priority mode enabled");
-        esplus_native_call_leave();
-        return;
-    }
-
-    if (p_ecore_wl2_window_lower) {
-        if (pthread_attr_init(&attr) == 0) {
-            attr_ready = 1;
-            if (pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) == 0)
-                create_result = pthread_create(&worker, &attr,
-                                               window_lower_delayed_worker, NULL);
-        }
-        if (attr_ready) pthread_attr_destroy(&attr);
-        if (create_result == 0) {
-            /* The worker releases the lifecycle reference after the second flush. */
-            MLT("Wayland video window lower scheduled after %u ms",
-                ESPLUS_WINDOW_FOREGROUND_HOLD_MS);
-            return;
-        }
-
-        MLT("Wayland video window delayed lower worker unavailable; lowering immediately");
-        ecore_main_loop_thread_safe_call_sync(window_lower_main, NULL);
-    }
     esplus_native_call_leave();
 }
 
@@ -2512,6 +2463,15 @@ static void *win_create_main(void *arg)
     WINDOW_DIAG("before_window_show");
     ecore_wl2_window_show(s_win);
     WINDOW_DIAG("after_window_show");
+    if (!__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE)) {
+        if (p_ecore_wl2_window_lower) {
+            WINDOW_DIAG("before_initial_window_lower");
+            ecore_wl2_window_lower(s_win);
+            WINDOW_DIAG("after_initial_window_lower");
+        } else {
+            MLT("window setup warning: initial lower unavailable; continuing with window foreground");
+        }
+    }
     WINDOW_DIAG("before_display_flush");
     ecore_wl2_display_flush(s_disp);
     WINDOW_DIAG("after_display_flush");
