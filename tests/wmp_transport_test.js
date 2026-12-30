@@ -19,6 +19,14 @@ const tvDiagnosticsEvaluator = fs.readFileSync(path.join(__dirname, '../wasm/pla
 childProcess.execFileSync('bash', [
   path.join(__dirname, 'tv_audio_diagnostics_native_build_test.sh')
 ], {stdio: 'pipe'});
+childProcess.execFileSync('bash', [
+  '-n', path.join(__dirname, '../scripts/package-hybrid-wgt.sh')
+], {stdio: 'pipe'});
+childProcess.execFileSync('python3', [
+  '-m', 'py_compile',
+  path.join(__dirname, '../scripts/normalize-hybrid-manifest.py'),
+  path.join(__dirname, '../scripts/validate-hybrid-wgt.py')
+], {stdio: 'pipe'});
 const engineApiCs = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/EngineApi.cs'), 'utf8');
 const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_api.c'), 'utf8');
 const engineApiHeader = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/mlengine.h'), 'utf8');
