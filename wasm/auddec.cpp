@@ -192,8 +192,7 @@ bool AudDecSetSurroundUpmixEnabled(bool enabled, uint64_t requestToken) {
 
   int32_t sessionId = 0;
   uint64_t generation = 0;
-  uint32_t diagnosticSessionToken = 0;
-  if (!g_Instance->GetAudioTrackIdentity(sessionId, generation, diagnosticSessionToken)) return false;
+  if (!g_Instance->GetAudioTrackIdentity(sessionId, &generation)) return false;
   return setter(enabled, requestToken, sessionId, generation);
 }
 

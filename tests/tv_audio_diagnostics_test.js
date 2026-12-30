@@ -30,7 +30,8 @@ function create(audioBackend, audioConfig, outputMode, options) {
   vm.runInContext(source, context, {filename:'tv_audio_diagnostics.js'});
   const api = windowObject.MoonlightTvAudioDiagnostics;
   const state = api.beginSession(audioBackend,audioConfig,options.engine || 'ESPLUSPLAYER',options.layout || 'Stereo');
-  if ((options.engine || 'ESPLUSPLAYER') === 'EMSS') api.setNativeSession('EMSS',1);
+  if ((options.engine || 'ESPLUSPLAYER') === 'EMSS')
+    api.setNativeSession('EMSS',1,api.getSessionToken());
   return {
     window:windowObject,api:api,state:state,
     publicCalls:function(){return publicCalls;},
@@ -45,7 +46,7 @@ function create(audioBackend, audioConfig, outputMode, options) {
   let r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal'});
   assert.strictEqual(r.state,'PENDING');
   assert.strictEqual(r.publicCalls(),0,'no query before first accepted audio');
-  assert.strictEqual(r.api.audioStarted('EMSS',1),true);
+  assert.strictEqual(r.api.audioStarted('EMSS',1,r.api.getSessionToken()),true);
   assert.strictEqual(r.publicCalls(),0,'TV API query is deferred');
   assert.strictEqual(r.timerCount(),1);
   r.runTimer(0);
@@ -53,12 +54,12 @@ function create(audioBackend, audioConfig, outputMode, options) {
   assert.strictEqual(r.window.tvAudioOutputModeForSession,'PCM');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'EMSS',layout:'Back'});
-  r.api.audioStarted('EMSS',1); r.runTimer(0);
+  r.api.audioStarted('EMSS',1,r.api.getSessionToken()); r.runTimer(0);
   assert.strictEqual(r.api.getState(),'OK');
 
   r=create('EMSS','71Surround','PCM',{engine:'EMSS',layout:'Stereo'});
   assert.strictEqual(r.state,'NOT_APPLICABLE');
-  assert.strictEqual(r.api.audioStarted('EMSS',1),false);
+  assert.strictEqual(r.api.audioStarted('EMSS',1,r.api.getSessionToken()),false);
   assert.strictEqual(r.publicCalls(),0);
   ['Surround','3_1'].forEach(function(layout) {
     r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:layout});
@@ -71,7 +72,7 @@ function create(audioBackend, audioConfig, outputMode, options) {
 
   r=create('EMSS','71Surround','PCM',{engine:'EMSS',layout:'Discrete'});
   assert.strictEqual(r.api.audioStarted('ESPLUSPLAYER'),false);
-  assert.strictEqual(r.api.audioStarted('EMSS',1),true);
+  assert.strictEqual(r.api.audioStarted('EMSS',1,r.api.getSessionToken()),true);
   r.api.finalize(); r.runTimer(0);
   assert.strictEqual(r.api.getState(),'UNKNOWN','late EMSS result ignored');
 
@@ -79,40 +80,57 @@ function create(audioBackend, audioConfig, outputMode, options) {
   r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal'});
   r.api.finalize();
   r.api.beginSession('EMSS','51Surround','EMSS','Normal');
-  assert.strictEqual(r.api.setNativeSession('EMSS',1),false,'retired native ID cannot bind to a new stream');
-  assert.strictEqual(r.api.audioStarted('EMSS',1),false,'late event from retired native ID ignored');
+  assert.strictEqual(r.api.setNativeSession('EMSS',1,r.api.getSessionToken()),false,'retired native ID cannot bind to a new stream');
+  assert.strictEqual(r.api.audioStarted('EMSS',1,r.api.getSessionToken()),false,'late event from retired native ID ignored');
   assert.strictEqual(r.timerCount(),0);
-  assert.strictEqual(r.api.setNativeSession('EMSS',2),true);
-  assert.strictEqual(r.api.audioStarted('EMSS',2),true);
+  assert.strictEqual(r.api.setNativeSession('EMSS',2,r.api.getSessionToken()),true);
+  assert.strictEqual(r.api.audioStarted('EMSS',2,r.api.getSessionToken()),true);
   assert.strictEqual(r.timerCount(),1);
 
   // The inverse arrival order is valid when both events carry the same ID.
   r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal'});
   r.api.finalize();
   r.api.beginSession('EMSS','51Surround','EMSS','Normal');
-  assert.strictEqual(r.api.audioStarted('EMSS',14),true);
+  assert.strictEqual(r.api.audioStarted('EMSS',14,r.api.getSessionToken()),true);
   assert.strictEqual(r.timerCount(),0);
-  assert.strictEqual(r.api.setNativeSession('EMSS',14),true);
+  assert.strictEqual(r.api.setNativeSession('EMSS',14,r.api.getSessionToken()),true);
   assert.strictEqual(r.timerCount(),1,'matching native ID releases pending audio-start');
+
+  // A queued notification from an earlier session is rejected by its diagnostic token,
+  // even when its native SessionId was never observed by JavaScript.
+  r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal'});
+  const oldDiagnosticToken=r.api.getSessionToken();
+  r.api.finalize();
+  r.api.beginSession('EMSS','51Surround','EMSS','Normal');
+  assert.notStrictEqual(r.api.getSessionToken(),oldDiagnosticToken);
+  assert.strictEqual(r.api.setNativeSession('EMSS',21,oldDiagnosticToken),false);
+  assert.strictEqual(r.api.audioStarted('EMSS',21,oldDiagnosticToken),false);
+  assert.strictEqual(r.timerCount(),0);
 
   // If audio-start arrives first, wait for the matching native ID; discard mismatches.
   r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal'});
   r.api.finalize();
   r.api.beginSession('EMSS','51Surround','EMSS','Normal');
-  assert.strictEqual(r.api.audioStarted('EMSS',12),true);
+  assert.strictEqual(r.api.audioStarted('EMSS',12,r.api.getSessionToken()),true);
   assert.strictEqual(r.timerCount(),0);
-  assert.strictEqual(r.api.setNativeSession('EMSS',13),true);
+  assert.strictEqual(r.api.setNativeSession('EMSS',13,r.api.getSessionToken()),true);
   assert.strictEqual(r.timerCount(),0,'mismatched pending event discarded');
-  assert.strictEqual(r.api.setNativeSession('EMSS',12),false,'retired pending ID cannot be rebound');
-  assert.strictEqual(r.api.audioStarted('EMSS',13),true);
+  assert.strictEqual(r.api.setNativeSession('EMSS',12,r.api.getSessionToken()),false,'retired pending ID cannot be rebound');
+  assert.strictEqual(r.api.audioStarted('EMSS',13,r.api.getSessionToken()),true);
   assert.strictEqual(r.timerCount(),1);
 
   r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal',missingApi:true});
-  r.api.audioStarted('EMSS',1); r.runTimer(0);
+  r.api.audioStarted('EMSS',1,r.api.getSessionToken()); r.runTimer(0);
   assert.strictEqual(r.api.getState(),'UNKNOWN');
   r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal',throwApi:true});
-  r.api.audioStarted('EMSS',1); r.runTimer(0);
+  r.api.audioStarted('EMSS',1,r.api.getSessionToken()); r.runTimer(0);
   assert.strictEqual(r.api.getState(),'UNKNOWN');
+
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
+    avocAudioFormat:null,passThroughAvailable:null,opticalOutputSelected:null
+  }});
+  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'UNKNOWN','null native fields are not evidence of compatibility');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:3}});
   assert.strictEqual(r.nativeCalls(),0,'native query waits for audio acceptance');

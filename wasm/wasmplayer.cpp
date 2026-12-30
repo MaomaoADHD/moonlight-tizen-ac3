@@ -591,10 +591,9 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   }
   m_Instance->RefreshAudioTrackContext();
   int32_t diagnosticSessionId = 0;
-  uint64_t diagnosticGeneration = 0;
   uint32_t diagnosticSessionToken = 0;
-  if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId, diagnosticGeneration,
-                                       diagnosticSessionToken)) {
+  if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId, nullptr,
+                                       &diagnosticSessionToken)) {
     NotifyTvAudioNativeSession(diagnosticSessionId, diagnosticSessionToken);
   }
 }
@@ -641,17 +640,16 @@ void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::Se
   if (m_Instance->m_AudioStarted.load(std::memory_order_acquire)) {
     m_Instance->RefreshAudioTrackContext();
     int32_t diagnosticSessionId = 0;
-    uint64_t diagnosticGeneration = 0;
     uint32_t diagnosticSessionToken = 0;
-    if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId, diagnosticGeneration,
-                                         diagnosticSessionToken)) {
+    if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId, nullptr,
+                                         &diagnosticSessionToken)) {
       NotifyTvAudioNativeSession(diagnosticSessionId, diagnosticSessionToken);
     }
   }
 }
 
 bool MoonlightInstance::GetAudioTrackIdentity(
-    int32_t& sessionId, uint64_t& generation, uint32_t& diagnosticSessionToken) {
+    int32_t& sessionId, uint64_t* generation, uint32_t* diagnosticSessionToken) {
   auto slot = m_AudioTrackContextSlot;
   if (!slot) return false;
   auto context = std::atomic_load_explicit(
@@ -660,8 +658,9 @@ bool MoonlightInstance::GetAudioTrackIdentity(
   auto lease = context->AcquireDelivery();
   if (!lease) return false;
   sessionId = lease.SessionId();
-  generation = lease.Generation();
-  diagnosticSessionToken = lease.DiagnosticSessionToken();
+  if (generation) *generation = lease.Generation();
+  if (diagnosticSessionToken)
+    *diagnosticSessionToken = lease.DiagnosticSessionToken();
   return true;
 }
 
