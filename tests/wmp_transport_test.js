@@ -589,7 +589,8 @@ assert.ok(hostProtocol.includes('nativeConfig.GameMode = request.GameMode;') &&
   engineApiCs.includes('public int VideoSyncEnabled;') &&
   engineApiCs.includes('public int AudioSyncEnabled;') &&
   engineApi.includes('esplus_configure_player_options_for_next_player(') &&
-  engineApi.includes('game_mode, audio_sync_enabled, video_sync_enabled, legacy_mode_enabled);') &&
+  engineApi.includes('legacy_mode_enabled != 0, game_mode != 0,') &&
+  engineApi.includes('audio_sync_enabled != 0, video_sync_enabled != 0);') &&
   !engineApi.includes('int low_latency_mode') &&
   !engineApi.includes('requested_low_latency_mode'),
   'obsolete mask path removed while preserving the session-config ABI slot');
