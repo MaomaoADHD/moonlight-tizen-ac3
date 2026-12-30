@@ -539,11 +539,14 @@ NvHTTP.prototype = {
         // Refresh the selected host's app list periodically only while the Apps
         // grid is actually visible. Host polling must not enumerate apps in Hosts mode.
         if (this._pollCount++ % 10 === 1 &&
-            window.api === this && $('#game-grid').is(':visible') &&
+            window.api === this && window._appsGridActive === true &&
             !this._backgroundAppListRefreshInProgress) {
           this._backgroundAppListRefreshInProgress = true;
+          var appListRefreshSequence = (this._appListRefreshSequence || 0) + 1;
+          this._appListRefreshSequence = appListRefreshSequence;
           this.getAppListWithCacheFlush(true).then(function(appList) {
-            if (window.api === this && $('#game-grid').is(':visible') &&
+            if (appListRefreshSequence === this._appListRefreshSequence &&
+                window.api === this && window._appsGridActive === true &&
                 typeof window.reconcileVisibleAppGrid === 'function') {
               return window.reconcileVisibleAppGrid(this, appList);
             }
@@ -1587,6 +1590,8 @@ NvHTTP.prototype = {
     this.ppkstr = null;
     this.paired = false;
     this._memCachedApplist = null;
+    this._lastRenderedApplist = null;
+    this._lastRenderedCurrentGame = null;
     var hostTrustInvalidation = typeof saveHosts === 'function'
       ? saveHosts() : Promise.resolve();
     var urlAddr = formatAddressForUrl(this.address);
@@ -1654,6 +1659,8 @@ NvHTTP.prototype = {
         this.ppkstr = newPpkstr;
         this.paired = true;
         this._memCachedApplist = null;
+        this._lastRenderedApplist = null;
+        this._lastRenderedCurrentGame = null;
         if (typeof saveHosts === 'function') saveHosts();
         return true;
       }.bind(this));
