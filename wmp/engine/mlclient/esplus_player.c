@@ -2310,7 +2310,7 @@ static void *window_reveal_main(void *arg)
     (void)arg;
     if (s_win && p_ecore_wl2_window_alpha_set) {
         /* Reveal the native surface in the foreground and flush it separately.
-         * The compositor gets a visible, unobscured interval before we lower it. */
+         * The caller decides whether it stays foreground or is lowered afterward. */
         ecore_wl2_window_alpha_set(s_win, 1);
         if (p_ecore_wl2_window_activate)
             p_ecore_wl2_window_activate(s_win);
