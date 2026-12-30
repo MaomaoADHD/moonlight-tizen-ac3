@@ -2326,7 +2326,12 @@ function snackbarLogPersistent(...args) {
         }
         beginSnackbarVideoWindowTracking();
         return waitForSnackbarTransform(function() {
-          if (request.cancelled) return;
+          if (request.cancelled) {
+            if (window.moonlightVideoWindowOverlay) {
+              window.moonlightVideoWindowOverlay.release('snackbar');
+            }
+            return;
+          }
           persistentSnackbarVisible = true;
           document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
             message: translatedMessage,
