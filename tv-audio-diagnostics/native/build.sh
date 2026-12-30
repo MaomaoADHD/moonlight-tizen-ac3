@@ -7,7 +7,11 @@ test -x "$ARM_CC"
 test -d "$SYSROOT"
 OUTPUT="${OUTPUT:-$ROOT/tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so}"
 mkdir -p "$(dirname "$OUTPUT")"
-"$ARM_CC" --sysroot="$SYSROOT" -std=c99 -O2 -Wall -Wextra -Werror \
+DEBUG_FLAGS=()
+if [[ "${DEBUG_DIAGNOSTICS:-0}" == "1" ]]; then
+  DEBUG_FLAGS+=("-DMOONLIGHT_TV_AUDIO_DIAGNOSTICS_DEBUG=1")
+fi
+"$ARM_CC" --sysroot="$SYSROOT" -std=c99 -O2 -Wall -Wextra -Werror "${DEBUG_FLAGS[@]}" \
   -fPIC -shared "$ROOT/tv-audio-diagnostics/native/tv_audio_diagnostics.c" \
   -o "$OUTPUT" -ldl -pthread
 file "$OUTPUT"
