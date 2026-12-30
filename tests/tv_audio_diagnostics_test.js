@@ -34,7 +34,8 @@ function create(audioBackend, audioConfig, outputMode, options) {
   vm.createContext(context);
   vm.runInContext(source, context, {filename: 'tv_audio_diagnostics.js'});
   const api = windowObject.MoonlightTvAudioDiagnostics;
-  const state = api.beginSession(audioBackend, audioConfig);
+  const state = api.beginSession(audioBackend, audioConfig,
+    options.engine || 'ESPLUSPLAYER', options.layout || 'Stereo');
   return {
     window: windowObject,
     api: api,
@@ -94,6 +95,30 @@ function create(audioBackend, audioConfig, outputMode, options) {
   result = create('EMSS', '51Surround', null, {throwApi:true});
   await result.api.runNativeDiagnostics();
   assert.strictEqual(result.api.getState(), 'OK');
+
+  result = create('EMSS', '51Surround', 'PCM', {engine:'EMSS', layout:'Stereo'});
+  assert.strictEqual(result.state, 'OK', 'EMSS Stereo layout must suppress multichannel incompatibility');
+  assert.strictEqual(result.publicCalls, 0, 'EMSS Stereo layout must not query TV output mode');
+  assert.strictEqual(result.nativeCalls(), 0, 'EMSS must not run ESPlus native diagnostics');
+
+  ['Surround', '3_1'].forEach(function(layout) {
+    result = create('EMSS', '51Surround', 'PCM', {engine:'EMSS', layout:layout});
+    assert.strictEqual(result.state, 'OK', layout + ' layout is not a multichannel speaker output');
+    assert.strictEqual(result.publicCalls, 0);
+  });
+
+  ['Normal', 'Back', '7_1', 'Discrete'].forEach(function(layout) {
+    result = create('EMSS', '51Surround', 'PCM', {engine:'EMSS', layout:layout});
+    assert.strictEqual(result.state, 'WRONG', layout + ' layout with 6+ requested channels must detect PCM');
+    assert.strictEqual(result.publicCalls, 1);
+  });
+
+  result = create('EMSS', '71Surround', 'DOLBY', {engine:'EMSS', layout:'Discrete'});
+  assert.strictEqual(result.state, 'OK', 'EMSS Discrete layout is compatible when TV output is not PCM');
+
+  result = create('EMSS', 'Stereo', 'PCM', {engine:'EMSS', layout:'Back'});
+  assert.strictEqual(result.state, 'OK', 'EMSS layout cannot override a stereo host request');
+  assert.strictEqual(result.publicCalls, 0);
 
   result = create('EMSS', 'Stereo', 'PCM', {nativePayload:{avocAudioFormat:3}});
   assert.strictEqual(result.state, 'OK');
