@@ -38,6 +38,8 @@ int esplus_set_audio_info(const wmp_esplus_audio_info_t *info);
 int esplus_set_window(int width, int height);
 /* Reveal at the completed startup-transition boundary, then lower after a short foreground hold. */
 void esplus_reveal_window(void);
+/* Configure whether the video window remains foreground after startup reveal. */
+void esplus_configure_video_window_priority_mode_for_next_player(int enabled);
 /* Change the Wayland video window stacking order without changing its alpha. */
 void esplus_raise_window(void);
 void esplus_lower_window(void);
