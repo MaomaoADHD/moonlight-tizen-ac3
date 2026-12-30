@@ -548,8 +548,6 @@ namespace MoonlightWmpHost
                 resolve, "ml_engine_legacy_mode_active");
             VideoSyncStatus = Bind<VideoSyncStatusFn>(
                 resolve, "ml_engine_video_sync_status");
-            RevealVideoWindow = Bind<RevealVideoWindowFn>(
-                resolve, "ml_engine_reveal_video_window");
             RaiseVideoWindow = Bind<ChangeVideoWindowStackFn>(
                 resolve, "ml_engine_raise_video_window");
             LowerVideoWindow = Bind<ChangeVideoWindowStackFn>(
