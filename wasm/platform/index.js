@@ -2202,10 +2202,17 @@ function beginSnackbarVideoWindowTracking() {
   snackbarElement._videoWindowPriorityTrackingInstalled = true;
   snackbarElement.addEventListener('transitionend', function(event) {
     if (event.target !== snackbarElement || event.propertyName !== 'transform') return;
-    if (!snackbarElement.classList.contains('mdl-snackbar--active') &&
-        window.moonlightVideoWindowOverlay) {
-      window.moonlightVideoWindowOverlay.release('snackbar');
-    }
+    // MDL may start the next queued notification during the same transition.
+    // Check after its own transition handler has run before releasing the lease.
+    window.setTimeout(function() {
+      var snackbar = snackbarElement.MaterialSnackbar;
+      var hasQueuedNotifications = snackbar && Array.isArray(snackbar.queuedNotifications_) &&
+        snackbar.queuedNotifications_.length > 0;
+      if (!snackbarElement.classList.contains('mdl-snackbar--active') &&
+          !hasQueuedNotifications && window.moonlightVideoWindowOverlay) {
+        window.moonlightVideoWindowOverlay.release('snackbar');
+      }
+    }, 0);
   });
 }
 
