@@ -693,7 +693,8 @@ private:
     }
 
     void stopFeederForLifecycleChange(const char* reason) {
-        if (!m_openRequested.load(std::memory_order_acquire)) return;
+        if (m_stopRequested.load(std::memory_order_acquire) ||
+            !m_openRequested.load(std::memory_order_acquire)) return;
         const int state = m_state.load(std::memory_order_acquire);
         const auto feederState = m_feederInitialized.load(std::memory_order_acquire)
             ? ml_local_test_feeder_get_state(&m_feeder)
