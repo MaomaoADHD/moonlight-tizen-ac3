@@ -1274,7 +1274,7 @@ private:
                 // this block will see a running feeder and stop it.
                 std::lock_guard<std::mutex> lock(m_mutex);
                 if (!m_asyncFailure.load(std::memory_order_acquire) &&
-                    m_events.tracks_ready())
+                    m_events.tracks_accept_packets())
                     feederStartResult =
                         ml_local_test_feeder_start(&m_feeder, &config);
             }
