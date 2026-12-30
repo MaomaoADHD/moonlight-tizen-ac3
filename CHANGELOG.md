@@ -9,6 +9,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 
 ### Changed
 - **List of applications:** The process for displaying the list of applications has been improved so that the initial load—or any subsequent changes that may occur in the background—is less disruptive to the interface.
+- **Auxiliary services:** The size of some of Moonlight's supporting services has been significantly reduced to create a more compact WGT installation package and minimize the system's memory footprint.
 
 ### Fixed
 - **Audio Diagnostic System:** Several issues with the session's audio diagnostic system have been resolved. Potential conflicts in the TV's settings—which could cause the surround sound output to not function as expected—are now identified with greater accuracy.
