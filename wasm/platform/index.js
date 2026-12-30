@@ -7717,12 +7717,9 @@ function scheduleStreamTransitionHideAfterVideoReady() {
         // It is the single success boundary used to decide whether startup failures
         // may terminate the remote application later in this session.
         window._streamTransitionHiddenForSession = true;
-        try {
-          if (window.MoonlightTvAudioDiagnostics &&
-              typeof window.MoonlightTvAudioDiagnostics.finalize === 'function') {
-            window.MoonlightTvAudioDiagnostics.finalize();
-          }
-        } catch (audioDiagnosticFinalizeError) {}
+        // The startup transition is a UI boundary, not the end of the audio
+        // diagnostics session. Async TV reads continue independently; the real
+        // stream-termination path finalizes them in messages.js.
         if (window.tvAudioCompatibilityState === 'WRONG' &&
             window._tvAudioCompatibilitySnackbarShownForSession !== true) {
           window._tvAudioCompatibilitySnackbarShownForSession = true;
