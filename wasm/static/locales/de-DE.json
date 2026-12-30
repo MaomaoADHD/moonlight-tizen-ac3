@@ -358,6 +358,7 @@
   "In order for your changes to take effect, a restart of the application is required.<br><br>Would you like to proceed with the restart?": "Damit die Änderungen wirksam werden, muss die App neu gestartet werden.<br><br>Möchten Sie jetzt neu starten?",
   "Incoming bitrate from network:": "Eingehende Netzwerk-Bitrate:",
   "Incompatible TV audio": "Inkompatibler TV-Ton",
+  "TV audio settings may not support surround sound": "Die Audioeinstellungen des Fernsehers scheinen nicht mit der erwarteten Surround-Sound-Ausgabe kompatibel zu sein.",
   "Input Settings": "Eingabeeinstellungen",
   "Internet access: %1$s": "Internetzugang: %1$s",
   "Invalid MAC address format": "Ungültiges MAC-Adressformat",
