@@ -2295,7 +2295,15 @@ int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
 } while (0)
 
 static int s_window_reveal_requested;
+static volatile int s_video_window_priority_enabled;
 #define ESPLUS_WINDOW_FOREGROUND_HOLD_MS 200u
+
+void esplus_configure_video_window_priority_mode_for_next_player(int enabled)
+{
+    __atomic_store_n(&s_video_window_priority_enabled, enabled != 0, __ATOMIC_RELEASE);
+    MLT("Wayland video-window priority mode %s for next player",
+        enabled ? "enabled" : "disabled");
+}
 
 static void *window_reveal_main(void *arg)
 {
@@ -2401,6 +2409,14 @@ void esplus_reveal_window(void)
 
     /* First make the surface opaque and commit it while it is still foreground. */
     ecore_main_loop_thread_safe_call_sync(window_reveal_main, NULL);
+
+    /* Priority mode keeps the native surface foreground. JavaScript lowers it
+     * only while an HTML overlay actually needs to be visible. */
+    if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE)) {
+        MLT("Wayland video window remains foreground: video priority mode enabled");
+        esplus_native_call_leave();
+        return;
+    }
 
     if (p_ecore_wl2_window_lower) {
         if (pthread_attr_init(&attr) == 0) {
