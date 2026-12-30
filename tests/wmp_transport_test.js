@@ -477,8 +477,10 @@ const lowerHelper = sliceRequired(esplusPlayer, lowerHelperStart, lowerHelperEnd
   'first-video window-lower barrier');
 assert.ok(lowerHelper.includes('if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))') &&
   lowerHelper.includes('s_window_lower_before_video_state == 1') &&
-  lowerHelper.includes('ecore_main_loop_thread_safe_call_sync(window_lower_main, NULL)') &&
+  lowerHelper.includes('ecore_main_loop_thread_safe_call_sync(window_lower_before_first_video_main, NULL)') &&
   lowerHelper.includes('s_window_lower_before_video_state = 2') &&
+  esplusPlayer.includes('ecore_wl2_display_sync(s_disp);') &&
+  esplusPlayer.includes('Wayland video window lowered and synchronized before first video packet') &&
   lowerHelper.includes('pthread_cond_broadcast(&s_state_cv)'),
   'default mode must synchronously lower the window once, with concurrent video submitters held behind the barrier');
 const windowCreateStart = esplusPlayer.indexOf('static void *win_create_main(void *arg)');
