@@ -1516,6 +1516,12 @@ namespace MoonlightWmpHost
                     case "reveal_video_window":
                         RevealVideoWindow(appId, remotePort, id);
                         return;
+                    case "raise_video_window":
+                        ChangeVideoWindowStack(appId, remotePort, id, true);
+                        return;
+                    case "lower_video_window":
+                        ChangeVideoWindowStack(appId, remotePort, id, false);
+                        return;
                     case "get_tv_audio_diagnostics":
                         GetTvAudioDiagnostics(bundle, appId, remotePort, id);
                         return;
@@ -2170,6 +2176,32 @@ namespace MoonlightWmpHost
                 Log.Error("WMP video-window reveal failed: " + ex.Message);
                 Respond(appId, remotePort, id, "error",
                     "{\"error\":\"video_window_reveal_failed\",\"message\":" +
+                    JsonQuote(ex.Message) + "}");
+            }
+        }
+
+        private static void ChangeVideoWindowStack(string appId, string remotePort, string id, bool raise)
+        {
+            EngineApi engine = _engine;
+            if (engine == null)
+            {
+                Respond(appId, remotePort, id, "error",
+                    "{\\\"error\\\":\\\"native_engine_unavailable\\\"}");
+                return;
+            }
+
+            try
+            {
+                if (raise) engine.RaiseVideoWindow();
+                else engine.LowerVideoWindow();
+                Respond(appId, remotePort, id, "ok", "{\\\"scheduled\\\":true}");
+            }
+            catch (Exception ex)
+            {
+                string operation = raise ? "raise" : "lower";
+                Log.Error("WMP video-window " + operation + " failed: " + ex.Message);
+                Respond(appId, remotePort, id, "error",
+                    "{\\\"error\\\":\\\"video_window_stack_failed\\\",\\\"message\\\":" +
                     JsonQuote(ex.Message) + "}");
             }
         }
