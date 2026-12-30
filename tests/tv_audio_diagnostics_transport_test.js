@@ -11,6 +11,7 @@ function create(options) {
   let nextTimerId = 0;
   const timers = [];
   const debugEntries = [];
+  const sentMessages = [];
   const localPort = {
     addMessagePortListener: function(callback) { listener = callback; return 7; },
     removeMessagePortListener: function() {},
@@ -19,6 +20,7 @@ function create(options) {
   const remotePort = {
     isTrusted:true,
     sendMessage:function(items) {
+      sentMessages.push(items);
       if (options.sendError) throw new Error('simulated send failure');
       if (options.response) {
         const request = {};
@@ -68,6 +70,7 @@ function create(options) {
   return {
     transport:windowObject.MoonlightTvAudioDiagnosticsTransport,
     debugEntries:debugEntries,
+    sentMessages:sentMessages,
     runDelay:function(delay) {
       const timer = timers.find(function(item) { return item.active && item.delay === delay; });
       assert.ok(timer,'expected active timer with delay ' + delay);
@@ -123,15 +126,29 @@ async function rejected(promise) {
   assert.ok(events(r).indexOf('service response payload is invalid') !== -1);
 
   r = create({debug:true,launchSuccess:true,response:true,responsePayload:'{"spdifOutFormat":2}'});
-  const response = await r.transport.getTvAudioDiagnostics(6);
+  const response = await r.transport.getTvAudioDiagnostics(6, 42);
   assert.strictEqual(response.payload.spdifOutFormat,2);
+  const debugRequest = {};
+  r.sentMessages[0].forEach(function(item) { debugRequest[item.key] = item.value; });
+  assert.strictEqual(debugRequest.sessionId,'42','debug requests carry the playback session token');
   assert.ok(events(r).indexOf('service response received') !== -1);
 
   r = create({debug:false,launchSuccess:true,remotePortError:true});
   const silentPending = r.transport.getTvAudioDiagnostics(6);
   for (let i=0;i<39;i++) r.runDelay(100);
   await rejected(silentPending);
+  const releaseRequest = {};
+  r.sentMessages[0].forEach(function(item) { releaseRequest[item.key] = item.value; });
+  assert.strictEqual(releaseRequest.sessionId,undefined,'release requests must not carry debug-only session metadata');
   assert.strictEqual(r.debugEntries.length,0,'release builds must not emit transport diagnostics');
+
+  const serviceSource = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/service/Program.cs'), 'utf8');
+  assert.ok(serviceSource.indexOf('[Conditional("DEBUG")]') !== -1,
+    'persistent service logging must be compile-time conditional on DEBUG');
+  assert.ok(serviceSource.indexOf('#if DEBUG') !== -1,
+    'persistent log storage and session correlation must be excluded from Release builds');
+  assert.ok(serviceSource.indexOf('audio-diag.log') !== -1,
+    'debug service log filename must remain stable for sdb pull');
 
   console.log('PASS: TV diagnostics transport logs launch, port, request and response anomalies only in debug builds');
 })().catch(function(error) { console.error(error); process.exitCode = 1; });
