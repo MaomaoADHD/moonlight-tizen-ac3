@@ -56,7 +56,6 @@ static void (*p_ecore_wl2_window_show)(void *);
 static void (*p_ecore_wl2_window_lower)(void *);
 static void (*p_ecore_wl2_window_raise)(void *);
 static void (*p_ecore_wl2_window_activate)(void *);
-static void (*p_ecore_wl2_window_alpha_set)(void *, unsigned char);
 static void (*p_ecore_wl2_window_free)(void *);
 static void (*p_ecore_wl2_display_flush)(void *);
 static void (*p_ecore_wl2_display_screen_size_get)(void *, int *, int *);
@@ -73,7 +72,6 @@ static void *(*p_ecore_main_loop_thread_safe_call_sync)(void *(*)(void *), void 
 #define ecore_wl2_window_show p_ecore_wl2_window_show
 #define ecore_wl2_window_lower p_ecore_wl2_window_lower
 #define ecore_wl2_window_raise p_ecore_wl2_window_raise
-#define ecore_wl2_window_alpha_set p_ecore_wl2_window_alpha_set
 #define ecore_wl2_window_free p_ecore_wl2_window_free
 #define ecore_wl2_display_flush p_ecore_wl2_display_flush
 #define ecore_wl2_display_screen_size_get p_ecore_wl2_display_screen_size_get
@@ -115,7 +113,6 @@ static int ecore_runtime_load(void)
         dlsym(s_ecore_wl2_lib, "ecore_wl2_window_raise");
     *(void **)(&p_ecore_wl2_window_activate) =
         dlsym(s_ecore_wl2_lib, "ecore_wl2_window_activate");
-    LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_window_alpha_set);
     LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_window_free);
     LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_display_flush);
     *(void **)(&p_ecore_wl2_display_screen_size_get) =
@@ -2308,14 +2305,13 @@ void esplus_configure_video_window_priority_mode_for_next_player(int enabled)
 static void *window_reveal_main(void *arg)
 {
     (void)arg;
-    if (s_win && p_ecore_wl2_window_alpha_set) {
-        /* Reveal the native surface in the foreground and flush it separately.
-         * The caller decides whether it stays foreground or is lowered afterward. */
-        ecore_wl2_window_alpha_set(s_win, 1);
+    if (s_win) {
+        /* Activate the native surface and flush it separately. The caller decides
+         * whether it stays foreground or is lowered afterward. */
         if (p_ecore_wl2_window_activate)
             p_ecore_wl2_window_activate(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Wayland video window revealed in foreground (alpha=1)");
+        MLT("Wayland video window revealed in foreground");
     }
     return NULL;
 }
@@ -2403,8 +2399,7 @@ void esplus_reveal_window(void)
     int create_result = -1;
 
     if (!esplus_native_call_enter()) return;
-    if (!s_win || !p_ecore_wl2_window_alpha_set ||
-        !ecore_main_loop_thread_safe_call_sync) {
+    if (!s_win || !ecore_main_loop_thread_safe_call_sync) {
         esplus_native_call_leave();
         return;
     }
@@ -2413,7 +2408,7 @@ void esplus_reveal_window(void)
         return;
     }
 
-    /* First make the surface opaque and commit it while it is still foreground. */
+    /* Activate and commit the surface while it is still foreground. */
     ecore_main_loop_thread_safe_call_sync(window_reveal_main, NULL);
 
     /* Priority mode keeps the native surface foreground. JavaScript lowers it
@@ -2499,9 +2494,6 @@ static void *win_create_main(void *arg)
     }
 
     __atomic_store_n(&s_window_reveal_requested, 0, __ATOMIC_RELEASE);
-    WINDOW_DIAG("before_window_alpha_set");
-    ecore_wl2_window_alpha_set(s_win, 0);
-    WINDOW_DIAG("after_window_alpha_set");
     WINDOW_DIAG("before_window_show");
     ecore_wl2_window_show(s_win);
     WINDOW_DIAG("after_window_show");
