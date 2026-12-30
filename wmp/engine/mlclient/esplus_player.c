@@ -56,6 +56,7 @@ static void (*p_ecore_wl2_window_show)(void *);
 static void (*p_ecore_wl2_window_lower)(void *);
 static void (*p_ecore_wl2_window_raise)(void *);
 static void (*p_ecore_wl2_window_activate)(void *);
+static void (*p_ecore_wl2_window_alpha_set)(void *, unsigned char);
 static void (*p_ecore_wl2_window_free)(void *);
 static void (*p_ecore_wl2_display_flush)(void *);
 static void (*p_ecore_wl2_display_screen_size_get)(void *, int *, int *);
@@ -72,6 +73,7 @@ static void *(*p_ecore_main_loop_thread_safe_call_sync)(void *(*)(void *), void 
 #define ecore_wl2_window_show p_ecore_wl2_window_show
 #define ecore_wl2_window_lower p_ecore_wl2_window_lower
 #define ecore_wl2_window_raise p_ecore_wl2_window_raise
+#define ecore_wl2_window_alpha_set p_ecore_wl2_window_alpha_set
 #define ecore_wl2_window_free p_ecore_wl2_window_free
 #define ecore_wl2_display_flush p_ecore_wl2_display_flush
 #define ecore_wl2_display_screen_size_get p_ecore_wl2_display_screen_size_get
@@ -113,6 +115,8 @@ static int ecore_runtime_load(void)
         dlsym(s_ecore_wl2_lib, "ecore_wl2_window_raise");
     *(void **)(&p_ecore_wl2_window_activate) =
         dlsym(s_ecore_wl2_lib, "ecore_wl2_window_activate");
+    *(void **)(&p_ecore_wl2_window_alpha_set) =
+        dlsym(s_ecore_wl2_lib, "ecore_wl2_window_alpha_set");
     LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_window_free);
     LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_display_flush);
     *(void **)(&p_ecore_wl2_display_screen_size_get) =
@@ -2494,6 +2498,14 @@ static void *win_create_main(void *arg)
         MLT("window setup failed: ecore_wl2_window_new returned NULL");
         r->rc = -1;
         return NULL;
+    }
+
+    if (ecore_wl2_window_alpha_set) {
+        WINDOW_DIAG("before_window_alpha_set");
+        ecore_wl2_window_alpha_set(s_win, 1);
+        WINDOW_DIAG("after_window_alpha_set");
+    } else {
+        MLT("window setup warning: ecore_wl2_window_alpha_set unavailable; continuing without alpha configuration");
     }
 
     __atomic_store_n(&s_window_reveal_requested, 0, __ATOMIC_RELEASE);
