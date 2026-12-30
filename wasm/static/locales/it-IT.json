@@ -827,5 +827,8 @@
   "Select AC-3 or Opus, then select Play.": "Seleziona E-AC-3 o Opus, quindi seleziona Riproduci.",
   "Dolby Digital Plus (E-AC-3) (5.1)": "Dolby Digital Plus (E-AC-3) (5.1)",
   "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.": "L'uscita audio del televisore è impostata su PCM e ciò potrebbe impedire la riproduzione dell'audio surround. Controlli le impostazioni audio avanzate del televisore e selezioni Automatico o Non elaborato. L'opzione Non elaborato è disponibile solo con un'uscita HDMI eARC.",
-  "Information": "Informazioni"
+  "Information": "Informazioni",
+  "Video window priority": "Priorità della finestra video",
+  "Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.": "Mantiene la finestra video nativa in primo piano durante lo streaming. Viene spostata dietro l’interfaccia solo quando è necessario visualizzare un elemento sullo schermo.",
+  "Enable video priority mode": "Attiva la modalità priorità video"
 }
