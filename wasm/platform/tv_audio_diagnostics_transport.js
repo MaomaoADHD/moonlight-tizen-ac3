@@ -221,13 +221,15 @@
         pending[id] = {resolve:resolve, reject:reject, timeoutId:timeoutId};
         try {
           debugLog('sending service request', {requestId:id, expectedChannels:expectedChannels});
-          remotePort.sendMessage([
+          var message = [
             {key:'protocol', value:PROTOCOL},
             {key:'command', value:'query'},
             {key:'id', value:id},
-            {key:'sessionId', value:String(sessionToken || id)},
             {key:'expectedChannels', value:String(expectedChannels || 0)}
-          ], localPort);
+          ];
+          if (typeof DEBUG_MODE !== 'undefined' && DEBUG_MODE === true)
+            message.push({key:'sessionId', value:String(sessionToken || id)});
+          remotePort.sendMessage(message, localPort);
         } catch (error) {
           delete pending[id];
           global.clearTimeout(timeoutId);
