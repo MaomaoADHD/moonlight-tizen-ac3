@@ -45,6 +45,9 @@ if [[ ! -x "$expected/arm-linux-gnueabi-nm" ]]; then ln -sfn "$nm" "$expected/ar
 if [[ ! -x "$expected/arm-linux-gnueabi-ranlib" ]]; then ln -sfn "$ranlib" "$expected/arm-linux-gnueabi-ranlib"; fi
 "$expected/arm-linux-gnueabi-gcc" --version
 "$expected/arm-linux-gnueabi-objdump" --version | head -1
+echo "== Build the shared read-only TV audio diagnostics library"
+ARM_CC="$expected/arm-linux-gnueabi-gcc" SYSROOT="$SYSROOT" \
+  bash tv-audio-diagnostics/native/build.sh
 echo "== Build FFmpeg 9.0.2 for the native ARM32 ESPlus engine"
 export FFMPEG_ARM_PREFIX="$ROOT/ffmpeg-arm-install"
 bash scripts/build-ffmpeg-arm.sh
