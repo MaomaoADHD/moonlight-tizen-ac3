@@ -14,6 +14,14 @@
   var pendingReads = 0;
   var sessionToken = 0;
 
+  // Terser defines DEBUG_MODE=false in release builds, stripping these calls.
+  // In debug builds this is the only path that emits TV diagnostic details.
+  function debugLog(event, details) {
+    if (typeof DEBUG_MODE !== 'undefined' && DEBUG_MODE === true &&
+        global.console && typeof global.console.debug === 'function') {
+      global.console.debug('[TV audio diagnostics]', event, details || {});
+    }
+  }
   function refreshPresentation() {
     try {
       if (typeof global.refreshTvAudioCompatibilityPresentation === 'function')
@@ -37,43 +45,65 @@
     var avoc = payload.avocAudioFormat;
     var spdif = payload.spdifOutFormat;
     var normalizedMode = typeof mode === 'string' ? mode.trim().toUpperCase() : '';
-    // Accumulate independent evidence. SPDIF is the most specific observation
-    // of the selected digital output; the public Tizen mode and AVOC add context.
     var score = 0;
-    if (spdif === 2 || spdif === 5) score += 2;       // AC-3 / DDPlus
-    else if (spdif === 3) score -= 2;                 // PCM
-    if (normalizedMode === 'DOLBY' ||
-        normalizedMode === 'DOLBY_DIGITAL_PLUS' ||
-        normalizedMode === 'DTS') score += 1;
-    else if (normalizedMode === 'PCM') score -= 1;
-    if (avoc === 3) score -= 1;
-
-    // Optical can carry AC-3 5.1; it cannot carry the requested 7.1 layout.
-    if (compatibilityChannelCount >= 8 && payload.opticalOutputSelected === true)
-      return 'WRONG';
-
-    // AVOC 7, pass-through availability, CEC codec support and ARC/eARC state
-    // describe selection/capability/route, not the format actually emitted.
-    // Neutral, positive, absent or contradictory evidence maps to OK.
-    return score < 0 ? 'WRONG' : 'OK';
+    var evidence = [];
+    if (spdif === 2 || spdif === 5) {
+      score += 2;
+      evidence.push({source:'spdifOutFormat', value:spdif, points:2, meaning:spdif === 2 ? 'AC-3' : 'DDPlus'});
+    } else if (spdif === 3) {
+      score -= 2;
+      evidence.push({source:'spdifOutFormat', value:spdif, points:-2, meaning:'PCM'});
+    }
+    if (normalizedMode === 'DOLBY' || normalizedMode === 'DOLBY_DIGITAL_PLUS' || normalizedMode === 'DTS') {
+      score += 1;
+      evidence.push({source:'tizenOutputMode', value:normalizedMode, points:1});
+    } else if (normalizedMode === 'PCM') {
+      score -= 1;
+      evidence.push({source:'tizenOutputMode', value:normalizedMode, points:-1});
+    }
+    if (avoc === 3) {
+      score -= 1;
+      evidence.push({source:'avocAudioFormat', value:avoc, points:-1, meaning:'PCM'});
+    }
+    if (compatibilityChannelCount >= 8 && payload.opticalOutputSelected === true) {
+      return {state:'WRONG', score:score, evidence:evidence, forcedReason:'optical output cannot carry the requested 7.1 layout'};
+    }
+    return {state:score < 0 ? 'WRONG' : 'OK', score:score, evidence:evidence, forcedReason:null};
   }
   function finishRead(token) {
     if (token !== sessionToken || finalized || compatibilityState !== 'PENDING')
       return;
     if (pendingReads > 0) pendingReads--;
     if (pendingReads !== 0) return;
-    compatibilityState = evaluateEvidence(nativeDiagnostics, outputMode);
+    var evaluation = evaluateEvidence(nativeDiagnostics, outputMode);
+    compatibilityState = evaluation.state;
+    debugLog('evaluation completed', {
+      sessionToken:token,
+      engine:sessionEngine,
+      expectedChannels:compatibilityChannelCount,
+      nativeReadings:nativeDiagnostics,
+      tizenOutputMode:outputMode,
+      evidence:evaluation.evidence,
+      score:evaluation.score,
+      forcedReason:evaluation.forcedReason,
+      result:evaluation.state
+    });
     publishState();
   }
   function applyNativeDiagnostics(payload, token) {
     if (token !== sessionToken || finalized || compatibilityState !== 'PENDING' ||
         !payload || typeof payload !== 'object') return;
     nativeDiagnostics = payload;
+    debugLog('native readings received', {sessionToken:token, engine:sessionEngine, readings:payload});
   }
   function runSessionDiagnostics(token) {
     if (token !== sessionToken || finalized || !eligible || queryStarted) return;
     queryStarted = true;
     pendingReads = 2;
+    debugLog('diagnostic reads starting', {
+      sessionToken:token, engine:sessionEngine, backend:sessionBackend,
+      expectedChannels:compatibilityChannelCount, speakerLayout:sessionSpeakerLayout
+    });
 
     // EMSS uses its own minimal diagnostics service; WMP reads the same
     // shared native library directly through its existing host.
@@ -81,12 +111,17 @@
       ? global.MoonlightTvAudioDiagnosticsTransport
       : global.ESPlusPlayerTransport;
     if (!transport || typeof transport.getTvAudioDiagnostics !== 'function') {
+      debugLog('native transport unavailable', {sessionToken:token, engine:sessionEngine});
       finishRead(token);
     } else {
       var request;
       var requestFailed = false;
       try { request = transport.getTvAudioDiagnostics(compatibilityChannelCount); }
-      catch (error) { requestFailed = true; finishRead(token); }
+      catch (error) {
+        requestFailed = true;
+        debugLog('native request threw synchronously', {sessionToken:token, error:String(error)});
+        finishRead(token);
+      }
       if (!requestFailed) {
         if (request) {
           nativeQueryPromise = Promise.resolve(request).then(function(response) {
@@ -96,7 +131,11 @@
               applyNativeDiagnostics(response.payload, token);
             finishRead(token);
             return nativeDiagnostics;
-          }).catch(function() { finishRead(token); return null; });
+          }).catch(function(error) {
+            debugLog('native request failed', {sessionToken:token, engine:sessionEngine, error:String(error)});
+            finishRead(token);
+            return null;
+          });
         } else finishRead(token);
       }
     }
@@ -110,7 +149,15 @@
           var mode = control.getOutputMode();
           if (typeof mode === 'string' && mode.trim()) outputMode = mode.trim().toUpperCase();
         }
-      } catch (error) { outputMode = null; }
+      } catch (error) {
+        outputMode = null;
+        debugLog('Tizen output-mode read failed', {sessionToken:token, error:String(error)});
+      }
+      if (outputMode === null) {
+        debugLog('Tizen output-mode unavailable', {sessionToken:token});
+      } else {
+        debugLog('Tizen output-mode received', {sessionToken:token, outputMode:outputMode});
+      }
       finishRead(token);
     }, 0);
   }
@@ -132,6 +179,11 @@
     nativeDiagnostics = null;
     pendingReads = 0;
     if (eligible) compatibilityState = 'PENDING';
+    debugLog('session initialized', {
+      sessionToken:sessionToken, backend:sessionBackend, engine:sessionEngine,
+      audioConfig:audioConfig, expectedChannels:compatibilityChannelCount,
+      speakerLayout:sessionSpeakerLayout, eligible:eligible, initialState:compatibilityState
+    });
     publishState();
     return compatibilityState;
   }
@@ -141,6 +193,7 @@
     if (sessionEngine === 'EMSS' && Number(diagnosticSessionToken) !== sessionToken)
       return false;
     var token = sessionToken;
+    debugLog('first audio accepted', {sessionToken:token, engine:engine});
     if (sessionEngine === 'ESPLUSPLAYER' || sessionEngine === 'EMSS') {
       runSessionDiagnostics(token);
       return true;
