@@ -75,9 +75,11 @@
     queryStarted = true;
     pendingReads = 2;
 
-    // Both streaming engines use the same independent, read-only TV diagnostics
-    // service. It has no dependency on either playback backend.
-    var transport = global.MoonlightTvAudioDiagnosticsTransport;
+    // EMSS uses its own minimal diagnostics service; WMP reads the same
+    // shared native library directly through its existing host.
+    var transport = sessionEngine === 'EMSS'
+      ? global.MoonlightTvAudioDiagnosticsTransport
+      : global.ESPlusPlayerTransport;
     if (!transport || typeof transport.getTvAudioDiagnostics !== 'function') {
       finishRead(token);
     } else {
