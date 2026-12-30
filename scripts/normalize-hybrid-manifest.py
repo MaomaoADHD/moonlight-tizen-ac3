@@ -44,10 +44,10 @@ def set_root_text(root, name, value):
 
 
 def main():
-    if len(sys.argv) != 4:
-        fail("Usage: normalize-hybrid-manifest.py HYBRID_MANIFEST AMBILIGHT_TPK WMP_TPK")
+    if len(sys.argv) != 5:
+        fail("Usage: normalize-hybrid-manifest.py HYBRID_MANIFEST AMBILIGHT_TPK WMP_TPK TV_AUDIO_DIAGNOSTICS_TPK")
 
-    hybrid_manifest, ambilight_tpk, wmp_tpk = sys.argv[1:]
+    hybrid_manifest, ambilight_tpk, wmp_tpk, diagnostics_tpk = sys.argv[1:]
     ET.register_namespace("", NAMESPACE)
     tree = ET.parse(hybrid_manifest)
     root = tree.getroot()
@@ -118,12 +118,13 @@ def main():
         normalized_appid(WMP_APPID),
         normalized_appid(WMP_GENERATED_APPID),
         normalized_appid(SUPERVISOR_APPID),
-        normalized_appid(DIAGNOSTICS_APPID),
     }
+    diagnostics_key = normalized_appid(DIAGNOSTICS_APPID)
     unexpected = [
         node.get("appid") for node in service_apps
         if node is not ambilight
         and normalized_appid(node.get("appid")) not in wmp_keys
+        and normalized_appid(node.get("appid")) != diagnostics_key
     ]
     if unexpected:
         fail(f"Hybrid manifest contains unexpected service applications: {unexpected!r}")
@@ -132,12 +133,11 @@ def main():
         wmp_root = ET.fromstring(package.read("tizen-manifest.xml"))
     wmp_apps = [node for node in wmp_root.iter() if local_name(node) == "service-application"]
     wmp_by_id = {node.get("appid"): node for node in wmp_apps}
-    if len(wmp_apps) != 3 or set(wmp_by_id) != {WMP_APPID, SUPERVISOR_APPID, DIAGNOSTICS_APPID}:
-        fail("WMP TPK must contain WMP, its supervisor and the independent TV diagnostics service")
+    if len(wmp_apps) != 2 or set(wmp_by_id) != {WMP_APPID, SUPERVISOR_APPID}:
+        fail("WMP TPK must contain exactly WMP and its independent supervisor")
 
     canonical_wmp = wmp_by_id[WMP_APPID]
     canonical_supervisor = wmp_by_id[SUPERVISOR_APPID]
-    canonical_diagnostics = wmp_by_id[DIAGNOSTICS_APPID]
     if wmp_root.get("package") != "MoonLightS" or wmp_root.get("api-version") != "5.0":
         fail("WMP .NET TPK must target Tizen 5.0 / API 5")
     with zipfile.ZipFile(wmp_tpk) as package:
@@ -176,9 +176,25 @@ def main():
         for node in canonical_supervisor
     ):
         fail("WMP supervisor TPK service must declare the background-network category")
+    with zipfile.ZipFile(diagnostics_tpk) as package:
+        diagnostics_root = ET.fromstring(package.read("tizen-manifest.xml"))
+        diagnostics_names = set(package.namelist())
+        for required_file in ("bin/MoonlightTvAudioDiagnostics.dll", "res/lib/libmoonlight_tv_audio_diagnostics.so"):
+            if required_file not in diagnostics_names or not package.read(required_file):
+                fail("TV diagnostics TPK is missing " + required_file)
+    if diagnostics_root.get("package") != "MoonLightS" or diagnostics_root.get("api-version") != "5.0":
+        fail("TV diagnostics TPK must target Tizen 5.0 / API 5")
+    diagnostics_apps = [
+        node for node in diagnostics_root.iter()
+        if local_name(node) == "service-application"
+    ]
+    if len(diagnostics_apps) != 1 or diagnostics_apps[0].get("appid") != DIAGNOSTICS_APPID:
+        fail("TV diagnostics TPK must contain exactly one canonical diagnostics service")
+    canonical_diagnostics = diagnostics_apps[0]
     expected_diagnostics = {
-        "exec": "MoonlightHost.dll", "api-version": "5", "nodisplay": "true",
-        "multiple": "false", "type": "dotnet", "taskmanage": "false",
+        "exec": "MoonlightTvAudioDiagnostics.dll", "api-version": "5",
+        "nodisplay": "true", "multiple": "false", "type": "dotnet",
+        "taskmanage": "false",
     }
     for key, value in expected_diagnostics.items():
         if canonical_diagnostics.get(key) != value:
@@ -209,7 +225,7 @@ def main():
     # or any expanded WMP declaration, with the canonical service declaration
     # from the signed .NET TPK exactly once.
     for node in service_apps:
-        if normalized_appid(node.get("appid")) in wmp_keys:
+        if normalized_appid(node.get("appid")) in wmp_keys or normalized_appid(node.get("appid")) == diagnostics_key:
             root.remove(node)
 
     # Service applications belong before shortcut-list, privileges and the
