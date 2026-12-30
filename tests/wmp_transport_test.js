@@ -38,6 +38,20 @@ assert.ok(esplusPlayer.includes('ecore_wl2_window_raise(s_win);') &&
   esplusPlayer.includes('if (!p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate)'),
   'every native video-window raise must also activate the window when the firmware API is available');
 
+const displaySetupStart = esplusPlayer.indexOf('/*\n     * Prefer an explicit full-window destination');
+const displaySetupEnd = esplusPlayer.indexOf('    r->rc = 0;', displaySetupStart);
+const displaySetup = sliceRequired(esplusPlayer, displaySetupStart, displaySetupEnd,
+  'ESPlus display destination selection');
+assert.ok(displaySetup.includes('wmp_esplus_adapter_has_display_roi(&s_adapter)') &&
+  displaySetup.includes('wmp_esplus_adapter_set_display_mode(&s_adapter, 5 /* DST_ROI */)') &&
+  displaySetup.includes('wmp_esplus_adapter_set_display_roi(&s_adapter, 0, 0, sw, sh)') &&
+  displaySetup.includes('wmp_esplus_adapter_set_display_mode(&s_adapter, 0 /* LETTER_BOX */)') &&
+  displaySetup.indexOf('5 /* DST_ROI */') <
+    displaySetup.indexOf('wmp_esplus_adapter_set_display_roi(&s_adapter, 0, 0, sw, sh)') &&
+  displaySetup.indexOf('wmp_esplus_adapter_set_display_roi(&s_adapter, 0, 0, sw, sh)') <
+    displaySetup.indexOf('0 /* LETTER_BOX */'),
+  'ESPlus must try DST_ROI and its full-window ROI first, falling back to LETTER_BOX only when ROI is unavailable or rejected');
+
 const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
 const commonJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/common.js'), 'utf8');
 const wasmIndexJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
