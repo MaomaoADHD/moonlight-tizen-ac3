@@ -2330,12 +2330,10 @@ static void esplus_lower_window_before_first_video(void)
         return;
 
     pthread_mutex_lock(&s_lock);
-    while (s_window_lower_before_video_state == 1 &&
-           !__atomic_load_n(&s_player_closing, __ATOMIC_ACQUIRE))
+    while (s_window_lower_before_video_state == 1)
         pthread_cond_wait(&s_state_cv, &s_lock);
 
-    if (s_window_lower_before_video_state == 0 &&
-        !__atomic_load_n(&s_player_closing, __ATOMIC_ACQUIRE)) {
+    if (s_window_lower_before_video_state == 0) {
         s_window_lower_before_video_state = 1;
         perform_lower = 1;
     }
