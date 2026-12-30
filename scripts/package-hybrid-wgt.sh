@@ -252,6 +252,21 @@ manifest.set("version", version)
 manifest_tree.write(manifest_path, encoding="UTF-8", xml_declaration=True)
 print(f"WMP Tizen Core project manifest version synchronized to {version}.")
 PY
+python3 - "$diagnostics_service_project/tizen-manifest.xml" "$web_project/config.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+manifest_path, config_path = sys.argv[1:]
+ET.register_namespace("", "http://tizen.org/ns/packages")
+tree = ET.parse(manifest_path)
+manifest = tree.getroot()
+version = ET.parse(config_path).getroot().get("version")
+if not version or manifest.get("package") != "MoonLightS" or manifest.get("api-version") != "5.0":
+    raise SystemExit("TV diagnostics service manifest package identity/version is invalid")
+manifest.set("version", version)
+tree.write(manifest_path, encoding="UTF-8", xml_declaration=True)
+print(f"TV diagnostics Tizen Core project manifest version synchronized to {version}.")
+PY
 test -s wmp/dotnet-host/lib/libmlengine_legacy.so
 test -s wmp/dotnet-host/lib/libmlengine_tizen10.so
 # Build the small shared reader in this package job; no workflow changes are required.
@@ -442,6 +457,42 @@ print("WMP Tizen Core dependency TPK payload and manifest verified.")
 PY
 echo "WMP service TPK: $wmp_tpk"
 
+mapfile -t diagnostics_pkgs < <(find "$diagnostics_service_project/bin/$DOTNET_BUILD_CONFIGURATION/tizen50" -type f -name '*.tpk' -not -path '*/obj/*' | sort)
+if (( ${#diagnostics_pkgs[@]} != 1 )); then
+  echo "::error::Expected exactly one TV diagnostics Tizen 5.0 / API 5 service TPK; found ${#diagnostics_pkgs[@]}."
+  printf '%s\\n' "${diagnostics_pkgs[@]}"
+  exit 1
+fi
+diagnostics_tpk="${diagnostics_pkgs[0]}"
+test -s "$diagnostics_tpk"
+unzip -tq "$diagnostics_tpk"
+python3 - "$diagnostics_tpk" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
+import sys, zipfile
+import xml.etree.ElementTree as ET
+configuration = sys.argv[2]
+with zipfile.ZipFile(sys.argv[1]) as package:
+    names = set(package.namelist())
+    pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
+    if configuration == "Release" and pdb_files:
+        raise SystemExit("Release TV diagnostics TPK contains forbidden debug symbols: " + ", ".join(pdb_files))
+    required = {"bin/MoonlightTvAudioDiagnostics.dll", "res/lib/libmoonlight_tv_audio_diagnostics.so", "tizen-manifest.xml"}
+    missing = sorted(required - names)
+    if missing:
+        raise SystemExit("TV diagnostics TPK is missing: " + ", ".join(missing))
+    if any(not package.read(name) for name in required - {"tizen-manifest.xml"}):
+        raise SystemExit("TV diagnostics TPK contains an empty required file")
+    manifest = ET.fromstring(package.read("tizen-manifest.xml"))
+    apps = [node for node in manifest.iter() if node.tag.endswith("service-application")]
+    if manifest.get("package") != "MoonLightS" or manifest.get("api-version") != "5.0":
+        raise SystemExit("TV diagnostics TPK must target Tizen 5.0 / API 5")
+    if len(apps) != 1 or apps[0].get("appid") != "MoonLightS.TvAudioDiagnostics":
+        raise SystemExit("TV diagnostics TPK must contain exactly MoonLightS.TvAudioDiagnostics")
+    if apps[0].get("exec") != "MoonlightTvAudioDiagnostics.dll" or apps[0].get("type") != "dotnet" or apps[0].get("api-version") != "5":
+        raise SystemExit("TV diagnostics service must use its independent Tizen API 5 .NET host")
+print("TV audio diagnostics Tizen Core dependency TPK verified.")
+PY
+echo "TV audio diagnostics service TPK: $diagnostics_tpk"
+
 add_forcegm_metadata() {
   local config="$1"
   python3 - "$config" <<'PY'
@@ -470,7 +521,7 @@ package_hybrid() {
   local project="$RUNNER_TEMP/$name-final-project"
 
   # 1. Assemble the hybrid WGT without asking Tizen Core to sign it.
-  run_tz "pack-hybrid-wgt-$name" "$TIZEN_CORE_CLI" pack --type wgt --ref-pkgs "$service_tpk;$wmp_tpk" --base-pkg "$base_wgt" --out-path "$draft"
+  run_tz "pack-hybrid-wgt-$name" "$TIZEN_CORE_CLI" pack --type wgt --ref-pkgs "$service_tpk;$wmp_tpk;$diagnostics_tpk" --base-pkg "$base_wgt" --out-path "$draft"
   test -s "$draft"
   unzip -tq "$draft"
 
@@ -578,12 +629,14 @@ PY
   test -s "$project/bin/MoonlightHost.dll"
   test -s "$project/res/lib/libmlengine_legacy.so"
   test -s "$project/res/lib/libmlengine_tizen10.so"
+  test -s "$project/res/lib/libmoonlight_tv_audio_diagnostics.so"
+  test -s "$project/bin/MoonlightTvAudioDiagnostics.dll"
 
   # 3. Keep the Web installation floor at Tizen 5.0 and explicitly
   #    merge both service-application declarations into the outer manifest.
   #    Tizen Core embeds the referenced TPK payloads, but does not merge
   #    every referenced service application into this manifest.
-  python3 scripts/normalize-hybrid-manifest.py "$project/tizen-manifest.xml" "$service_tpk" "$wmp_tpk"
+  python3 scripts/normalize-hybrid-manifest.py "$project/tizen-manifest.xml" "$service_tpk" "$wmp_tpk" "$diagnostics_tpk"
 
   # 4. Sign the already assembled hybrid project with the standard
   #    Tizen package command. Prompts match the AC3 Dockerfile.
@@ -625,15 +678,15 @@ EXPECT
     "$author_certificate" "$distributor_certificate" "$RUNNER_TEMP/xml-c14n"
 
   # 5. Validate the final signed WGT, not the unsigned tz pack output.
-  python3 - "$output" "$service_tpk" "$wmp_tpk" "$source" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
+  python3 - "$output" "$service_tpk" "$wmp_tpk" "$diagnostics_tpk" "$source" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
-package_path, service_tpk_path, wmp_tpk_path, source_path = map(Path, sys.argv[1:5])
-configuration = sys.argv[5]
-with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path) as service, zipfile.ZipFile(wmp_tpk_path) as wmp:
+package_path, service_tpk_path, wmp_tpk_path, diagnostics_tpk_path, source_path = map(Path, sys.argv[1:6])
+configuration = sys.argv[6]
+with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path) as service, zipfile.ZipFile(wmp_tpk_path) as wmp, zipfile.ZipFile(diagnostics_tpk_path) as diagnostics:
     names = set(package.namelist())
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
     if configuration == "Release" and pdb_files:
@@ -653,6 +706,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
     for label, archive, archive_names in (
         ("Ambilight", service, service_names),
         ("WMP", wmp, wmp_names),
+        ("TV audio diagnostics", diagnostics, set(diagnostics.namelist())),
     ):
         service_payload = {
             name for name in archive_names
