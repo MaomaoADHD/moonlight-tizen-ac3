@@ -471,6 +471,15 @@ assert.ok(settingsJs.includes('videoWindowPriority: false') &&
     Object.prototype.hasOwnProperty.call(locale, 'Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.')
   ),
   'video-window priority must persist, reach native startup configuration, and select whether the first-video lower barrier runs');
+const lowerCallbackStart = esplusPlayer.indexOf('static void *window_lower_before_first_video_main(void *arg)');
+const lowerCallbackEnd = esplusPlayer.indexOf('\n/*\n * In default mode', lowerCallbackStart);
+const lowerCallback = sliceRequired(esplusPlayer, lowerCallbackStart, lowerCallbackEnd,
+  'first-video Wayland lower callback');
+assert.ok(lowerCallback.includes('ecore_wl2_window_lower(s_win);') &&
+  lowerCallback.includes('ecore_wl2_display_flush(s_disp);') &&
+  lowerCallback.includes('if (s_disp && ecore_wl2_display_sync)') &&
+  lowerCallback.includes('ecore_wl2_display_sync(s_disp);'),
+  'first-video lower must be flushed and round-tripped to the Wayland compositor when sync is available');
 const lowerHelperStart = esplusPlayer.indexOf('static void esplus_lower_window_before_first_video(void)');
 const lowerHelperEnd = esplusPlayer.indexOf('\nstatic void *window_raise_main', lowerHelperStart);
 const lowerHelper = sliceRequired(esplusPlayer, lowerHelperStart, lowerHelperEnd,
@@ -479,9 +488,8 @@ assert.ok(lowerHelper.includes('if (__atomic_load_n(&s_video_window_priority_ena
   lowerHelper.includes('s_window_lower_before_video_state == 1') &&
   lowerHelper.includes('ecore_main_loop_thread_safe_call_sync(window_lower_before_first_video_main, NULL)') &&
   lowerHelper.includes('s_window_lower_before_video_state = 2') &&
-  esplusPlayer.includes('ecore_wl2_display_sync(s_disp);') &&
-  esplusPlayer.includes('Wayland video window lowered and synchronized before first video packet') &&
-  lowerHelper.includes('pthread_cond_broadcast(&s_state_cv)'),
+  lowerHelper.includes('pthread_cond_broadcast(&s_state_cv)') &&
+  lowerHelper.includes('Wayland video window lowered and synchronized before first video packet'),
   'default mode must synchronously lower the window once, with concurrent video submitters held behind the barrier');
 const windowCreateStart = esplusPlayer.indexOf('static void *win_create_main(void *arg)');
 const windowCreateEnd = esplusPlayer.indexOf('static void *win_destroy_main(void *arg)', windowCreateStart);
