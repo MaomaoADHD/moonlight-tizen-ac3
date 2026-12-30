@@ -2982,7 +2982,6 @@
     getStatus: function() { return request('get_status'); },
     getLogs: function() { return request('get_new_logs'); },
     toggleStats: function() { return request('toggle_stats'); },
-    revealVideoWindow: function() { return request('reveal_video_window'); },
     raiseVideoWindow: function() { return request('raise_video_window'); },
     lowerVideoWindow: function() { return request('lower_video_window'); },
     getTvAudioDiagnostics: function(expectedChannels) {
