@@ -1515,6 +1515,8 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     text-align: center;
 }
 #updateAppDialogText .update-release-notes-panel {
+    font-size: 1.35rem;
+    line-height: 1.45;
     box-sizing: border-box;
     padding: 18px 22px;
     border: 1px solid rgba(255, 255, 255, 0.22);
