@@ -1523,9 +1523,6 @@ namespace MoonlightWmpHost
                     case "toggle_stats":
                         ToggleStats(appId, remotePort, id);
                         return;
-                    case "reveal_video_window":
-                        RevealVideoWindow(appId, remotePort, id);
-                        return;
                     case "raise_video_window":
                         ChangeVideoWindowStack(appId, remotePort, id, true);
                         return;
