@@ -275,8 +275,10 @@ require("void OnTrackOpen() override" in emss and
         "void OnTrackClosed(Track::CloseReason)" in emss and
         "void OnSessionIdChanged(SessionId id)" in emss,
         "EMSS track lifecycle and session callbacks must be handled")
-require("m_events.session_is_ready(false) && m_events.session_is_ready(true)" in emss,
-        "EMSS setup must wait for both track session IDs")
+emss_lifecycle = (ROOT / "wasm/local_test_emss_lifecycle.h").read_text()
+require("tracks_accept_packets()" in emss and
+        "session_is_ready(false) && session_is_ready(true)" in emss_lifecycle,
+        "EMSS setup must wait for both track session IDs before feeding")
 require("m_audioTrack.AppendPacketAsync(emssPacket)" in emss and
         "m_videoTrack.AppendPacketAsync(emssPacket)" in emss,
         "both EMSS elementary streams must use asynchronous packet submission")
