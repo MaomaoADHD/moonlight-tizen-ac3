@@ -332,7 +332,7 @@ test -f "$wmp_service_project/tizen_dotnet_project.yaml"
 test -f "$diagnostics_service_project/tizen_dotnet_project.yaml"
 echo "Tizen Core dependencies: $ambilight_dependency,$wmp_dependency,$diagnostics_dependency"
 
-# Capture both generated dependency projects immediately before add-deps.
+# Capture all generated dependency projects immediately before add-deps.
 # This is diagnostic only: it does not modify either project.
 echo "::group::Tizen Core dependency project comparison"
 for project in "$service_project" "$wmp_service_project" "$diagnostics_service_project"; do
@@ -380,7 +380,7 @@ run_tz "add-service-dependencies" "$TIZEN_CORE_CLI" add-deps "$web_project" -d "
 run_tz "build-hybrid" "$TIZEN_CORE_CLI" build -w "$web_project" -s Moonlight -b Release
 
 # The hybrid Web build uses Release for its own configuration. Tizen Core may
-# consequently build WMP in Release despite the service project's build_type.
+# consequently build WMP and diagnostics in Release despite their build_type.
 # Build the standalone TV diagnostics service independently of the WMP project.
 run_tz "build-tv-audio-diagnostics-service" "$TIZEN_CORE_CLI" build -w "$diagnostics_service_project" -s Moonlight -b "$DOTNET_BUILD_CONFIGURATION"
 verify_tizen_api5_restore "$diagnostics_service_project" "TV audio diagnostics service"
@@ -625,7 +625,7 @@ PY
     add_forcegm_metadata "$project/config.xml"
   fi
 
-  # Verify the managed WMP service and its private engine payload are present.
+  # Verify the WMP host, independent diagnostics host and shared native reader are present.
   test -s "$project/bin/MoonlightHost.dll"
   test -s "$project/res/lib/libmlengine_legacy.so"
   test -s "$project/res/lib/libmlengine_tizen10.so"
@@ -633,7 +633,7 @@ PY
   test -s "$project/bin/MoonlightTvAudioDiagnostics.dll"
 
   # 3. Keep the Web installation floor at Tizen 5.0 and explicitly
-  #    merge both service-application declarations into the outer manifest.
+  #    merge all three service-application declarations into the outer manifest.
   #    Tizen Core embeds the referenced TPK payloads, but does not merge
   #    every referenced service application into this manifest.
   python3 scripts/normalize-hybrid-manifest.py "$project/tizen-manifest.xml" "$service_tpk" "$wmp_tpk" "$diagnostics_tpk"
