@@ -15,7 +15,12 @@ OBJD=${WMP_ARM_OBJDUMP:-$TOOL_BIN/arm-linux-gnueabi-objdump}
 NM=${WMP_ARM_NM:-$TOOL_BIN/arm-linux-gnueabi-nm}
 AR=${WMP_ARM_AR:-$TOOL_BIN/arm-linux-gnueabi-ar}
 GXX=${WMP_ARM_CXX:-$TOOL_BIN/arm-linux-gnueabi-g++}
-STRIP=${WMP_ARM_STRIP:-${GCC%gcc}strip}
+GCC_TOOL_NAME=$(basename "$GCC")
+case "$GCC_TOOL_NAME" in
+  *gcc) STRIP_TOOL_NAME="${GCC_TOOL_NAME%gcc}strip" ;;
+  *) STRIP_TOOL_NAME=arm-linux-gnueabi-strip ;;
+esac
+STRIP=${WMP_ARM_STRIP:-$TOOL_BIN/$STRIP_TOOL_NAME}
 ENGINE_BASENAME=${WMP_ENGINE_BASENAME:-libmlengine.so}
 ENGINE_SONAME=${WMP_ENGINE_SONAME:-$ENGINE_BASENAME}
 MAX_GLIBC_VERSION=${WMP_MAX_GLIBC_VERSION:-2.24}
@@ -39,7 +44,8 @@ esac
 # Refuse to link a target engine against dependency objects or archives built
 # by another compiler/sysroot. This check is intentionally performed before
 # compiling or linking any engine object.
-test -x "$STRIP" || { echo "Missing ARM strip tool: $STRIP" >&2; exit 1; }
+test -x "$STRIP" || { echo "Missing ARM strip tool: $STRIP (toolchain directory: $TOOL_BIN)" >&2; exit 1; }
+echo "ARM strip tool: $STRIP"
 test -s "$DEPSBUILD/.wmp-deps-manifest" || {
   echo "Missing isolated dependency manifest: $DEPSBUILD/.wmp-deps-manifest" >&2
   exit 1
