@@ -4791,6 +4791,7 @@ function appSupportDialog() {
 // Handle layout elements when displaying the Settings view
 function showSettingsMode() {
   window._appsGridActive = false;
+  cancelActiveCachedAppListConfirmation();
   cancelAppImageRegeneration();
   startDisabledSwitchAppearanceObserver();
   $('#main-ui-layer').removeClass('waves-active');
@@ -6387,6 +6388,8 @@ function runAppGridInBatches(items, batchSize, processItem, shouldCancel) {
 }
 
 function showApps(host, options) {
+  // Any new presentation supersedes older in-flight app-list reads for this host.
+  if (host) host._appListRefreshSequence = (host._appListRefreshSequence || 0) + 1;
   return new Promise((resolve, reject) => {
     var settled = false;
     var artworkAbandoned = false;
@@ -6535,14 +6538,15 @@ function showApps(host, options) {
           }
           // Persist the empty result in both caches; no stale card may survive a successful empty response.
           host._memCachedApplist = [];
-          host._lastRenderedApplist = [];
-          host._lastRenderedCurrentGame = Number(host.currentGame) || 0;
           cacheHostAppList(host, appList);
           updatePreviewData();
           console.warn('%c[index.js, showApps]', 'Warning: Your app list is empty. Please add some apps to your list!');
           var emptyAppListImg = new Image();
           emptyAppListImg.src = 'static/res/applist_empty.svg';
           $('#game-grid').html(emptyAppListImg);
+          // Commit the rendered snapshot only after the empty-state DOM is in place.
+          host._lastRenderedApplist = [];
+          host._lastRenderedCurrentGame = Number(host.currentGame) || 0;
           if (!(options && options.suppressEmptyListSnackbar)) {
             snackbarLogLong('Your list is currently empty. Please add your favorite apps to the list.');
           }
@@ -6845,36 +6849,21 @@ function showApps(host, options) {
       });
 }
 
-// A cached-list confirmation owns its delayed snackbar until the operation finishes.
-// Keeping the operation object lets navigation or a newer host selection invalidate its timer.
+// A cached-list confirmation runs silently in the background.
+// Keeping the operation object lets navigation or a newer host selection invalidate its result.
 var activeCachedAppListConfirmation = null;
 var cachedAppListConfirmationSequence = 0;
 
 function cancelActiveCachedAppListConfirmation() {
   var operation = activeCachedAppListConfirmation;
-  // Invalidate even an operation that has already started finalizing its
-  // snackbar; its eventual completion must not unlock a newer view.
+  // Invalidate even an operation whose response is already being reconciled;
+  // its eventual completion must not unlock or update a newer view.
   cachedAppListConfirmationSequence++;
 
   if (operation) {
     activeCachedAppListConfirmation = null;
     operation.cancelled = true;
-    if (operation.timer !== null) {
-      clearTimeout(operation.timer);
-      operation.timer = null;
-    }
 
-    // Cancel a presentation that may already have started. The persistent snackbar
-    // implementation also cancels requests that have not reached the screen yet.
-    if (operation.snackbarRequested) {
-      try {
-        Promise.resolve(dismissPersistentSnackbar()).catch(function(error) {
-          console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not dismiss a cancelled app-list confirmation snackbar:', error);
-        });
-      } catch (error) {
-        console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not start dismissal of a cancelled app-list confirmation snackbar:', error);
-      }
-    }
   }
 
   // Release only the visual lock here. The destination view or the next
@@ -6886,7 +6875,7 @@ function cancelActiveCachedAppListConfirmation() {
 }
 
 // Open Apps immediately from the selected host's in-memory list, then confirm it with Sunshine.
-// The cached presentation is silent; the confirmation snackbar is shown only after one second.
+// The confirmation request never locks, repaints, or otherwise disturbs the cached presentation.
 function showAppsWithCachedList(host) {
   cancelActiveCachedAppListConfirmation();
 
@@ -6902,12 +6891,9 @@ function showAppsWithCachedList(host) {
   var cachedAppList = host._memCachedApplist.slice();
   var operation = {
     sequence: ++cachedAppListConfirmationSequence,
-    cancelled: false,
-    timer: null,
-    snackbarRequested: false
+    cancelled: false
   };
   activeCachedAppListConfirmation = operation;
-  lockAppListInteraction();
 
   function isCurrentOperation() {
     return activeCachedAppListConfirmation === operation &&
@@ -6917,45 +6903,26 @@ function showAppsWithCachedList(host) {
   }
 
   function finishOperation() {
-    if (operation.timer !== null) {
-      clearTimeout(operation.timer);
-      operation.timer = null;
-    }
-
-    // A stale operation must not dismiss another view's snackbar or unlock a
-    // newer host's grid. The view transition/new operation owns that cleanup.
+    // A stale operation must not unlock a newer host's grid.
     if (!isCurrentOperation()) return Promise.resolve();
     activeCachedAppListConfirmation = null;
 
-    var dismissal = Promise.resolve();
-    if (operation.snackbarRequested) {
-      try {
-        dismissal = dismissPersistentSnackbar();
-      } catch (error) {
-        console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not start app-list confirmation snackbar dismissal:', error);
-      }
+    // Only a real differential render acquires this lock. The unchanged
+    // confirmation path therefore performs no DOM work when it completes.
+    if (cachedAppListConfirmationSequence === operation.sequence &&
+        window.api === host &&
+        window._appsGridActive === true &&
+        appListInteractionLocked) {
+      unlockAppListInteraction();
     }
-
-    return Promise.resolve(dismissal).catch(function(error) {
-      console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not dismiss the app-list confirmation snackbar:', error);
-    }).then(function() {
-      // Do not unlock if another operation took ownership while dismissal ran.
-      if (activeCachedAppListConfirmation === null &&
-          cachedAppListConfirmationSequence === operation.sequence &&
-          window.api === host &&
-          window._appsGridActive === true &&
-          appListInteractionLocked) {
-        unlockAppListInteraction();
-      }
-    });
+    return Promise.resolve();
   }
 
   return showApps(host, {
     appListOverride: cachedAppList,
     forceRebuildAppGrid: true,
     suppressLoadingSnackbar: true,
-    suppressEmptyListSnackbar: true,
-    keepInteractionLocked: true
+    suppressEmptyListSnackbar: true
   }).then(function() {
     if (!isCurrentOperation()) return;
 
@@ -6979,55 +6946,11 @@ function showAppsWithCachedList(host) {
         request = Promise.reject(error);
       }
 
-      operation.requestStartedAt = Date.now();
-
-      function showConfirmationSnackbarIfDue() {
-        if (!isCurrentOperation() || operation.snackbarRequested) return;
-
-        var elapsed = Date.now() - operation.requestStartedAt;
-        if (elapsed < 1000) {
-          operation.timer = setTimeout(showConfirmationSnackbarIfDue, 1000 - elapsed);
-          return;
-        }
-
-        operation.timer = null;
-        operation.snackbarRequested = true;
-        try {
-          Promise.resolve(snackbarLogPersistent('Loading Apps...')).catch(function(error) {
-            console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not show the app-list confirmation snackbar:', error);
-          });
-        } catch (error) {
-          console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not start the app-list confirmation snackbar:', error);
-        }
-      }
-
-      function settleRequestTimer() {
-        var elapsed = Date.now() - operation.requestStartedAt;
-        if (operation.timer !== null) {
-          clearTimeout(operation.timer);
-          operation.timer = null;
-        }
-        // A delayed event loop must not suppress the snackbar if the request
-        // itself really exceeded the one-second threshold.
-        if (elapsed >= 1000) showConfirmationSnackbarIfDue();
-      }
-
-      operation.timer = setTimeout(showConfirmationSnackbarIfDue, 1000);
-
       return request.then(function(freshAppList) {
-        // The one-second threshold measures only the /applist request, not
-        // subsequent differential rendering or artwork downloads.
-        settleRequestTimer();
         if (!isCurrentOperation() || operation.appListRefreshSequence !== host._appListRefreshSequence) return;
-        return Promise.resolve(reconcileVisibleAppGrid(host, freshAppList, true)).then(function() {
-          if (isCurrentOperation() && operation.appListRefreshSequence === host._appListRefreshSequence) {
-            // Keep the next fast cached presentation aligned with the active sort settings.
-            host._memCachedApplist = sortAppsForHost(host, freshAppList);
-          }
-        });
-      }, function(error) {
-        settleRequestTimer();
-        throw error;
+        // The rendered snapshot is the comparison baseline. showApps updates the
+        // fast cache itself if a real list change requires a differential render.
+        return reconcileVisibleAppGrid(host, freshAppList, true);
       }).catch(function(error) {
         // A failed confirmation must not discard the already visible cached list.
         console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not confirm the cached app list with Sunshine; keeping the cached grid visible:', error);
