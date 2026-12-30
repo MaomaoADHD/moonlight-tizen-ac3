@@ -306,27 +306,24 @@ static void ClearAudioRetryQueueLocked() {
   s_AudioRetryDurationNs = 0;
 }
 
-static void NotifyAudioDiagnosticsStarted(int32_t sessionId,
-                                          uint32_t diagnosticSessionToken,
+static void NotifyAudioDiagnosticsStarted(uint32_t diagnosticSessionToken,
                                           uint64_t generation) {
-  if (sessionId <= 0 || diagnosticSessionToken == 0 || generation == 0 ||
+  if (diagnosticSessionToken == 0 || generation == 0 ||
       s_AudioDiagnosticsNotifiedGeneration.exchange(generation, std::memory_order_acq_rel) == generation)
     return;
   MAIN_THREAD_ASYNC_EM_ASM({
     if (window.MoonlightTvAudioDiagnostics &&
         typeof window.MoonlightTvAudioDiagnostics.audioStarted === 'function') {
-      window.MoonlightTvAudioDiagnostics.audioStarted('EMSS', $0, $1);
+      window.MoonlightTvAudioDiagnostics.audioStarted('EMSS', $0);
     }
-  }, sessionId, diagnosticSessionToken);
+  }, diagnosticSessionToken);
 }
 
 struct AudioDiagnosticsNotifyOnExit {
-  int32_t sessionId = 0;
   uint32_t diagnosticSessionToken = 0;
   uint64_t generation = 0;
   ~AudioDiagnosticsNotifyOnExit() {
-    if (sessionId != 0)
-      NotifyAudioDiagnosticsStarted(sessionId, diagnosticSessionToken, generation);
+    NotifyAudioDiagnosticsStarted(diagnosticSessionToken, generation);
   }
 };
 
@@ -433,8 +430,7 @@ static bool AppendAudioPacket(
     if (result == samsung::wasm::OperationResult::kSuccess) {
       recordSubmitted(pending.packet, ntp);
       recordAccepted(pending);
-      if (audioDiagnosticsNotification.sessionId == 0) {
-        audioDiagnosticsNotification.sessionId = pending.packet.session_id;
+      if (audioDiagnosticsNotification.diagnosticSessionToken == 0) {
         audioDiagnosticsNotification.diagnosticSessionToken = lease.DiagnosticSessionToken();
         audioDiagnosticsNotification.generation = pending.generation;
       }
@@ -473,7 +469,6 @@ static bool AppendAudioPacket(
       if (outputBytes) {
         SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.data_size));
       }
-      audioDiagnosticsNotification.sessionId = packet.session_id;
       audioDiagnosticsNotification.diagnosticSessionToken = lease.DiagnosticSessionToken();
       audioDiagnosticsNotification.generation = lease.Generation();
       return true;
