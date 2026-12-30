@@ -10,7 +10,8 @@ const infoEntries = [];
 const errorEntries = [];
 const manifest = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/tizen-manifest.xml'), 'utf8');
 const hostProtocol = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/HostProtocol.cs'), 'utf8');
-const tvDiagnosticsService = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/TvAudioDiagnosticsService.cs'), 'utf8');
+const tvDiagnosticsService = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/service/Program.cs'), 'utf8');
+const tvDiagnosticsManifest = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/service/tizen-manifest.xml'), 'utf8');
 const tvDiagnosticsNative = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/TvAudioDiagnosticsNative.cs'), 'utf8');
 const tvDiagnosticsNativeC = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/native/tv_audio_diagnostics.c'), 'utf8');
 const tvDiagnosticsTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/tv_audio_diagnostics_transport.js'), 'utf8');
@@ -284,7 +285,8 @@ assert.ok(attachListenersStart !== -1 && earlyNativeSelectorLock > attachListene
 assert.ok(packageScript.includes('libmlengine_legacy.so') &&
   packageScript.includes('libmlengine_tizen10.so') &&
   packageScript.includes('libmoonlight_tv_audio_diagnostics.so') &&
-  packageScript.includes('TvAudioDiagnosticsService.cs') &&
+  packageScript.includes('TvAudioDiagnostics.csproj') &&
+  packageScript.includes('diagnostics_tpk') &&
   manifestNormalizer.includes('libmlengine_legacy.so') &&
   manifestNormalizer.includes('libmlengine_tizen10.so') &&
   manifestNormalizer.includes('libmoonlight_tv_audio_diagnostics.so'),
@@ -1084,9 +1086,10 @@ const expectedServiceAppId = 'MoonLightS.WmpService';
 const expectedSupervisorAppId = 'MoonLightS.WmpSupervisor';
 assert.ok(manifest.includes('appid="' + expectedServiceAppId + '"'), 'ESPlusPlayer ServiceApp appid must match the transport');
 assert.ok(manifest.includes('appid="' + expectedSupervisorAppId + '"'), 'independent supervisor appid must be packaged');
-assert.ok(manifest.includes('appid="MoonLightS.TvAudioDiagnostics"') &&
+assert.ok(tvDiagnosticsManifest.includes('appid="MoonLightS.TvAudioDiagnostics"') &&
   tvDiagnosticsService.includes('MoonLightS.MoonlightWasm') &&
   tvDiagnosticsService.includes('TvAudioDiagnosticsNative.QueryJson') &&
+  !tvDiagnosticsService.includes('HostProtocol') &&
   tvDiagnosticsNative.includes('moonlight_tv_audio_diagnostics_query_json') &&
   tvDiagnosticsNativeC.includes('avoc_get_audio_format') &&
   tvDiagnosticsNativeC.includes('receiver_cec_codec_support') &&
