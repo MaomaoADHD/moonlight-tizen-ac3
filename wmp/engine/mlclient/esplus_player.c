@@ -2533,13 +2533,39 @@ static void *win_create_main(void *arg)
         return NULL;
     }
 
-    WINDOW_DIAG("before_set_display_mode");
-    mode_result = wmp_esplus_adapter_set_display_mode(&s_adapter, 0 /* LETTER_BOX */);
-    MLT("window_diag stage=after_set_display_mode status=%d raw=%d",
-        (int)mode_result.status, mode_result.raw_status);
-    if (mode_result.status != WMP_ESPLUS_CALL_SUCCESS) {
-        MLT("window setup warning: optional set_display_mode status=%d raw=%d",
+    /*
+     * Prefer an explicit full-window destination when ESPlus exposes ROI.
+     * LETTER_BOX is the compatibility fallback if either the mode or ROI
+     * configuration is unavailable or rejected.
+     */
+    WINDOW_DIAG("before_set_display_roi_mode");
+    if (wmp_esplus_adapter_has_display_roi(&s_adapter)) {
+        mode_result = wmp_esplus_adapter_set_display_mode(&s_adapter, 5 /* DST_ROI */);
+        MLT("window_diag stage=after_set_display_roi_mode status=%d raw=%d",
             (int)mode_result.status, mode_result.raw_status);
+        if (mode_result.status == WMP_ESPLUS_CALL_SUCCESS) {
+            WINDOW_DIAG("before_set_display_roi");
+            mode_result = wmp_esplus_adapter_set_display_roi(&s_adapter, 0, 0, sw, sh);
+            MLT("window_diag stage=after_set_display_roi size=%dx%d status=%d raw=%d",
+                sw, sh, (int)mode_result.status, mode_result.raw_status);
+        } else {
+            MLT("window setup: DST_ROI mode unavailable or rejected; trying LETTER_BOX");
+        }
+    } else {
+        mode_result.status = WMP_ESPLUS_CALL_MISSING_FUNCTION;
+        mode_result.raw_status = 0;
+        MLT("window setup: set_display_roi unavailable; trying LETTER_BOX");
+    }
+
+    if (mode_result.status != WMP_ESPLUS_CALL_SUCCESS) {
+        WINDOW_DIAG("before_set_display_letter_box_fallback");
+        mode_result = wmp_esplus_adapter_set_display_mode(&s_adapter, 0 /* LETTER_BOX */);
+        MLT("window_diag stage=after_set_display_letter_box_fallback status=%d raw=%d",
+            (int)mode_result.status, mode_result.raw_status);
+        if (mode_result.status != WMP_ESPLUS_CALL_SUCCESS) {
+            MLT("window setup warning: DST_ROI and LETTER_BOX failed; status=%d raw=%d",
+                (int)mode_result.status, mode_result.raw_status);
+        }
     }
 
     r->rc = 0;
