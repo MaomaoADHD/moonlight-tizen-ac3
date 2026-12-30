@@ -2349,6 +2349,7 @@ static void *window_raise_main(void *arg)
 
 static void esplus_change_window_stack(void *(*callback)(void *), const char *operation)
 {
+    (void)operation; /* MLT may compile out, leaving the diagnostic argument unused. */
     if (!esplus_native_call_enter()) return;
     if (!s_win || !ecore_main_loop_thread_safe_call_sync || !callback) {
         MLT("Wayland video window %s skipped: window or Ecore callback unavailable", operation);
