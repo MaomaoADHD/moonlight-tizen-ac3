@@ -238,7 +238,15 @@ jobs:
               T10_BIN="$(dirname "$WMP_TIZEN10_CC")"
               T10_PREFIX="$(basename "$WMP_TIZEN10_CC")"
               T10_PREFIX="${T10_PREFIX%gcc}"
-              for tool in g++ ar nm ranlib objdump strip; do test -x "$T10_BIN/${T10_PREFIX}$tool"; done
+              for tool in g++ ar nm ranlib objdump strip; do
+                target="$T10_BIN/${T10_PREFIX}$tool"
+                if [[ ! -x "$target" ]]; then
+                  found="$(find "$TIZEN_STUDIO" -type f -name "${T10_PREFIX}$tool" -perm -u+x -print -quit)"
+                  test -n "$found"
+                  ln -sfn "$found" "$target"
+                fi
+                test -x "$target"
+              done
               export WMP_ARM_TOOLCHAIN_DIR="$T10_BIN"
               export WMP_ARM_CC="$WMP_TIZEN10_CC"
               export WMP_ARM_CXX="$T10_BIN/${T10_PREFIX}g++"
