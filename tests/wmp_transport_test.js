@@ -10,6 +10,7 @@ const infoEntries = [];
 const errorEntries = [];
 const manifest = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/tizen-manifest.xml'), 'utf8');
 const hostProtocol = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/HostProtocol.cs'), 'utf8');
+const wmpDiagnosticsAdapter = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/TvAudioNativeDiagnostics.cs'), 'utf8');
 const tvDiagnosticsService = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/service/Program.cs'), 'utf8');
 const tvDiagnosticsManifest = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/service/tizen-manifest.xml'), 'utf8');
 const tvDiagnosticsNative = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/TvAudioDiagnosticsNative.cs'), 'utf8');
@@ -1094,6 +1095,10 @@ const expectedServiceAppId = 'MoonLightS.WmpService';
 const expectedSupervisorAppId = 'MoonLightS.WmpSupervisor';
 assert.ok(manifest.includes('appid="' + expectedServiceAppId + '"'), 'ESPlusPlayer ServiceApp appid must match the transport');
 assert.ok(manifest.includes('appid="' + expectedSupervisorAppId + '"'), 'independent supervisor appid must be packaged');
+assert.ok((manifest.match(/<service-application/g) || []).length === 2 &&
+  !programSource.includes('TvAudioDiagnosticsService') &&
+  wmpDiagnosticsAdapter.includes('TvAudioDiagnosticsNative.QueryJson'),
+  'WMP must keep only its own service and supervisor while reading through the shared library adapter');
 assert.ok(tvDiagnosticsManifest.includes('appid="MoonLightS.TvAudioDiagnostics"') &&
   tvDiagnosticsService.includes('MoonLightS.MoonlightWasm') &&
   tvDiagnosticsService.includes('TvAudioDiagnosticsNative.QueryJson') &&
