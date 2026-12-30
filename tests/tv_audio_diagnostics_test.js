@@ -105,6 +105,12 @@ function create(audioBackend, audioConfig, outputMode, options) {
   assert.strictEqual(r.api.getState(),'WRONG','effective SPDIF PCM overrides AVOC AUTO');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
+    avocAudioFormat:3,spdifOutFormat:2
+  }});
+  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'WRONG','AVOC PCM remains conclusive against favourable SPDIF evidence');
+
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
     avocAudioFormat:8,spdifOutFormat:2
   }});
   r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
