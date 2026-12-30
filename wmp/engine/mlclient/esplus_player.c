@@ -2336,8 +2336,12 @@ static void *window_raise_main(void *arg)
     (void)arg;
     if (s_win && p_ecore_wl2_window_raise) {
         ecore_wl2_window_raise(s_win);
+        /* Raising the surface changes stacking order; activation separately
+         * requests that the compositor gives the video window focus. */
+        if (p_ecore_wl2_window_activate)
+            p_ecore_wl2_window_activate(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Wayland video window raised");
+        MLT("Wayland video window raised and activated");
     }
     return NULL;
 }
