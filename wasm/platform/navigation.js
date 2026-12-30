@@ -2551,6 +2551,7 @@ const Views = {
     view: new ListView(() => [
       'selectStreamingEngine',
       ...($('#legacyModeOption').is(':visible') ? ['legacyModeBtn'] : []),
+      ...($('#legacyModeOption').is(':visible') ? ['videoWindowPriorityBtn'] : []),
       'nudgeEnabledBtn',
       'forceVideoTextureBtn',
       'unlockAllFpsBtn',
