@@ -1,6 +1,7 @@
 
 // Build-time logging controls. The release build stays quiet unless DEBUG_MODE is injected by CI.
 var DEBUG_MODE = false;
+window._appsGridActive = false;
 var LOG_SHOW_PRIVATE_DATA = false;
 var surroundUpmixRequestPending = false;
 var surroundUpmixRequestGeneration = 0;
@@ -2452,6 +2453,7 @@ function refreshHosts() {
 // Handle layout elements when displaying the Hosts view
 function showHostsMode(deferAmbientBackgroundActivation) {
   window._appsGridActive = false;
+  cancelActiveCachedAppListConfirmation();
   stopDisabledSwitchAppearanceObserver();
   $('#background-layer').show();
   if (typeof setNavigationSoundEnabled === 'function') setNavigationSoundEnabled(navigationSoundPreferenceEnabled);
@@ -4950,6 +4952,8 @@ function waitForSettingsLayoutToSettle(transitionStartedAt) {
 
 // Show the Settings list
 function showSettings() {
+  window._appsGridActive = false;
+  cancelActiveCachedAppListConfirmation();
   // Do not touch Ambilight during Moonlight startup. Initialize its settings
   // controls and perform the passive platform-version check only after the user
   // explicitly opens Settings.
@@ -8140,6 +8144,8 @@ function logStreamModeClosing() {
 }
 
 function showStreamMode(streamWidth, streamHeight, startupGeneration) {
+  window._appsGridActive = false;
+  cancelActiveCachedAppListConfirmation();
   console.log('%c[index.js, showStreamMode]', 'color: green;', 'Entering "Show Stream" mode.');
   // Ambient background teardown is handled by showStreamTransitionBackground()
   // after the transition layer has fully covered the main UI.
