@@ -26,6 +26,14 @@ const manifestNormalizer = fs.readFileSync(path.join(__dirname, '../scripts/norm
 const appConfig = fs.readFileSync(path.join(__dirname, '../res/config.xml'), 'utf8');
 const esplusPlayer = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/esplus_player.c'), 'utf8');
 const videoEsplus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/video_esplus.c'), 'utf8');
+
+assert.ok(esplusPlayer.includes('ecore_wl2_window_raise(s_win);') &&
+  esplusPlayer.includes('if (p_ecore_wl2_window_activate)\\n            p_ecore_wl2_window_activate(s_win);') &&
+  esplusPlayer.indexOf('ecore_wl2_window_raise(s_win);', esplusPlayer.indexOf('static void *window_raise_main')) <
+    esplusPlayer.indexOf('p_ecore_wl2_window_activate(s_win);', esplusPlayer.indexOf('static void *window_raise_main')) &&
+  esplusPlayer.includes('Wayland video window raised and activated'),
+  'every native video-window raise must also activate the window when the firmware API is available');
+
 const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
 const commonJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/common.js'), 'utf8');
 const wasmIndexJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
