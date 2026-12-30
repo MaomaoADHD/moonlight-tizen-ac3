@@ -12,6 +12,7 @@ DIAGNOSTICS_APPID = "MoonLightS.TvAudioDiagnostics"
 # Tizen Core derives this temporary identity from the .NET assembly name.
 # It is replaced below with the canonical app declaration from the signed WMP TPK.
 WMP_GENERATED_APPID = "MoonLightS.MoonlightHost"
+DIAGNOSTICS_GENERATED_APPID = "MoonLightS.MoonlightTvAudioDiagnostics"
 AMBILIGHT_APPID = "MoonLightS.MoonlightAmbilight"
 
 
@@ -120,11 +121,13 @@ def main():
         normalized_appid(SUPERVISOR_APPID),
     }
     diagnostics_key = normalized_appid(DIAGNOSTICS_APPID)
+    diagnostics_generated_key = normalized_appid(DIAGNOSTICS_GENERATED_APPID)
     unexpected = [
         node.get("appid") for node in service_apps
         if node is not ambilight
         and normalized_appid(node.get("appid")) not in wmp_keys
         and normalized_appid(node.get("appid")) != diagnostics_key
+        and normalized_appid(node.get("appid")) != diagnostics_generated_key
     ]
     if unexpected:
         fail(f"Hybrid manifest contains unexpected service applications: {unexpected!r}")
@@ -225,7 +228,7 @@ def main():
     # WMP/diagnostics declarations with canonical declarations from their
     # independently signed service TPKs exactly once.
     for node in service_apps:
-        if normalized_appid(node.get("appid")) in wmp_keys or normalized_appid(node.get("appid")) == diagnostics_key:
+        if normalized_appid(node.get("appid")) in wmp_keys or normalized_appid(node.get("appid")) in {diagnostics_key, diagnostics_generated_key}:
             root.remove(node)
 
     # Service applications belong before shortcut-list, privileges and the
