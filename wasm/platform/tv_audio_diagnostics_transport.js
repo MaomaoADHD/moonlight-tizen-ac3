@@ -228,7 +228,7 @@
             {key:'expectedChannels', value:String(expectedChannels || 0)}
           ];
           if (typeof DEBUG_MODE !== 'undefined' && DEBUG_MODE === true)
-            message.push({key:'sessionId', value:String(sessionToken || id)});
+            message.push({key:'sessionId', value:String(new Date().getTime()) + '-' + String(sessionToken || id)});
           remotePort.sendMessage(message, localPort);
         } catch (error) {
           delete pending[id];
