@@ -800,7 +800,7 @@
   "Could not initialize the native playback service.": "Could not initialize the native playback service.",
   "channel": "channel",
   "channels": "channels",
-  "channels (few)": "channels (few)",
+  "channels (few)": "channels",
   "Left stick deadzone": "Left stick deadzone",
   "Right stick deadzone": "Right stick deadzone",
   "- Ignores small stick movements within the selected radius.": "- Ignores small stick movements within the selected radius.",
