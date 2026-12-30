@@ -151,25 +151,31 @@
     }
 
     // Public Tizen output-mode read is independent and runs outside the audio callback.
-    global.setTimeout(function() {
-      if (token !== sessionToken || finalized) return;
-      try {
-        var control = global.tizen && global.tizen.tvaudiocontrol;
-        if (control && typeof control.getOutputMode === 'function') {
-          var mode = control.getOutputMode();
-          if (typeof mode === 'string' && mode.trim()) outputMode = mode.trim().toUpperCase();
+    try {
+      global.setTimeout(function() {
+        if (token !== sessionToken || finalized) return;
+        try {
+          var control = global.tizen && global.tizen.tvaudiocontrol;
+          if (control && typeof control.getOutputMode === 'function') {
+            var mode = control.getOutputMode();
+            if (typeof mode === 'string' && mode.trim()) outputMode = mode.trim().toUpperCase();
+          }
+        } catch (error) {
+          outputMode = null;
+          debugLog('Tizen output-mode read failed', {sessionToken:token, error:String(error)});
         }
-      } catch (error) {
-        outputMode = null;
-        debugLog('Tizen output-mode read failed', {sessionToken:token, error:String(error)});
-      }
-      if (outputMode === null) {
-        debugLog('Tizen output-mode unavailable', {sessionToken:token});
-      } else {
-        debugLog('Tizen output-mode received', {sessionToken:token, outputMode:outputMode});
-      }
+        if (outputMode === null) {
+          debugLog('Tizen output-mode unavailable', {sessionToken:token});
+        } else {
+          debugLog('Tizen output-mode received', {sessionToken:token, outputMode:outputMode});
+        }
+        finishRead(token);
+      }, 0);
+    } catch (error) {
+      outputMode = null;
+      debugLog('Tizen output-mode scheduling failed', {sessionToken:token, error:String(error)});
       finishRead(token);
-    }, 0);
+    }
   }
   function beginSession(audioBackend, audioConfig, streamingEngine, speakerLayout) {
     sessionToken++;
