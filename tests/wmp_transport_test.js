@@ -476,7 +476,8 @@ assert.ok(messagesJs.includes("audioSync: args[21] === true || args[21] === 1 ||
   engineApi.includes('offsetof(ml_engine_session_config, audio_sync_enabled) +') &&
   engineApi.includes('offsetof(ml_engine_session_config, legacy_mode_enabled)') &&
   engineApi.includes('esplus_configure_player_options_for_next_player(') &&
-  engineApi.includes('game_mode, audio_sync_enabled, video_sync_enabled, legacy_mode_enabled);') &&
+  engineApi.includes('legacy_mode_enabled != 0, game_mode != 0,') &&
+  engineApi.includes('audio_sync_enabled != 0, video_sync_enabled != 0);') &&
   engineApi.includes('offsetof(ml_engine_session_config, video_sync_enabled) +') &&
   !hostProtocol.includes('Arg(bundle, "lowLatencyMode")') &&
   !hostProtocol.includes('request.LowLatencyMode') &&
