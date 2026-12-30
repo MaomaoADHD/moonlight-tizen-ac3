@@ -15,6 +15,7 @@ OBJD=${WMP_ARM_OBJDUMP:-$TOOL_BIN/arm-linux-gnueabi-objdump}
 NM=${WMP_ARM_NM:-$TOOL_BIN/arm-linux-gnueabi-nm}
 AR=${WMP_ARM_AR:-$TOOL_BIN/arm-linux-gnueabi-ar}
 GXX=${WMP_ARM_CXX:-$TOOL_BIN/arm-linux-gnueabi-g++}
+STRIP=${WMP_ARM_STRIP:-${GCC%gcc}strip}
 ENGINE_BASENAME=${WMP_ENGINE_BASENAME:-libmlengine.so}
 ENGINE_SONAME=${WMP_ENGINE_SONAME:-$ENGINE_BASENAME}
 MAX_GLIBC_VERSION=${WMP_MAX_GLIBC_VERSION:-2.24}
@@ -38,6 +39,7 @@ esac
 # Refuse to link a target engine against dependency objects or archives built
 # by another compiler/sysroot. This check is intentionally performed before
 # compiling or linking any engine object.
+test -x "$STRIP" || { echo "Missing ARM strip tool: $STRIP" >&2; exit 1; }
 test -s "$DEPSBUILD/.wmp-deps-manifest" || {
   echo "Missing isolated dependency manifest: $DEPSBUILD/.wmp-deps-manifest" >&2
   exit 1
@@ -84,7 +86,7 @@ case "$OUT" in ""|"/"|".") echo "Unsafe engine output directory: $OUT" >&2; exit
 rm -rf "$OUT"
 mkdir -p "$OUT"
 ARCH="-mcpu=cortex-a53 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
-FLAGS="--sysroot=$SYSROOT $ARCH $OPT -std=gnu11 -Wall -Wextra -fPIC -DWMP_NUDGE_OBSERVER_ENABLE"
+FLAGS="--sysroot=$SYSROOT $ARCH $OPT -std=gnu11 -Wall -Wextra -fPIC -ffunction-sections -fdata-sections -DWMP_NUDGE_OBSERVER_ENABLE"
 INC="-I$MLT/common -I$C/src -I$OUT -I$HERE -I$MLT/wmp/service/src -I$MLT/libgamestream -I$CRYPTO_PREFIX/include"
 FFMPEG_INC="-I$FFMPEG_PREFIX/include"
 test -s "$FFMPEG_PREFIX/lib/libavcodec.a"
@@ -105,17 +107,17 @@ for src in client_credentials engine_api engine_ui engine_pad video_esplus audio
   "$GCC" $FLAGS $INC -c "$HERE/$src.c" -o "$OUT/$src.o"
 done
 
-"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti $INC $FFMPEG_INC \
+"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -ffunction-sections -fdata-sections -fexceptions -fno-rtti $INC $FFMPEG_INC \
   -c "$HERE/dolby_pcm_decoder.cpp" -o "$OUT/dolby_pcm_decoder.o"
 
 # Compile the native FFmpeg OPUS -> E-AC-3 transcoder.
-"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti $INC $FFMPEG_INC \
+"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -ffunction-sections -fdata-sections -fexceptions -fno-rtti $INC $FFMPEG_INC \
   -c "$HERE/opus_eac3_transcoder.cpp" -o "$OUT/opus_eac3_transcoder.o"
 
 # Shared asynchronous Opus -> E-AC-3 worker and the WMP-owned processor.
-"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti -pthread $INC $FFMPEG_INC \
+"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -ffunction-sections -fdata-sections -fexceptions -fno-rtti -pthread $INC $FFMPEG_INC \
   -c "$MLT/common/audio_transcode_worker.cpp" -o "$OUT/audio_transcode_worker.o"
-"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -fexceptions -fno-rtti -pthread $INC $FFMPEG_INC \
+"$GXX" --sysroot=$SYSROOT $ARCH $OPT -std=gnu++14 -Wall -Wextra -fPIC -ffunction-sections -fdata-sections -fexceptions -fno-rtti -pthread $INC $FFMPEG_INC \
   -c "$HERE/wmp_opus_eac3_worker.cpp" -o "$OUT/wmp_opus_eac3_worker.o"
 
 # FFmpeg's external libopus archive is shared with the engine; do not rebuild it here.
@@ -128,7 +130,7 @@ done
 # and resolved with dlopen()/dlsym(); do not add their large firmware-specific
 # EFL/Wayland/TBM dependency trees to the build-time sysroot.
 "$GCC" --sysroot=$SYSROOT $ARCH $LOPT -shared -Wl,-soname,$ENGINE_SONAME \
-  -Wl,--hash-style=both -Wl,--wrap=PltEncryptMessage \
+  -Wl,--hash-style=both -Wl,--gc-sections -Wl,--wrap=PltEncryptMessage \
   -o "$OUT/$ENGINE_BASENAME" \
   "$OUT"/client_credentials.o "$OUT"/engine_api.o "$OUT"/engine_ui.o "$OUT"/libnetworktest.a "$OUT"/audio_route_policy.o "$OUT"/local_test_feeder.o "$OUT"/local_test_esplus.o "$OUT"/engine_pad.o "$OUT"/video_esplus.o "$OUT"/audio_opus.o \
   "$OUT"/engine_pulseaudio.o "$OUT"/esplus_player.o "$OUT"/nudge_obs.o "$OUT"/nudge_obs_queue.o "$OUT"/nudge_obs_transport.o "$OUT"/mldiag.o "$OUT"/ctlcrypto.o \
@@ -142,6 +144,17 @@ done
   -L"$FFMPEG_PREFIX/lib" -lavfilter -lavcodec -lswresample -lavutil \
   "$FFMPEG_PREFIX/lib/libopus.a" \
   -lcurl -lssl -lcrypto -ldl -pthread -lpthread -lm -lstdc++ $DBGLIB
+
+# Release ELFs need only their dynamic symbol tables: ManualLoader reads
+# DT_SYMTAB/DT_STRTAB, not the static .symtab/.strtab tables.
+# Strip only unneeded symbols after the linker has completed section GC.
+if [[ "$BUILD_VARIANT" == "release" ]]; then
+  "$STRIP" --strip-unneeded "$OUT/$ENGINE_BASENAME"
+  if readelf -SW "$OUT/$ENGINE_BASENAME" | grep -Eq '] \.(symtab|strtab)([[:space:]]|$)'; then
+    echo "Static ELF symbol tables remain after --strip-unneeded: $ENGINE_BASENAME" >&2
+    exit 1
+  fi
+fi
 
 # The managed WMP ServiceApplication loads this shared engine image through
 # ManualLoader. No native C ServiceApp executable is built or packaged.
