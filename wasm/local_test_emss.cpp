@@ -589,6 +589,7 @@ public:
             std::lock_guard<std::mutex> lock(m_mutex);
             m_events.source_not_open();
         }
+        stopFeederForLifecycleChange("source_open_pending_during_local_test");
         m_changed.notify_all();
     }
     void OnSourceClosed() override {
