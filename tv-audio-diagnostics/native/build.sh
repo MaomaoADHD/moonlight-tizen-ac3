@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-: "${ARM_CC:?Set ARM_CC to the Tizen ARM GCC compiler}"
-: "${SYSROOT:?Set SYSROOT to the Tizen ARM sysroot}"
+ARM_CC="${ARM_CC:-/opt/wmp-tizen-deps/toolchain/data/tools/arm-linux-gnueabi-gcc-6.2/bin/arm-linux-gnueabi-gcc}"
+SYSROOT="${SYSROOT:-/opt/wmp-tizen-deps/sysroot}"
+test -x "$ARM_CC"
+test -d "$SYSROOT"
 OUTPUT="${OUTPUT:-$ROOT/tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so}"
 mkdir -p "$(dirname "$OUTPUT")"
 "$ARM_CC" --sysroot="$SYSROOT" -std=c99 -O2 -Wall -Wextra -Werror \
