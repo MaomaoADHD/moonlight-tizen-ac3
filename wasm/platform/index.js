@@ -5491,7 +5491,7 @@ function extractReleaseNotes(releaseNotes) {
     lines.splice(installerSectionIndex);
   }
 
-  return lines.join('\n').trim() || null;
+  return lines.filter(line => line.trim() !== '---').join('\n').trim() || null;
 }
 
 // Format the update timestamp into a readable string as "dd/mm/yyyy hh:mm"
