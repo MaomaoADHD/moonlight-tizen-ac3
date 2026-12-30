@@ -300,9 +300,64 @@ var pairingCert; // Loads the generated certificate
 var myUniqueid;
 var api; // The `api` should only be set if we're in a host-specific screen, on the initial screen it should always be null
 var isInGame = false; // Flag indicating whether the game has started, initial value is false
+var videoWindowOverlayReasons = {};
+var videoWindowPriorityTransition = Promise.resolve();
+var videoWindowPriorityLowered = false;
+
+function isVideoWindowPrioritySessionActive() {
+  var settings = window._streamStartupSettingsSnapshot;
+  var enabled = settings && (settings.videoWindowPriority === true ||
+    settings.videoWindowPriority === 1 || settings.videoWindowPriority === 'true');
+  var transport = window.ESPlusPlayerTransport;
+  return isInGame && window._activeStreamingEngine === 'ESPLUSPLAYER' && enabled &&
+    transport && typeof transport.lowerVideoWindow === 'function' &&
+    typeof transport.raiseVideoWindow === 'function';
+}
+
+function reconcileVideoWindowPriority() {
+  videoWindowPriorityTransition = videoWindowPriorityTransition.then(function() {
+    var shouldLower = isVideoWindowPrioritySessionActive() &&
+      Object.keys(videoWindowOverlayReasons).length > 0;
+    if (shouldLower === videoWindowPriorityLowered) return;
+    if (!isVideoWindowPrioritySessionActive()) {
+      videoWindowPriorityLowered = false;
+      return;
+    }
+    var transport = window.ESPlusPlayerTransport;
+    var command = shouldLower ? transport.lowerVideoWindow : transport.raiseVideoWindow;
+    return Promise.resolve(command.call(transport)).then(function() {
+      videoWindowPriorityLowered = shouldLower;
+    }).catch(function(error) {
+      console.warn('[video-window-priority] Could not update native video-window stacking:', error);
+    });
+  });
+  return videoWindowPriorityTransition;
+}
+
+window.moonlightVideoWindowOverlay = {
+  acquire: function(reason) {
+    if (!reason || !isVideoWindowPrioritySessionActive()) return Promise.resolve(false);
+    if (videoWindowOverlayReasons[reason]) return videoWindowPriorityTransition;
+    videoWindowOverlayReasons[reason] = true;
+    return reconcileVideoWindowPriority();
+  },
+  release: function(reason) {
+    if (!reason || !videoWindowOverlayReasons[reason]) return videoWindowPriorityTransition;
+    delete videoWindowOverlayReasons[reason];
+    return reconcileVideoWindowPriority();
+  },
+  reset: function() {
+    videoWindowOverlayReasons = {};
+    videoWindowPriorityLowered = false;
+    return reconcileVideoWindowPriority();
+  }
+};
 
 function setInGameState(active) {
   isInGame = active === true;
+  if (!isInGame && window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.reset();
+  }
   if (!document.documentElement) return;
   if (isInGame) document.documentElement.classList.add('streaming-active');
   else document.documentElement.classList.remove('streaming-active');
@@ -2131,6 +2186,19 @@ function waitForSnackbarPhaseCourtesy() {
   });
 }
 
+function beginSnackbarVideoWindowTracking() {
+  var snackbarElement = document.getElementById('snackbar');
+  if (!snackbarElement || snackbarElement._videoWindowPriorityTrackingInstalled) return;
+  snackbarElement._videoWindowPriorityTrackingInstalled = true;
+  snackbarElement.addEventListener('transitionend', function(event) {
+    if (event.target !== snackbarElement || event.propertyName !== 'transform') return;
+    if (!snackbarElement.classList.contains('mdl-snackbar--active') &&
+        window.moonlightVideoWindowOverlay) {
+      window.moonlightVideoWindowOverlay.release('snackbar');
+    }
+  });
+}
+
 function waitForSnackbarTransform(action) {
   var snackbarElement = document.getElementById('snackbar');
   if (!snackbarElement) {
@@ -2169,10 +2237,15 @@ function snackbarLog(...args) {
     if (snackbarElement) snackbarElement.classList.remove('is-memory-warning');
     const translatedMessage = t(...args);
     console.log('%c[index.js, snackbarLog]', 'color: green;', ...args);
-    return waitForSnackbarTransform(function() {
-      document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
-        message: translatedMessage, timeout: 2500
+    return Promise.resolve(window.moonlightVideoWindowOverlay
+      ? window.moonlightVideoWindowOverlay.acquire('snackbar') : null).then(function() {
+      beginSnackbarVideoWindowTracking();
+      return waitForSnackbarTransform(function() {
+        document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
+          message: translatedMessage, timeout: 2500
+        });
       });
+    });
     });
   });
 }
@@ -2187,10 +2260,15 @@ function snackbarLogLong(...args) {
     setSnackbarProgress(false);
     const translatedMessage = t(...args);
     console.log('%c[index.js, snackbarLogLong]', 'color: green;', ...args);
-    return waitForSnackbarTransform(function() {
-      document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
-        message: translatedMessage, timeout: 5000
+    return Promise.resolve(window.moonlightVideoWindowOverlay
+      ? window.moonlightVideoWindowOverlay.acquire('snackbar') : null).then(function() {
+      beginSnackbarVideoWindowTracking();
+      return waitForSnackbarTransform(function() {
+        document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
+          message: translatedMessage, timeout: 5000
+        });
       });
+    });
     });
   });
 }
@@ -2232,6 +2310,7 @@ function snackbarLogPersistent(...args) {
       return waitForSnackbarTransform(function() {
         if (request.cancelled) return;
         persistentSnackbarVisible = true;
+        beginSnackbarVideoWindowTracking();
         document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
           message: translatedMessage,
           timeout: 2147483647
@@ -9145,9 +9224,22 @@ function streamMenuDialog() {
   if (isDialogOpen || streamMenuDialogOpening) return;
   streamMenuDialogOpening = true;
   var requestedAudioConfig = configSummarySnapshot && configSummarySnapshot.audioConfig;
-  if (isInGame && !isDialogOpen) createStreamMenuDialog(
-    surroundUpmixLastStatus, requestedAudioConfig);
-  streamMenuDialogOpening = false;
+  var openMenu = function() {
+    if (isInGame && !isDialogOpen) createStreamMenuDialog(
+      surroundUpmixLastStatus, requestedAudioConfig);
+    else if (window.moonlightVideoWindowOverlay) {
+      window.moonlightVideoWindowOverlay.release('stream-menu');
+    }
+    streamMenuDialogOpening = false;
+  };
+  if (isInGame && window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.acquire('stream-menu').then(openMenu, function(error) {
+      console.warn('[stream menu] Could not lower the native video window before opening the menu:', error);
+      openMenu();
+    });
+  } else {
+    openMenu();
+  }
 }
 
 function createStreamMenuDialog(surroundStatus, requestedAudioConfig) {
@@ -9276,6 +9368,9 @@ function closeStreamMenuDialog(returnToStream, onClosed) {
     if (!overlayFadeOutComplete || !dialogFadeOutComplete || closedCallbackCalled) return;
     closedCallbackCalled = true;
     streamMenuDialogOverlay.remove();
+    if (window.moonlightVideoWindowOverlay) {
+      window.moonlightVideoWindowOverlay.release('stream-menu');
+    }
     if (isNativeApplicationBackendRequired() || window._activeStreamingEngine === 'ESPLUSPLAYER') {
       if (window.ESPlusPlayerTransport &&
           typeof window.ESPlusPlayerTransport.setStreamMenuInputBlocked === 'function') {
