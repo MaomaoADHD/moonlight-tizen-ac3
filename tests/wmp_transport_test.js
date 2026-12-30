@@ -1088,6 +1088,8 @@ assert.ok(manifest.includes('appid="MoonLightS.TvAudioDiagnostics"') &&
   tvDiagnosticsNativeC.includes('avoc_get_audio_format') &&
   tvDiagnosticsNativeC.includes('receiver_cec_codec_support') &&
   tvDiagnosticsTransport.includes('MoonLightS.TvAudioDiagnostics') &&
+  !tvDiagnosticsTransport.includes('WmpService') &&
+  !tvDiagnosticsService.includes('HostProtocol') &&
   tvDiagnosticsEvaluator.includes('global.MoonlightTvAudioDiagnosticsTransport'),
   'EMSS must use a separate read-only diagnostics service backed by the shared native library');
 let messageListener = null;
