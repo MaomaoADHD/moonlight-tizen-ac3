@@ -460,7 +460,7 @@ assert.ok(settingsJs.includes('videoWindowPriority: false') &&
   engineApiCs.includes('public int VideoWindowPriorityEnabled;') &&
   engineApiHeader.includes('int32_t video_window_priority_enabled;') &&
   engineApi.includes('config->video_window_priority_enabled != 0 : 0') &&
-  esplusPlayer.includes('if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))') &&
+  esplusPlayer.includes('if (!__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))') &&
   esplusPlayer.includes('Wayland video window remains foreground: video priority mode enabled') &&
   indexHtml.includes('id="videoWindowPrioritySwitch"') &&
   navigationJs.includes("'videoWindowPriorityBtn'") &&
@@ -480,7 +480,27 @@ assert.ok(revealMainStart >= 0 && revealMainEnd > revealMainStart &&
   revealMain.includes('p_ecore_wl2_window_activate(s_win);') &&
   revealMain.indexOf('p_ecore_wl2_window_raise(s_win);') <
     revealMain.indexOf('p_ecore_wl2_window_activate(s_win);'),
-  'initial reveal must always activate the native window and raise it first only when video-window priority is enabled');
+  'reveal must activate the native window and raise it first only when video-window priority is enabled');
+const revealFunctionStart = esplusPlayer.indexOf('void esplus_reveal_window(void)');
+const revealFunctionEnd = esplusPlayer.indexOf('\nstruct win_req', revealFunctionStart);
+const revealFunction = sliceRequired(esplusPlayer, revealFunctionStart, revealFunctionEnd,
+  'native reveal function');
+const windowCreateStart = esplusPlayer.indexOf('static void *win_create_main(void *arg)');
+const windowCreateEnd = esplusPlayer.indexOf('static void *win_destroy_main(void *arg)', windowCreateStart);
+const windowCreate = sliceRequired(esplusPlayer, windowCreateStart, windowCreateEnd,
+  'native window creation');
+const initialShowIndex = windowCreate.indexOf('ecore_wl2_window_show(s_win);');
+const initialLowerIndex = windowCreate.indexOf('ecore_wl2_window_lower(s_win);', initialShowIndex);
+const initialFlushIndex = windowCreate.indexOf('ecore_wl2_display_flush(s_disp);', initialShowIndex);
+const bindDisplayIndex = windowCreate.indexOf('wmp_esplus_adapter_set_ecore_display(');
+assert.ok(initialShowIndex >= 0 && initialLowerIndex > initialShowIndex &&
+  initialFlushIndex > initialLowerIndex && bindDisplayIndex > initialFlushIndex &&
+  windowCreate.includes('if (!__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))'),
+  'the default mode must lower the Wayland window immediately after show and before flushing/binding it to ESPlus');
+assert.ok(!revealFunction.includes('window_lower_main') &&
+  !revealFunction.includes('pthread_create') &&
+  !revealFunction.includes('nanosleep'),
+  'reveal must never lower the window or schedule a delayed lower');
 assert.ok(settingsJs.includes('function isVideoWindowPrioritySessionActive()') &&
   settingsJs.includes("window._activeStreamingEngine === 'ESPLUSPLAYER' && enabled") &&
   settingsJs.includes('return isInGame && window._streamConnectionEstablished === true &&') &&
