@@ -1251,6 +1251,50 @@ window.getGamepadDeadzoneSettings = function() { return {left: 20, right: 40}; }
 vm.runInNewContext(source, transportContext);
 
 (async function() {
+  const videoWindowOverlayManagerSource = extractSourceRange(settingsJs,
+    'var videoWindowOverlayReasons = {};', '\\nfunction setInGameState(active)',
+    'video-window overlay manager');
+  const videoWindowOverlayCalls = [];
+  const videoWindowOverlayTestWindow = {
+    _streamConnectionEstablished: false,
+    _activeStreamingEngine: 'ESPLUSPLAYER',
+    _streamStartupSettingsSnapshot: {videoWindowPriority: true},
+    ESPlusPlayerTransport: {
+      lowerVideoWindow: function() { videoWindowOverlayCalls.push('lower'); return Promise.resolve(); },
+      raiseVideoWindow: function() { videoWindowOverlayCalls.push('raise'); return Promise.resolve(); }
+    },
+    setTimeout: setTimeout
+  };
+  const videoWindowOverlayTestContext = {
+    window: videoWindowOverlayTestWindow,
+    Promise: Promise,
+    Object: Object,
+    console: {warn: function() {}},
+    setTimeout: setTimeout
+  };
+  vm.runInNewContext('var isInGame = false;\\n' + videoWindowOverlayManagerSource,
+    videoWindowOverlayTestContext);
+  videoWindowOverlayTestContext.isInGame = true;
+  const videoWindowOverlayManager = videoWindowOverlayTestWindow.moonlightVideoWindowOverlay;
+  await videoWindowOverlayManager.acquire('stats');
+  assert.deepStrictEqual(videoWindowOverlayCalls, [],
+    'video-window priority must remain inactive until the WMP stream connection is established');
+  videoWindowOverlayTestWindow._streamConnectionEstablished = true;
+  await videoWindowOverlayManager.acquire('stats');
+  await videoWindowOverlayManager.acquire('stream-menu');
+  await videoWindowOverlayManager.release('stats');
+  assert.deepStrictEqual(videoWindowOverlayCalls, ['lower'],
+    'closing one overlay must not raise video while another overlay still owns a lease');
+  await videoWindowOverlayManager.release('stream-menu');
+  assert.deepStrictEqual(videoWindowOverlayCalls, ['lower', 'raise'],
+    'the last overlay release must restore the native video window');
+  videoWindowOverlayTestWindow._activeStreamingEngine = 'EMSS';
+  await videoWindowOverlayManager.acquire('snackbar');
+  videoWindowOverlayTestWindow._activeStreamingEngine = 'ESPLUSPLAYER';
+  videoWindowOverlayTestWindow._streamStartupSettingsSnapshot.videoWindowPriority = false;
+  await videoWindowOverlayManager.acquire('snackbar');
+  assert.deepStrictEqual(videoWindowOverlayCalls, ['lower', 'raise'],
+    'EMSS and a disabled persisted preference must never send video-window commands');
   await assert.rejects(window.ESPlusPlayerTransport.startApplicationBackend(), /reserved for Tizen 5\.0 and 5\.5/,
     'Tizen 6+ must reject attempts to turn WMP into an application-lifetime backend');
   runningServiceContexts = [{id: 'stale-wmp-context', appId: expectedServiceAppId}];
