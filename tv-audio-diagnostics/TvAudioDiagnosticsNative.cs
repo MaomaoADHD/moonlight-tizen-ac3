@@ -26,8 +26,9 @@ namespace MoonlightTvAudioDiagnostics
             [MarshalAs(UnmanagedType.LPStr)] StringBuilder buffer,
             UIntPtr capacity, int expectedChannels);
 
-        private static bool EnsureLoaded()
+        private static bool EnsureLoaded(out string detail)
         {
+            detail = null;
             if (_query != null) return true;
             string assemblyDirectory = Path.GetDirectoryName(typeof(TvAudioDiagnosticsNative).Assembly.Location);
             string[] candidates = {
@@ -36,28 +37,57 @@ namespace MoonlightTvAudioDiagnostics
                 Path.Combine(Application.Current.DirectoryInfo.Resource, "lib", "libmoonlight_tv_audio_diagnostics.so")
             };
             string path = Array.Find(candidates, File.Exists);
-            if (path == null) return false;
+            if (path == null)
+            {
+                detail = "Native diagnostics library not found. Searched: " + String.Join("; ", candidates);
+                return false;
+            }
             _library = dlopen(path, RTLD_NOW);
-            if (_library == IntPtr.Zero) return false;
+            if (_library == IntPtr.Zero)
+            {
+                detail = "dlopen failed for " + path;
+                return false;
+            }
             IntPtr address = dlsym(_library, "moonlight_tv_audio_diagnostics_query_json");
-            if (address == IntPtr.Zero) return false;
+            if (address == IntPtr.Zero)
+            {
+                detail = "Native diagnostics entry point not found in " + path;
+                return false;
+            }
             _query = (QueryDelegate)Marshal.GetDelegateForFunctionPointer(address, typeof(QueryDelegate));
+            detail = "Loaded " + path;
             return true;
         }
 
         public static string QueryJson(int expectedChannels)
         {
+            string payload, detail;
+            return TryQueryJson(expectedChannels, out payload, out detail) ? payload : "{}";
+        }
+
+        public static bool TryQueryJson(int expectedChannels, out string payload, out string detail)
+        {
             lock (Gate)
             {
+                payload = "{}";
                 try
                 {
-                    if (!EnsureLoaded()) return "{}";
+                    if (!EnsureLoaded(out detail)) return false;
                     var buffer = new StringBuilder(BufferCapacity);
                     if (_query(buffer, (UIntPtr)BufferCapacity, expectedChannels) == 0)
-                        return "{}";
-                    return buffer.ToString();
+                    {
+                        detail = "Native diagnostics query returned failure (JSON buffer unavailable or too small)";
+                        return false;
+                    }
+                    payload = buffer.ToString();
+                    detail = "Native diagnostics query completed";
+                    return true;
                 }
-                catch { return "{}"; }
+                catch (Exception ex)
+                {
+                    detail = ex.GetType().FullName + ": " + ex.Message;
+                    return false;
+                }
             }
         }
     }
