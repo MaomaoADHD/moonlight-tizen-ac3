@@ -2295,7 +2295,7 @@ int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
         (unsigned long)pthread_self()); \
 } while (0)
 
-static int s_window_reveal_requested;
+static int s_window_lower_before_video_state;
 static volatile int s_video_window_priority_enabled;
 
 void esplus_configure_video_window_priority_mode_for_next_player(int enabled)
@@ -2303,23 +2303,6 @@ void esplus_configure_video_window_priority_mode_for_next_player(int enabled)
     __atomic_store_n(&s_video_window_priority_enabled, enabled != 0, __ATOMIC_RELEASE);
     MLT("Wayland video-window priority mode %s for next player",
         enabled ? "enabled" : "disabled");
-}
-
-static void *window_reveal_main(void *arg)
-{
-    (void)arg;
-    if (s_win) {
-        /* Priority mode explicitly raises the native surface. Activation is
-         * always requested, regardless of the configured priority mode. */
-        if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE) &&
-            p_ecore_wl2_window_raise)
-            p_ecore_wl2_window_raise(s_win);
-        if (p_ecore_wl2_window_activate)
-            p_ecore_wl2_window_activate(s_win);
-        if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Wayland video window revealed in foreground");
-    }
-    return NULL;
 }
 
 static void *window_lower_main(void *arg)
@@ -2331,6 +2314,49 @@ static void *window_lower_main(void *arg)
         MLT("Wayland video window lowered");
     }
     return NULL;
+}
+
+/*
+ * In default mode, keep the window activated throughout ESPlusPlayer setup,
+ * then lower it synchronously immediately before the first video packet is
+ * submitted. This is the last safe boundary before ESPlus can display a frame.
+ * The state and condition variable serialize concurrent video submitters.
+ */
+static void esplus_lower_window_before_first_video(void)
+{
+    int perform_lower = 0;
+
+    if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))
+        return;
+
+    pthread_mutex_lock(&s_lock);
+    while (s_window_lower_before_video_state == 1 &&
+           !__atomic_load_n(&s_player_closing, __ATOMIC_ACQUIRE))
+        pthread_cond_wait(&s_state_cv, &s_lock);
+
+    if (s_window_lower_before_video_state == 0 &&
+        !__atomic_load_n(&s_player_closing, __ATOMIC_ACQUIRE)) {
+        s_window_lower_before_video_state = 1;
+        perform_lower = 1;
+    }
+    pthread_mutex_unlock(&s_lock);
+
+    if (!perform_lower)
+        return;
+
+    if (s_win && p_ecore_wl2_window_lower &&
+        ecore_main_loop_thread_safe_call_sync) {
+        WINDOW_DIAG("before_first_video_window_lower");
+        ecore_main_loop_thread_safe_call_sync(window_lower_main, NULL);
+        WINDOW_DIAG("after_first_video_window_lower");
+    } else {
+        MLT("window setup warning: first-video lower unavailable; continuing with current stacking");
+    }
+
+    pthread_mutex_lock(&s_lock);
+    s_window_lower_before_video_state = 2;
+    pthread_cond_broadcast(&s_state_cv);
+    pthread_mutex_unlock(&s_lock);
 }
 
 static void *window_raise_main(void *arg)
@@ -2378,24 +2404,6 @@ void esplus_lower_window(void)
         return;
     }
     esplus_change_window_stack(window_lower_main, "lower");
-}
-
-void esplus_reveal_window(void)
-{
-    if (!esplus_native_call_enter()) return;
-    if (!s_win || !ecore_main_loop_thread_safe_call_sync) {
-        esplus_native_call_leave();
-        return;
-    }
-    if (__atomic_exchange_n(&s_window_reveal_requested, 1, __ATOMIC_ACQ_REL)) {
-        esplus_native_call_leave();
-        return;
-    }
-
-    /* Reveal and activate the surface. Window stacking is decided at creation
-     * time and is not changed by this callback. */
-    ecore_main_loop_thread_safe_call_sync(window_reveal_main, NULL);
-    esplus_native_call_leave();
 }
 
 struct win_req { int w, h, rc; };
@@ -2459,18 +2467,16 @@ static void *win_create_main(void *arg)
         MLT("window setup warning: ecore_wl2_window_alpha_set unavailable; continuing without alpha configuration");
     }
 
-    __atomic_store_n(&s_window_reveal_requested, 0, __ATOMIC_RELEASE);
+    s_window_lower_before_video_state = 0;
     WINDOW_DIAG("before_window_show");
     ecore_wl2_window_show(s_win);
     WINDOW_DIAG("after_window_show");
-    if (!__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE)) {
-        if (p_ecore_wl2_window_lower) {
-            WINDOW_DIAG("before_initial_window_lower");
-            ecore_wl2_window_lower(s_win);
-            WINDOW_DIAG("after_initial_window_lower");
-        } else {
-            MLT("window setup warning: initial lower unavailable; continuing with window foreground");
-        }
+    if (p_ecore_wl2_window_activate) {
+        WINDOW_DIAG("before_window_activate");
+        p_ecore_wl2_window_activate(s_win);
+        WINDOW_DIAG("after_window_activate");
+    } else {
+        MLT("window setup warning: ecore_wl2_window_activate unavailable; continuing without initial activation");
     }
     WINDOW_DIAG("before_display_flush");
     ecore_wl2_display_flush(s_disp);
@@ -2946,6 +2952,9 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
         return result;
     }
     pthread_mutex_unlock(&s_lock);
+
+    if (packet->type == WMP_ESPLUS_STREAM_VIDEO)
+        esplus_lower_window_before_first_video();
 
     if (start_player) {
         start_enter_ns = esplus_mono_ns();
@@ -3435,6 +3444,7 @@ static void esplus_close_internal(void)
     __atomic_store_n(&s_catchup_state, CATCHUP_IDLE, __ATOMIC_RELEASE);
     s_start_tried = 0;
     s_start_submit_inflight = 0;
+    s_window_lower_before_video_state = 0;
     s_first_video_submit_logged = 0;
     s_first_audio_submit_logged = 0;
     s_first_video_prestart_logged = 0;
