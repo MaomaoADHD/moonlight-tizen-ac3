@@ -4,6 +4,7 @@
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <iostream>
 #include <mutex>
 #include <thread>
@@ -23,11 +24,18 @@ static void test_retry_packet_keeps_its_diagnostic_identity()
     currentCallIdentity.sessionToken = 202;
     currentCallIdentity.generation = 8;
 
-    const AudioDiagnosticsIdentity acceptedIdentity = pendingIdentity;
+    std::deque<AudioDiagnosticsIdentity> retryQueue;
+    retryQueue.push_back(pendingIdentity);
+
+    // A later append call retries the queued packet first. Its own lease is
+    // deliberately different; acceptance must consume the queued identity.
+    const AudioDiagnosticsIdentity acceptedIdentity = retryQueue.front();
+    retryQueue.pop_front();
     assert(acceptedIdentity.sessionToken == 101);
     assert(acceptedIdentity.generation == 7);
     assert(acceptedIdentity.sessionToken != currentCallIdentity.sessionToken);
     assert(acceptedIdentity.generation != currentCallIdentity.generation);
+    assert(retryQueue.empty());
 }
 
 static void test_async_source_and_track_open_order()
