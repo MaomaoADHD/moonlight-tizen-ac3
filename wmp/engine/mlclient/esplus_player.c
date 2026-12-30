@@ -72,6 +72,7 @@ static void *(*p_ecore_main_loop_thread_safe_call_sync)(void *(*)(void *), void 
 #define ecore_wl2_window_new p_ecore_wl2_window_new
 #define ecore_wl2_window_show p_ecore_wl2_window_show
 #define ecore_wl2_window_lower p_ecore_wl2_window_lower
+#define ecore_wl2_window_raise p_ecore_wl2_window_raise
 #define ecore_wl2_window_alpha_set p_ecore_wl2_window_alpha_set
 #define ecore_wl2_window_free p_ecore_wl2_window_free
 #define ecore_wl2_display_flush p_ecore_wl2_display_flush
