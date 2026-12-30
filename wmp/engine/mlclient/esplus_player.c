@@ -2300,6 +2300,8 @@ static void *window_reveal_main(void *arg)
         /* Reveal the native surface in the foreground and flush it separately.
          * The compositor gets a visible, unobscured interval before we lower it. */
         ecore_wl2_window_alpha_set(s_win, 1);
+        if (p_ecore_wl2_window_activate)
+            p_ecore_wl2_window_activate(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
         MLT("Wayland video window revealed in foreground (alpha=1)");
     }
@@ -2436,11 +2438,6 @@ static void *win_create_main(void *arg)
     WINDOW_DIAG("before_window_show");
     ecore_wl2_window_show(s_win);
     WINDOW_DIAG("after_window_show");
-    if (p_ecore_wl2_window_activate) {
-        WINDOW_DIAG("before_window_activate");
-        p_ecore_wl2_window_activate(s_win);
-        WINDOW_DIAG("after_window_activate");
-    }
     WINDOW_DIAG("before_display_flush");
     ecore_wl2_display_flush(s_disp);
     WINDOW_DIAG("after_display_flush");
