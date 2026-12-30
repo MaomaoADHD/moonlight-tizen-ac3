@@ -6182,14 +6182,19 @@ function stylizeBoxArts(freshApi, appsList, appIdsToUpdate) {
       console.warn('%c[index.js, stylizeBoxArts]', 'color: green;', 'Warning: No box art found for appId: ' + app.id);
       return;
     }
-    // If the game is currently running, then apply CSS stylization
-    if (freshApi.currentGame === app.id) {
-      appBox.classList.add('current-game-active');
-      appBox.title = app.title + t(' (Running)');
-    } else {
-      appBox.classList.remove('current-game-active');
-      appBox.title = app.title;
+
+    var isCurrentGame = Number(freshApi.currentGame) === Number(app.id);
+    var shouldHaveRunningClass = isCurrentGame;
+    var hasRunningClass = appBox.classList.contains('current-game-active');
+    var expectedTitle = app.title + (isCurrentGame ? t(' (Running)') : '');
+
+    // Avoid even redundant class/title writes: the periodic poll must be
+    // observational when the card already represents the host's current state.
+    if (hasRunningClass !== shouldHaveRunningClass) {
+      if (shouldHaveRunningClass) appBox.classList.add('current-game-active');
+      else appBox.classList.remove('current-game-active');
     }
+    if (appBox.title !== expectedTitle) appBox.title = expectedTitle;
   });
 }
 
@@ -7036,8 +7041,12 @@ function reconcileVisibleAppGrid(host, freshAppList, keepInteractionLockedOnComp
 
   var changedIds = [];
   var hasListChanges = false;
-  // This confirmation compares only host app-list metadata. Artwork retries
-  // are independent background work and must not mutate an identical app grid.
+  var previousCurrentGame = Number(host._lastRenderedCurrentGame) || 0;
+  var currentGame = Number(host.currentGame) || 0;
+  var runningGameChanged = previousCurrentGame !== currentGame;
+
+  // This confirmation compares host app-list metadata independently from the
+  // serverinfo currentGame state. The latter can change while /applist is identical.
   previousList.forEach(function(app) {
     var next = nextById[String(app.id)];
     if (!next) {
@@ -7055,9 +7064,22 @@ function reconcileVisibleAppGrid(host, freshAppList, keepInteractionLockedOnComp
     }
   });
 
+  // A change in the running app affects at most two cards: the previously
+  // highlighted app and the newly highlighted app. Include both in a normal
+  // list reconciliation, or update only those cards when the list is identical.
+  if (runningGameChanged) {
+    if (previousCurrentGame !== 0) changedIds.push(previousCurrentGame);
+    if (currentGame !== 0) changedIds.push(currentGame);
+  }
+
   if (!hasListChanges) {
-    // An identical /applist confirmation is observational only: do not touch
-    // the DOM, card classes, artwork, or running-app presentation here.
+    if (runningGameChanged) {
+      // Do not rebuild, lock, reorder, or repaint the grid for a status-only
+      // transition. stylizeBoxArts is idempotent and touches only these cards.
+      stylizeBoxArts(host, previousList, changedIds);
+      host._lastRenderedCurrentGame = currentGame;
+    }
+    // Identical app metadata and identical running state: absolutely no DOM work.
     return Promise.resolve();
   }
 
