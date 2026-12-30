@@ -663,6 +663,8 @@ private:
     void setTrackOpen(bool video, bool open) {
         if (video) m_events.track_opened(true, open);
         else m_events.track_opened(false, open);
+        if (!open && m_feederInitialized.load(std::memory_order_acquire))
+            (void)ml_local_test_feeder_stop(&m_feeder);
         m_changed.notify_all();
     }
 
@@ -1049,11 +1051,23 @@ private:
             m_openDone = false;
             m_openResult = static_cast<int>(OperationResult::kInvalidState);
         }
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_openDone = false;
+            m_openResult = static_cast<int>(OperationResult::kInvalidState);
+            m_playDone = false;
+            m_playResult = static_cast<int>(OperationResult::kInvalidState);
+        }
         auto openRequest = m_source->Open([this](OperationResult result) {
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 m_openResult = static_cast<int>(result);
                 m_openDone = true;
+            }
+            if (result != OperationResult::kSuccess) {
+                setError("source_open_callback_failed", static_cast<int>(result));
+                if (m_feederInitialized.load(std::memory_order_acquire))
+                    (void)ml_local_test_feeder_stop(&m_feeder);
             }
             m_changed.notify_all();
         });
@@ -1063,44 +1077,29 @@ private:
             return false;
         }
         m_openRequested = true;
-        if (!waitFor([this] {
-                return m_openDone &&
-                    (m_openResult != static_cast<int>(OperationResult::kSuccess) ||
-                     (m_events.source_is_open() && m_events.track_is_open(false) && m_events.track_is_open(true) &&
-                      m_events.session_is_ready(false) && m_events.session_is_ready(true)));
-            }, kSetupTimeoutMs)) {
-            setError("source_or_track_open_timeout");
-            return false;
-        }
-        if (m_openResult != static_cast<int>(OperationResult::kSuccess)) {
-            setError("source_open_callback_failed", m_openResult);
-            return false;
-        }
 
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_playDone = false;
-            m_playResult = static_cast<int>(OperationResult::kInvalidState);
-        }
+        /*
+         * Low-latency EMSS stays kOpenPending after Open(). Play() transitions
+         * it to kOpen and causes OnTrackOpen(). Do not wait for either the
+         * Open callback or the Play callback here: the track-open events are
+         * the signal that each track can accept packets.
+         */
         auto playRequest = m_media->Play([this](OperationResult result) {
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 m_playResult = static_cast<int>(result);
                 m_playDone = true;
             }
+            if (result != OperationResult::kSuccess) {
+                setError("media_play_failed", static_cast<int>(result));
+                if (m_feederInitialized.load(std::memory_order_acquire))
+                    (void)ml_local_test_feeder_stop(&m_feeder);
+            }
             m_changed.notify_all();
         });
         if (!playRequest) {
             setError("media_play_request_rejected",
                      static_cast<int>(playRequest.operation_result));
-            return false;
-        }
-        if (!waitFor([this] { return m_playDone; }, 5000)) {
-            setError("media_play_timeout");
-            return false;
-        }
-        if (m_playResult != static_cast<int>(OperationResult::kSuccess)) {
-            setError("media_play_failed", m_playResult);
             return false;
         }
         return true;
@@ -1204,6 +1203,18 @@ private:
              * output codec. Perform it before opening any FFmpeg decoder/encoder. */
             ok = addAudioTrack() && resolveAudioTrackCapability() &&
                 prepareAudioRoute() && addVideoTrack() && openAndPlay();
+            if (ok && !m_stopRequested.load()) {
+                ok = waitFor([this] {
+                    return m_events.tracks_ready() ||
+                        m_events.append_error_code() != 0 ||
+                        (m_openDone && m_openResult !=
+                            static_cast<int>(OperationResult::kSuccess)) ||
+                        (m_playDone && m_playResult !=
+                            static_cast<int>(OperationResult::kSuccess));
+                }, kSetupTimeoutMs);
+                if (!ok && !m_stopRequested.load() && m_error.empty())
+                    setError("source_or_track_open_timeout");
+            }
         }
         if (ok && !m_stopRequested.load()) {
             ml_local_test_feeder_config config{};
