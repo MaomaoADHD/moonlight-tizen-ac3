@@ -61,6 +61,27 @@ namespace MoonlightTvAudioDiagnosticsService
         }
 
         [Conditional("DEBUG")]
+        private static void InitializeDebugLogStorage()
+        {
+#if DEBUG
+            try
+            {
+                string dataDirectory = Application.Current.DirectoryInfo.Data;
+                if (String.IsNullOrEmpty(dataDirectory))
+                    throw new InvalidOperationException("Tizen returned an empty application data directory");
+                string directory = Path.Combine(dataDirectory, "audio-diagnostics");
+                Directory.CreateDirectory(directory);
+                _logPath = Path.Combine(directory, "audio-diag.log");
+            }
+            catch (Exception ex)
+            {
+                _logPath = null;
+                Log.Error("TV audio diagnostics persistent log path initialization failed: " + ex);
+            }
+#endif
+        }
+
+        [Conditional("DEBUG")]
         private static void BeginDebugSession(string sessionId, int channels)
         {
 #if DEBUG
@@ -94,6 +115,7 @@ namespace MoonlightTvAudioDiagnosticsService
         protected override void OnCreate()
         {
             base.OnCreate();
+            InitializeDebugLogStorage();
             DebugLog("service OnCreate entered");
             try
             {
