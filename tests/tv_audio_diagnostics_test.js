@@ -8,8 +8,11 @@ const source = fs.readFileSync(path.join(__dirname, '../wasm/platform/tv_audio_d
 function create(audioBackend, audioConfig, outputMode, options) {
   options = options || {};
   let publicCalls = 0, nativeCalls = 0;
-  const nativeResolvers = [], timers = [];
-  const windowObject = {setTimeout: function(callback) { timers.push(callback); }};
+  const nativeResolvers = [], timers = [], debugEntries = [];
+  const windowObject = {
+    setTimeout: function(callback) { timers.push(callback); },
+    console: {debug: function() { debugEntries.push(Array.prototype.slice.call(arguments)); }}
+  };
   if (!options.missingApi) windowObject.tizen = {tvaudiocontrol: {
     getOutputMode: function() {
       publicCalls++;
@@ -29,7 +32,7 @@ function create(audioBackend, audioConfig, outputMode, options) {
     else
       windowObject.ESPlusPlayerTransport = nativeTransport;
   }
-  const context = {window:windowObject,Promise:Promise};
+  const context = {window:windowObject,Promise:Promise,DEBUG_MODE:options.debug === true};
   vm.createContext(context);
   vm.runInContext(source, context, {filename:'tv_audio_diagnostics.js'});
   const api = windowObject.MoonlightTvAudioDiagnostics;
@@ -40,6 +43,7 @@ function create(audioBackend, audioConfig, outputMode, options) {
     nativeCalls:function(){return nativeCalls;},
     runTimer:function(i){if(timers[i])timers[i]();},
     timerCount:function(){return timers.length;},
+    debugEntries:function(){return debugEntries;},
     resolveNativeAt:function(i,v){if(nativeResolvers[i])nativeResolvers[i](v);}
   };
 }
@@ -54,6 +58,24 @@ function create(audioBackend, audioConfig, outputMode, options) {
   r.runTimer(0);
   assert.strictEqual(r.api.getState(),'WRONG');
   assert.strictEqual(r.window.tvAudioOutputModeForSession,'PCM');
+  assert.strictEqual(r.debugEntries().length,0,'non-debug builds must emit no diagnostic instrumentation');
+
+  r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal',debug:true,nativePayload:{
+    avocAudioFormat:3,spdifOutFormat:3,passThroughAvailable:false
+  }});
+  r.api.audioStarted('EMSS',r.api.getSessionToken());
+  r.runTimer(0);
+  await Promise.resolve(); await Promise.resolve();
+  const debugEvents=r.debugEntries().map(function(entry){return entry[1];});
+  assert.ok(debugEvents.indexOf('session initialized') !== -1);
+  assert.ok(debugEvents.indexOf('native readings received') !== -1);
+  assert.ok(debugEvents.indexOf('Tizen output-mode received') !== -1);
+  const evaluationEntry=r.debugEntries().filter(function(entry){return entry[1] === 'evaluation completed';})[0];
+  assert.ok(evaluationEntry,'debug build must log the final evidence evaluation');
+  assert.strictEqual(evaluationEntry[2].result,'WRONG');
+  assert.strictEqual(evaluationEntry[2].score,-4);
+  assert.deepStrictEqual(evaluationEntry[2].nativeReadings,
+    {avocAudioFormat:3,spdifOutFormat:3,passThroughAvailable:false});
 
   r=create('EMSS','51Surround','DOLBY',{engine:'EMSS',layout:'Back'});
   r.api.audioStarted('EMSS',r.api.getSessionToken()); r.runTimer(0);
