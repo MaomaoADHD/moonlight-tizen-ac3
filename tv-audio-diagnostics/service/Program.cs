@@ -164,11 +164,16 @@ namespace MoonlightTvAudioDiagnosticsService
             {
                 ThreadPool.QueueUserWorkItem(delegate(object state)
                 {
-                    string payload, detail;
+                    string payload;
+#if DEBUG
+                    string detail;
                     bool nativeOk = TvAudioDiagnosticsNative.TryQueryJson(channels, out payload, out detail);
                     DebugLog("native query " + (nativeOk ? "completed" : "failed") +
                         " id=" + id + " session=" + sessionId + " detail=" + detail +
                         " payload=" + payload);
+#else
+                    payload = TvAudioDiagnosticsNative.QueryJson(channels);
+#endif
                     try
                     {
                         var response = new Bundle();
@@ -183,8 +188,10 @@ namespace MoonlightTvAudioDiagnosticsService
                                 throw new InvalidOperationException("Control MessagePort is unavailable during response");
                             _port.Send(response, WebAppId, remotePort, true);
                         }
+#if DEBUG
                         DebugLog("response sent id=" + id + " session=" + sessionId +
                             " nativeOk=" + nativeOk);
+#endif
                     }
                     catch (Exception ex)
                     {
