@@ -194,7 +194,7 @@ namespace MoonlightTvAudioDiagnosticsService
 
             try
             {
-                ThreadPool.QueueUserWorkItem(delegate(object state)
+                bool queued = ThreadPool.QueueUserWorkItem(delegate(object state)
                 {
                     string payload;
 #if DEBUG
@@ -231,6 +231,11 @@ namespace MoonlightTvAudioDiagnosticsService
                         DebugError("TV audio diagnostics response send failed: " + ex);
                     }
                 });
+                if (!queued)
+                {
+                    DebugLog("native query worker was not queued id=" + id + " session=" + sessionId);
+                    DebugError("TV audio diagnostics worker was not queued for request " + id);
+                }
             }
             catch (Exception ex)
             {
