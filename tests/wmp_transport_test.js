@@ -10,6 +10,11 @@ const infoEntries = [];
 const errorEntries = [];
 const manifest = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/tizen-manifest.xml'), 'utf8');
 const hostProtocol = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/HostProtocol.cs'), 'utf8');
+const tvDiagnosticsService = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/TvAudioDiagnosticsService.cs'), 'utf8');
+const tvDiagnosticsNative = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/TvAudioDiagnosticsNative.cs'), 'utf8');
+const tvDiagnosticsNativeC = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/native/tv_audio_diagnostics.c'), 'utf8');
+const tvDiagnosticsTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/tv_audio_diagnostics_transport.js'), 'utf8');
+const tvDiagnosticsEvaluator = fs.readFileSync(path.join(__dirname, '../wasm/platform/tv_audio_diagnostics.js'), 'utf8');
 const engineApiCs = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/EngineApi.cs'), 'utf8');
 const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_api.c'), 'utf8');
 const engineApiHeader = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/mlengine.h'), 'utf8');
@@ -275,9 +280,12 @@ assert.ok(attachListenersStart !== -1 && earlyNativeSelectorLock > attachListene
   'the native-only selector must be locked before the normal settings UI becomes interactive');
 assert.ok(packageScript.includes('libmlengine_legacy.so') &&
   packageScript.includes('libmlengine_tizen10.so') &&
+  packageScript.includes('libmoonlight_tv_audio_diagnostics.so') &&
+  packageScript.includes('TvAudioDiagnosticsService.cs') &&
   manifestNormalizer.includes('libmlengine_legacy.so') &&
-  manifestNormalizer.includes('libmlengine_tizen10.so'),
-  'the WMP package and final manifest normalizer must retain both native engine variants');
+  manifestNormalizer.includes('libmlengine_tizen10.so') &&
+  manifestNormalizer.includes('libmoonlight_tv_audio_diagnostics.so'),
+  'the WMP package must include both engine variants and the shared TV diagnostics library');
 
 assert.ok((packageScript.match(/configuration == "Release" and pdb_files/g) || []).length === 2 &&
   packageScript.includes('python3 - "$wmp_tpk" "$DOTNET_BUILD_CONFIGURATION"') &&
@@ -1073,6 +1081,15 @@ const expectedServiceAppId = 'MoonLightS.WmpService';
 const expectedSupervisorAppId = 'MoonLightS.WmpSupervisor';
 assert.ok(manifest.includes('appid="' + expectedServiceAppId + '"'), 'ESPlusPlayer ServiceApp appid must match the transport');
 assert.ok(manifest.includes('appid="' + expectedSupervisorAppId + '"'), 'independent supervisor appid must be packaged');
+assert.ok(manifest.includes('appid="MoonLightS.TvAudioDiagnostics"') &&
+  tvDiagnosticsService.includes('MoonLightS.MoonlightWasm') &&
+  tvDiagnosticsService.includes('TvAudioDiagnosticsNative.QueryJson') &&
+  tvDiagnosticsNative.includes('moonlight_tv_audio_diagnostics_query_json') &&
+  tvDiagnosticsNativeC.includes('avoc_get_audio_format') &&
+  tvDiagnosticsNativeC.includes('receiver_cec_codec_support') &&
+  tvDiagnosticsTransport.includes('MoonLightS.TvAudioDiagnostics') &&
+  tvDiagnosticsEvaluator.includes('global.MoonlightTvAudioDiagnosticsTransport'),
+  'EMSS must use a separate read-only diagnostics service backed by the shared native library');
 let messageListener = null;
 let listenerRemoved = false;
 let launchedAppId = null;
