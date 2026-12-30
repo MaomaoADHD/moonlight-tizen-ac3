@@ -70,6 +70,7 @@ void *ecore_main_loop_thread_safe_call_sync(void *(*callback)(void *), void *dat
 static int display_token;
 static int window_token;
 static int window_alpha_enabled;
+static int window_raise_called;
 int ecore_wl2_init(void) { return 1; }
 int ecore_wl2_shutdown(void) { return 0; }
 void *ecore_wl2_display_connect(const char *name) { (void)name; return &display_token; }
@@ -94,7 +95,16 @@ void ecore_wl2_window_lower(void *window)
     (void)window;
     assert(!"local-test window must not be lowered behind Moonlight");
 }
-void ecore_wl2_window_activate(void *window) { (void)window; }
+void ecore_wl2_window_raise(void *window)
+{
+    assert(window == &window_token);
+    window_raise_called = 1;
+}
+void ecore_wl2_window_activate(void *window)
+{
+    assert(window == &window_token);
+    assert(window_raise_called && "local-test window must be raised before activation");
+}
 void ecore_wl2_window_alpha_set(void *window, unsigned char alpha)
 {
     (void)window;
