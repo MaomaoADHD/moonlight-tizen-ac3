@@ -424,6 +424,8 @@ assert.ok(settingsJs.includes('framePacing, optimizeGames, rumbleFeedback') &&
   'the shared preference must retain its EMSS frame-pacing value and independently reach native ESPlus as VideoSync');
 
 assert.ok(settingsJs.includes('videoWindowPriority: false') &&
+  settingsJs.includes("storeData('videoWindowPriority', enabled, null)") &&
+  settingsJs.includes("applySwitch('videoWindowPriority', '#videoWindowPriorityBtn', false)") &&
   settingsJs.includes("videoWindowPriority: engine === 'ESPLUSPLAYER' && boolValue(values.videoWindowPriority, false) ? 1 : 0") &&
   settingsJs.includes('streamSettings.legacyMode, streamSettings.videoWindowPriority') &&
   messagesJs.includes("videoWindowPriority: args[41] === true || args[41] === 1 || args[41] === 'true'") &&
