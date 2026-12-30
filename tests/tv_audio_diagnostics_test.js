@@ -127,7 +127,7 @@ function create(audioBackend, audioConfig, outputMode, options) {
   assert.strictEqual(r.api.getState(),'UNKNOWN');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
-    avocAudioFormat:null,passThroughAvailable:null,opticalOutputSelected:null
+    avocAudioFormat:null,passThroughAvailable:false,opticalOutputSelected:true
   }});
   r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'UNKNOWN','null native fields are not evidence of compatibility');

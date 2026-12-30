@@ -43,10 +43,10 @@
     if (token !== sessionToken || finalized || compatibilityState !== 'PENDING' ||
         !payload || typeof payload !== 'object') return;
     nativeDiagnostics = payload;
-    var hasEvidence = (payload.avocAudioFormat === 3 ||
-        payload.avocAudioFormat === 7 || payload.avocAudioFormat === 8) ||
-      typeof payload.passThroughAvailable === 'boolean' ||
-      typeof payload.opticalOutputSelected === 'boolean';
+    // Auxiliary capability flags cannot establish the active output format by
+    // themselves. Without a recognized AVOC format, compatibility is unknown.
+    var hasEvidence = payload.avocAudioFormat === 3 ||
+      payload.avocAudioFormat === 7 || payload.avocAudioFormat === 8;
     if (!hasEvidence) {
       markResult('UNKNOWN');
       return;
