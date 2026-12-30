@@ -156,6 +156,8 @@
     var id = Number(sessionId);
     if (!isFinite(id) || Math.floor(id) !== id || id <= 0 ||
         retiredNativeSessionIds[String(id)]) return false;
+    if (nativeSessionId !== null && nativeSessionId !== id)
+      retiredNativeSessionIds[String(nativeSessionId)] = true;
     nativeSessionId = id;
     if (pendingAudioStartedSessionId !== null) {
       if (pendingAudioStartedSessionId === nativeSessionId) {

@@ -86,6 +86,15 @@ function create(audioBackend, audioConfig, outputMode, options) {
   assert.strictEqual(r.api.audioStarted('EMSS',2),true);
   assert.strictEqual(r.timerCount(),1);
 
+  // The inverse arrival order is valid when both events carry the same ID.
+  r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal'});
+  r.api.finalize();
+  r.api.beginSession('EMSS','51Surround','EMSS','Normal');
+  assert.strictEqual(r.api.audioStarted('EMSS',14),true);
+  assert.strictEqual(r.timerCount(),0);
+  assert.strictEqual(r.api.setNativeSession('EMSS',14),true);
+  assert.strictEqual(r.timerCount(),1,'matching native ID releases pending audio-start');
+
   // If audio-start arrives first, wait for the matching native ID; discard mismatches.
   r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal'});
   r.api.finalize();

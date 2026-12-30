@@ -542,11 +542,9 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
       !m_Instance->m_AudioSessionIdKnown.load(std::memory_order_acquire)) {
     const auto sessionId = resources->track.GetSessionId();
     if (sessionId) {
-      {
-        std::lock_guard<std::mutex> lock(m_Instance->m_Mutex);
-        m_Instance->m_AudioSessionId.store(*sessionId, std::memory_order_release);
-        m_Instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
-      }
+      std::lock_guard<std::mutex> lock(m_Instance->m_Mutex);
+      m_Instance->m_AudioSessionId.store(*sessionId, std::memory_order_release);
+      m_Instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
       NotifyTvAudioNativeSession(*sessionId);
     } else {
       ClLogMessage("Unable to read EMSS audio SessionId on track open (OperationResult=%d)\n",
