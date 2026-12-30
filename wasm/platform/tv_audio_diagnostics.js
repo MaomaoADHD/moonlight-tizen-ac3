@@ -12,9 +12,6 @@
   var nativeQueryPromise = null;
   var nativeDiagnostics = null;
   var sessionToken = 0;
-  var nativeSessionId = null;
-  var pendingAudioStartedSessionId = null;
-  var retiredNativeSessionIds = Object.create(null);
 
   function refreshPresentation() {
     try {
@@ -133,45 +130,13 @@
        (sessionEngine === 'EMSS' &&
         ['Normal', 'Back', '7_1', 'Discrete'].indexOf(sessionSpeakerLayout) !== -1));
     queryStarted = false;
-    if (nativeSessionId !== null)
-      retiredNativeSessionIds[String(nativeSessionId)] = true;
-    if (pendingAudioStartedSessionId !== null)
-      retiredNativeSessionIds[String(pendingAudioStartedSessionId)] = true;
     nativeQueryPromise = null;
     nativeDiagnostics = null;
-    nativeSessionId = null;
-    pendingAudioStartedSessionId = null;
     if (eligible) compatibilityState = 'PENDING';
     publishState();
     return compatibilityState;
   }
-  function startEmssDiagnosticsForSession(sessionId) {
-    if (sessionEngine !== 'EMSS' || sessionId !== nativeSessionId ||
-        !eligible || finalized || queryStarted || compatibilityState !== 'PENDING')
-      return false;
-    runEmssDiagnostics(sessionToken);
-    return true;
-  }
-  function setNativeSession(engine, sessionId, diagnosticSessionToken) {
-    if (engine !== 'EMSS' || sessionEngine !== 'EMSS' || finalized ||
-        Number(diagnosticSessionToken) !== sessionToken) return false;
-    var id = Number(sessionId);
-    if (!isFinite(id) || Math.floor(id) !== id || id <= 0 ||
-        retiredNativeSessionIds[String(id)]) return false;
-    if (nativeSessionId !== null && nativeSessionId !== id)
-      retiredNativeSessionIds[String(nativeSessionId)] = true;
-    nativeSessionId = id;
-    if (pendingAudioStartedSessionId !== null) {
-      if (pendingAudioStartedSessionId === nativeSessionId) {
-        startEmssDiagnosticsForSession(nativeSessionId);
-      } else {
-        retiredNativeSessionIds[String(pendingAudioStartedSessionId)] = true;
-      }
-      pendingAudioStartedSessionId = null;
-    }
-    return true;
-  }
-  function audioStarted(engine, sessionId, diagnosticSessionToken) {
+  function audioStarted(engine, diagnosticSessionToken) {
     if (!eligible || finalized || queryStarted || engine !== sessionEngine ||
         compatibilityState !== 'PENDING') return false;
     if (sessionEngine === 'EMSS' && Number(diagnosticSessionToken) !== sessionToken)
@@ -182,23 +147,12 @@
       return true;
     }
     if (sessionEngine === 'EMSS') {
-      var id = Number(sessionId);
-      if (!isFinite(id) || Math.floor(id) !== id || id <= 0 ||
-          retiredNativeSessionIds[String(id)]) return false;
-      if (nativeSessionId === null) {
-        pendingAudioStartedSessionId = id;
-        return true;
-      }
-      if (id !== nativeSessionId) return false;
-      return startEmssDiagnosticsForSession(id);
+      runEmssDiagnostics(token);
+      return true;
     }
     return false;
   }
   function finalize() {
-    if (nativeSessionId !== null)
-      retiredNativeSessionIds[String(nativeSessionId)] = true;
-    if (pendingAudioStartedSessionId !== null)
-      retiredNativeSessionIds[String(pendingAudioStartedSessionId)] = true;
     finalized = true;
     if (compatibilityState === 'PENDING') compatibilityState = 'UNKNOWN';
     publishState();
@@ -214,7 +168,6 @@
   global.MoonlightTvAudioDiagnostics = {
     beginSession: beginSession,
     audioStarted: audioStarted,
-    setNativeSession: setNativeSession,
     finalize: finalize,
     getState: getState,
     getSessionToken: getSessionToken
