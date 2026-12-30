@@ -1,7 +1,6 @@
 #include "moonlight_wasm.hpp"
 #include "audio_emss_track_context.hpp"
 #include "hevc_codec_string.hpp"
-#include "video_packet_rate_limiter.hpp"
 
 #include <cmath>
 #include <algorithm>
@@ -418,7 +417,6 @@ static std::chrono::time_point<std::chrono::steady_clock> s_lastTime;
 
 static bool s_hasFirstFrame = false;
 static bool s_FramePacingEnabled = false;
-static VideoPacketRateLimiter s_VideoPacketRateLimiter;
 
 static uint32_t total_bytes = 0;
 static int m_LastFrameNumber = 0;
@@ -1840,7 +1838,6 @@ int MoonlightInstance::VidDecSetup(int videoFormat, int width, int height, int r
   s_Width = width;
   s_Height = height;
   s_Framerate = redrawRate;
-  s_VideoPacketRateLimiter.Reset(redrawRate);
 
   // Calculate frame duration from the frame rate
   s_frameDuration = TimeStamp(1.0 / (float)redrawRate);
@@ -2334,10 +2331,6 @@ int MoonlightInstance::VidDecSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
       (uint32_t)MAX(0, (int32_t)((LiGetMicroseconds() - decodeUnit->enqueueTimeUs) / 1000));
     m_ActiveWndVideoStats.decodedFrames++;
   }
-
-  // Limit only excessively fast arrivals; this is independent of PTS frame pacing.
-  // No packet queue or catch-up schedule is maintained.
-  s_VideoPacketRateLimiter.WaitForNextDelivery();
 
   // Attempt to append the packet to the video track for rendering.
   uint32_t beforeRender = 0;
