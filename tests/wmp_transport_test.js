@@ -32,7 +32,10 @@ assert.ok(esplusPlayer.includes('ecore_wl2_window_raise(s_win);') &&
   esplusPlayer.includes('p_ecore_wl2_window_activate(s_win);') &&
   esplusPlayer.indexOf('ecore_wl2_window_raise(s_win);', esplusPlayer.indexOf('static void *window_raise_main')) <
     esplusPlayer.indexOf('p_ecore_wl2_window_activate(s_win);', esplusPlayer.indexOf('static void *window_raise_main')) &&
-  esplusPlayer.includes('Wayland video window raised and activated'),
+  esplusPlayer.includes('if (p_ecore_wl2_window_raise)') &&
+  esplusPlayer.includes('if (p_ecore_wl2_window_activate)') &&
+  esplusPlayer.includes('Wayland video window raise/activate request processed') &&
+  esplusPlayer.includes('if (!p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate)'),
   'every native video-window raise must also activate the window when the firmware API is available');
 
 const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
