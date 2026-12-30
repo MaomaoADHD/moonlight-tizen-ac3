@@ -2,12 +2,12 @@
 #include <stdlib.h>
 
 /*
- * Route WMP video diagnostics through Common C's normal log callback.
+ * Route common video-stream diagnostics through Common C's normal log callback.
  * Limelog() is wired to the application's logMessage callback by LC_LOG;
  * stderr and getenv() are not reliable channels in the Tizen WASM runtime.
  */
-#define WMP_VDIAG(format, ...) \
-    Limelog("[wmp-video-diag] " format "\n", ##__VA_ARGS__)
+#define VIDEO_STREAM_DIAG(format, ...) \
+    Limelog("[video-stream-diag] " format "\n", ##__VA_ARGS__)
 
 #if defined(LC_DEBUG)
 #define WMP_NET_DIAG(format, ...) \
@@ -201,7 +201,7 @@ static void VideoPingThreadProc(void* context) {
         }
 
         if (!firstSendLogged) {
-            WMP_VDIAG("FIRST video UDP ping send result=%lld expected_bytes=%u error=%d",
+            VIDEO_STREAM_DIAG("FIRST video UDP ping send result=%lld expected_bytes=%u error=%d",
                       (long long)sent,
                       VideoPingPayload.payload[0] != 0 ? (unsigned)sizeof(VideoPingPayload) : (unsigned)sizeof(legacyPingData),
                       lastSendError);
@@ -241,7 +241,7 @@ static void VideoReceiveThreadProc(void* context) {
     uint64_t lastPacketMs = PltGetMillis();
     uint64_t reportTimeMs = lastPacketMs;
 
-    WMP_VDIAG("VideoReceiveThreadProc ENTER encrypted=%d socket_valid=%d", !!(EncryptionFeaturesEnabled & SS_ENC_VIDEO), rtpSocket != INVALID_SOCKET);
+    VIDEO_STREAM_DIAG("VideoReceiveThreadProc ENTER encrypted=%d socket_valid=%d", !!(EncryptionFeaturesEnabled & SS_ENC_VIDEO), rtpSocket != INVALID_SOCKET);
     encrypted = !!(EncryptionFeaturesEnabled & SS_ENC_VIDEO);
     decryptedSize = StreamConfig.packetSize + MAX_RTP_HEADER_SIZE;
     minSize = sizeof(RTP_PACKET) + ((EncryptionFeaturesEnabled & SS_ENC_VIDEO) ? sizeof(ENC_VIDEO_HEADER) : 0);
@@ -313,7 +313,7 @@ static void VideoReceiveThreadProc(void* context) {
                 // assume something is broken and terminate the connection.
                 waitingForVideoMs += UDP_RECV_POLL_TIMEOUT_MS;
                 if (waitingForVideoMs != 0 && waitingForVideoMs % 5000 == 0)
-                    WMP_VDIAG("VideoReceiveThreadProc still waiting for UDP video; elapsed_without_packet_ms=%d", waitingForVideoMs);
+                    VIDEO_STREAM_DIAG("VideoReceiveThreadProc still waiting for UDP video; elapsed_without_packet_ms=%d", waitingForVideoMs);
                 if (waitingForVideoMs >= FIRST_FRAME_TIMEOUT_SEC * 1000) {
                     Limelog("Terminating connection due to lack of video traffic\n");
                     LiReportMediaError(ML_ERROR_NO_VIDEO_TRAFFIC);
@@ -339,7 +339,7 @@ static void VideoReceiveThreadProc(void* context) {
 #endif
 
         if (!__atomic_exchange_n(&s_diag_first_udp_packet, 1, __ATOMIC_ACQ_REL)) {
-            WMP_VDIAG("FIRST UDP video datagram received bytes=%d after_wait_ms=%d", err, waitingForVideoMs);
+            VIDEO_STREAM_DIAG("FIRST UDP video datagram received bytes=%d after_wait_ms=%d", err, waitingForVideoMs);
             WMP_NET_DIAG("FIRST video UDP datagram source=%s:%u bytes=%d",
                          senderIp, senderPort, err);
         }
@@ -422,7 +422,7 @@ static void VideoReceiveThreadProc(void* context) {
 
         if (queueStatus == RTPF_RET_QUEUED) {
             if (!__atomic_exchange_n(&s_diag_first_rtp_queued, 1, __ATOMIC_ACQ_REL))
-                WMP_VDIAG("FIRST UDP video packet accepted into RTP reassembly queue");
+                VIDEO_STREAM_DIAG("FIRST UDP video packet accepted into RTP reassembly queue");
             // The queue owns the buffer
             buffer = NULL;
         }
@@ -439,7 +439,7 @@ static void VideoReceiveThreadProc(void* context) {
 
 void notifyKeyFrameReceived(void) {
     if (!__atomic_exchange_n(&s_diag_first_complete_frame, 1, __ATOMIC_ACQ_REL))
-        WMP_VDIAG("FIRST complete video frame assembled by Common C");
+        VIDEO_STREAM_DIAG("FIRST complete video frame assembled by Common C");
     // Remember that we got a full frame successfully
     receivedFullFrame = true;
 }
@@ -551,7 +551,7 @@ void stopVideoStream(void) {
 int startVideoStream(void* rendererContext, int drFlags) {
     int err;
 
-    WMP_VDIAG("startVideoStream ENTER format=0x%x size=%dx%d fps=%d", NegotiatedVideoFormat, StreamConfig.width, StreamConfig.height, StreamConfig.fps);
+    VIDEO_STREAM_DIAG("startVideoStream ENTER format=0x%x size=%dx%d fps=%d", NegotiatedVideoFormat, StreamConfig.width, StreamConfig.height, StreamConfig.fps);
     __atomic_store_n(&s_diag_first_udp_packet, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_diag_first_rtp_queued, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_diag_first_complete_frame, 0, __ATOMIC_RELEASE);
@@ -560,10 +560,10 @@ int startVideoStream(void* rendererContext, int drFlags) {
     // This must be called before the decoder thread starts submitting
     // decode units
     LC_ASSERT(NegotiatedVideoFormat != 0);
-    WMP_VDIAG("startVideoStream calling renderer setup callback");
+    VIDEO_STREAM_DIAG("startVideoStream calling renderer setup callback");
     err = VideoCallbacks.setup(NegotiatedVideoFormat, StreamConfig.width,
         StreamConfig.height, StreamConfig.fps, rendererContext, drFlags);
-    WMP_VDIAG("startVideoStream renderer setup RETURN rc=%d", err);
+    VIDEO_STREAM_DIAG("startVideoStream renderer setup RETURN rc=%d", err);
     if (err != 0) {
         return err;
     }
@@ -573,11 +573,11 @@ int startVideoStream(void* rendererContext, int drFlags) {
         return -1;
     }
 
-    WMP_VDIAG("startVideoStream calling bindUdpSocket");
+    VIDEO_STREAM_DIAG("startVideoStream calling bindUdpSocket");
     rtpSocket = bindUdpSocket(RemoteAddr.ss_family, &LocalAddr, AddrLen,
                               RTP_RECV_PACKETS_BUFFERED * (StreamConfig.packetSize + MAX_RTP_HEADER_SIZE),
                               SOCK_QOS_TYPE_VIDEO);
-    WMP_VDIAG("startVideoStream bindUdpSocket RETURN valid=%d", rtpSocket != INVALID_SOCKET);
+    VIDEO_STREAM_DIAG("startVideoStream bindUdpSocket RETURN valid=%d", rtpSocket != INVALID_SOCKET);
     if (rtpSocket != INVALID_SOCKET) {
         struct sockaddr_storage boundAddr;
         SOCKADDR_LEN boundAddrLen = sizeof(boundAddr);
@@ -595,29 +595,29 @@ int startVideoStream(void* rendererContext, int drFlags) {
             {
                 char localIp[URLSAFESTRING_LEN];
                 addrToUrlSafeString(&boundAddr, localIp, sizeof(localIp));
-                WMP_VDIAG("video UDP socket bound local_family=%d local_port=%u",
+                VIDEO_STREAM_DIAG("video UDP socket bound local_family=%d local_port=%u",
                           (int)boundAddr.ss_family, localPort);
                 WMP_NET_DIAG("video UDP receive socket local=%s:%u family=%d",
                              localIp, localPort, (int)boundAddr.ss_family);
             }
         }
         else {
-            WMP_VDIAG("video UDP socket getsockname FAILED error=%d", LastSocketError());
+            VIDEO_STREAM_DIAG("video UDP socket getsockname FAILED error=%d", LastSocketError());
         }
     }
     if (rtpSocket == INVALID_SOCKET) {
-        WMP_VDIAG("startVideoStream bindUdpSocket FAILED");
+        VIDEO_STREAM_DIAG("startVideoStream bindUdpSocket FAILED");
         VideoCallbacks.cleanup();
         LiDestroyVideoBootstrap();
         return LastSocketError();
     }
 
-    WMP_VDIAG("startVideoStream calling renderer start callback");
+    VIDEO_STREAM_DIAG("startVideoStream calling renderer start callback");
     VideoCallbacks.start();
-    WMP_VDIAG("startVideoStream renderer start callback RETURN");
+    VIDEO_STREAM_DIAG("startVideoStream renderer start callback RETURN");
 
     err = PltCreateThread("VideoRecv", VideoReceiveThreadProc, NULL, &receiveThread);
-    WMP_VDIAG("startVideoStream VideoRecv thread create RETURN err=%d", err);
+    VIDEO_STREAM_DIAG("startVideoStream VideoRecv thread create RETURN err=%d", err);
     if (err != 0) {
         VideoCallbacks.stop();
         closeSocket(rtpSocket);
@@ -668,7 +668,7 @@ int startVideoStream(void* rendererContext, int drFlags) {
     // Start pinging before reading the first frame so GFE knows where
     // to send UDP data
     err = PltCreateThread("VideoPing", VideoPingThreadProc, NULL, &udpPingThread);
-    WMP_VDIAG("startVideoStream VideoPing thread create RETURN err=%d", err);
+    VIDEO_STREAM_DIAG("startVideoStream VideoPing thread create RETURN err=%d", err);
     if (err != 0) {
         VideoCallbacks.stop();
         LiCancelVideoBootstrap();
@@ -701,7 +701,7 @@ int startVideoStream(void* rendererContext, int drFlags) {
         }
     }
 
-    WMP_VDIAG("startVideoStream EXIT success; receive and ping threads active");
+    VIDEO_STREAM_DIAG("startVideoStream EXIT success; receive and ping threads active");
     return 0;
 }
 
