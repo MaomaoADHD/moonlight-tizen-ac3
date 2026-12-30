@@ -363,6 +363,14 @@ void ml_engine_reveal_video_window(void) {
   esplus_reveal_window();
 }
 
+void ml_engine_raise_video_window(void) {
+  esplus_raise_window();
+}
+
+void ml_engine_lower_video_window(void) {
+  esplus_lower_window();
+}
+
 void ml_engine_set_performance_stats_enabled(int enabled) {
   esplus_set_performance_stats_enabled(enabled);
   LiSetPerformanceStatsEnabled(enabled != 0);
