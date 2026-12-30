@@ -270,13 +270,15 @@ namespace MoonlightWmpHost
             int sidAudioOutOptical, sidOptical, sidAudioOut;
             bool hasAudioFormat, hasPassThrough = false, hasEarcEnabled, hasEarcActive, hasArcReceiverConnected, hasSpeakerSelection;
             bool hasSidAudioOutOptical, hasSidOptical, hasSidAudioOut;
+            int spdifOutFormat;
+            bool hasSpdifOutFormat;
 
             lock (Gate)
             {
                 // Secure Audio Control reports the selected digital output
                 // format. This optional read is attempted first so it is still
                 // available when a conclusive AVOC PCM result skips auxiliaries.
-                bool hasSpdifOutFormat = TryGetSpdifOutFormat(out int spdifOutFormat);
+                hasSpdifOutFormat = TryGetSpdifOutFormat(out spdifOutFormat);
 
                 // AVOC is the first native source. If it independently proves
                 // PCM for a multichannel session, do not probe the other sources.
