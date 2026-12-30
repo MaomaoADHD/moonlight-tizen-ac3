@@ -130,7 +130,7 @@ async function rejected(promise) {
   assert.strictEqual(response.payload.spdifOutFormat,2);
   const debugRequest = {};
   r.sentMessages[0].forEach(function(item) { debugRequest[item.key] = item.value; });
-  assert.strictEqual(debugRequest.sessionId,'42','debug requests carry the playback session token');
+  assert.ok(/-42$/.test(debugRequest.sessionId),'debug requests carry a unique playback session token');
   assert.ok(events(r).indexOf('service response received') !== -1);
 
   r = create({debug:false,launchSuccess:true,remotePortError:true});
