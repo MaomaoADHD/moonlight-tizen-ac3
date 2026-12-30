@@ -1,0 +1,710 @@
+#include "Limelight-internal.h"
+#include <stdlib.h>
+
+/*
+ * Route common video-stream diagnostics through Common C's normal log callback.
+ * Limelog() is wired to the application's logMessage callback by LC_LOG;
+ * stderr and getenv() are not reliable channels in the Tizen WASM runtime.
+ */
+#define VIDEO_STREAM_DIAG(format, ...) \
+    Limelog("[video-stream-diag] " format "\n", ##__VA_ARGS__)
+
+#if defined(LC_DEBUG)
+#define NETWORK_DIAG(format, ...) \
+    Limelog("[network-diag] " format "\n", ##__VA_ARGS__)
+#else
+#define NETWORK_DIAG(...) ((void)0)
+#endif
+
+#define FIRST_FRAME_MAX 1500
+#define FIRST_FRAME_TIMEOUT_SEC 10
+
+#define FIRST_FRAME_PORT 47996
+
+static RTP_VIDEO_QUEUE rtpQueue;
+
+static SOCKET rtpSocket = INVALID_SOCKET;
+static SOCKET firstFrameSocket = INVALID_SOCKET;
+
+static PPLT_CRYPTO_CONTEXT decryptionCtx;
+
+static PLT_THREAD udpPingThread;
+static PLT_THREAD receiveThread;
+static PLT_THREAD decoderThread;
+static atomic_bool decoderThreadStarted;
+
+static PLT_MUTEX videoBootstrapMutex;
+static PLT_COND videoBootstrapCond;
+static bool videoBootstrapInitialized;
+static bool videoBootstrapDone;
+static bool videoBootstrapCancelled;
+static VIDEO_FRAME_HANDLE videoBootstrapFrameHandle;
+static PDECODE_UNIT videoBootstrapDecodeUnit;
+
+static int initializeVideoBootstrap(void) {
+    if ((VideoCallbacks.capabilities & CAPABILITY_VIDEO_BOOTSTRAP) == 0) {
+        return 0;
+    }
+
+    if (PltCreateMutex(&videoBootstrapMutex) != 0) {
+        return -1;
+    }
+    if (PltCreateConditionVariable(&videoBootstrapCond, &videoBootstrapMutex) != 0) {
+        PltDeleteMutex(&videoBootstrapMutex);
+        return -1;
+    }
+
+    videoBootstrapDone = false;
+    videoBootstrapCancelled = false;
+    videoBootstrapFrameHandle = NULL;
+    videoBootstrapDecodeUnit = NULL;
+    videoBootstrapInitialized = true;
+    atomic_store_explicit(&decoderThreadStarted, false, memory_order_release);
+    return 0;
+}
+
+bool LiPublishVideoBootstrapFrame(VIDEO_FRAME_HANDLE frameHandle, PDECODE_UNIT decodeUnit) {
+    bool published = false;
+    if (!videoBootstrapInitialized || frameHandle == NULL || decodeUnit == NULL) {
+        return false;
+    }
+
+    PltLockMutex(&videoBootstrapMutex);
+    if (!videoBootstrapCancelled && !videoBootstrapDone &&
+        videoBootstrapFrameHandle == NULL) {
+        videoBootstrapFrameHandle = frameHandle;
+        videoBootstrapDecodeUnit = decodeUnit;
+        videoBootstrapDone = true;
+        PltBroadcastConditionVariable(&videoBootstrapCond);
+        published = true;
+    }
+    PltUnlockMutex(&videoBootstrapMutex);
+    return published;
+}
+
+void LiCancelVideoBootstrap(void) {
+    VIDEO_FRAME_HANDLE discardHandle = NULL;
+    if (!videoBootstrapInitialized) {
+        return;
+    }
+
+    PltLockMutex(&videoBootstrapMutex);
+    videoBootstrapCancelled = true;
+    if (videoBootstrapFrameHandle != NULL) {
+        discardHandle = videoBootstrapFrameHandle;
+        videoBootstrapFrameHandle = NULL;
+        videoBootstrapDecodeUnit = NULL;
+    }
+    if (atomic_load_explicit(&decoderThreadStarted, memory_order_acquire)) {
+        PltInterruptThread(&decoderThread);
+    }
+    PltBroadcastConditionVariable(&videoBootstrapCond);
+    PltUnlockMutex(&videoBootstrapMutex);
+
+    if (discardHandle != NULL) {
+        LiDiscardVideoFrame(discardHandle);
+    }
+}
+
+void LiDestroyVideoBootstrap(void) {
+    if (!videoBootstrapInitialized) {
+        return;
+    }
+
+    LiCancelVideoBootstrap();
+    PltDeleteConditionVariable(&videoBootstrapCond);
+    PltDeleteMutex(&videoBootstrapMutex);
+    videoBootstrapInitialized = false;
+}
+
+static atomic_bool receivedDataFromPeer;
+static uint64_t firstDataTimeMs;
+static bool receivedFullFrame;
+static volatile int s_diag_first_udp_packet;
+static volatile int s_diag_first_rtp_queued;
+static volatile int s_diag_first_complete_frame;
+
+// We can't request an IDR frame until the depacketizer knows
+// that a packet was lost. This timeout bounds the time that
+// the RTP queue will wait for missing/reordered packets.
+#define RTP_QUEUE_DELAY 10
+
+// This is the desired number of video packets that can be
+// stored in the socket's receive buffer. 2048 is chosen
+// because it should be large enough for all reasonable
+// frame sizes (probably 2 or 3 frames) without using too
+// much kernel memory with larger packet sizes. It also
+// can smooth over transient pauses in network traffic
+// and subsequent packet/frame bursts that follow.
+#define RTP_RECV_PACKETS_BUFFERED 2048
+
+// Initialize the video stream
+void initializeVideoStream(void) {
+    initializeVideoDepacketizer(StreamConfig.packetSize);
+    RtpvInitializeQueue(&rtpQueue);
+    decryptionCtx = PltCreateCryptoContext(0);
+    atomic_store_explicit(&receivedDataFromPeer, false, memory_order_relaxed);
+    firstDataTimeMs = 0;
+    receivedFullFrame = false;
+}
+
+// Clean up the video stream
+void destroyVideoStream(void) {
+    PltDestroyCryptoContext(decryptionCtx);
+    destroyVideoDepacketizer();
+    RtpvCleanupQueue(&rtpQueue);
+}
+
+// UDP Ping proc
+static void VideoPingThreadProc(void* context) {
+    char legacyPingData[] = { 0x50, 0x49, 0x4E, 0x47 };
+    LC_SOCKADDR saddr;
+
+    LC_ASSERT(VideoPortNumber != 0);
+
+    memcpy(&saddr, &RemoteAddr, sizeof(saddr));
+    SET_PORT(&saddr, VideoPortNumber);
+
+    // We do not check for errors here. Socket errors will be handled
+    // on the read-side in ReceiveThreadProc(). This avoids potential
+    // issues related to receiving ICMP port unreachable messages due
+    // to sending a packet prior to the host PC binding to that port.
+    int pingCount = 0;
+    int firstSendLogged = 0;
+    unsigned int pingAttempts = 0;
+    unsigned int pingFailures = 0;
+    int lastSendError = 0;
+    uint64_t reportTimeMs = PltGetMillis();
+    char remoteIp[URLSAFESTRING_LEN];
+
+    addrToUrlSafeString(&RemoteAddr, remoteIp, sizeof(remoteIp));
+    NETWORK_DIAG("video UDP ping target=%s:%u payload=%s",
+                 remoteIp, (unsigned int)VideoPortNumber,
+                 VideoPingPayload.payload[0] != 0 ? "Sunshine" : "legacy");
+
+    while (!PltIsThreadInterrupted(&udpPingThread)) {
+        SOCK_RET sent;
+        if (VideoPingPayload.payload[0] != 0) {
+            pingCount++;
+            VideoPingPayload.sequenceNumber = BE32(pingCount);
+
+            sent = sendto(rtpSocket, (char*)&VideoPingPayload, sizeof(VideoPingPayload), 0, (struct sockaddr*)&saddr, AddrLen);
+        }
+        else {
+            sent = sendto(rtpSocket, legacyPingData, sizeof(legacyPingData), 0, (struct sockaddr*)&saddr, AddrLen);
+        }
+
+        pingAttempts++;
+        lastSendError = sent < 0 ? LastSocketError() : 0;
+        if (sent < 0) {
+            pingFailures++;
+        }
+
+        if (!firstSendLogged) {
+            VIDEO_STREAM_DIAG("FIRST video UDP ping send result=%lld expected_bytes=%u error=%d",
+                      (long long)sent,
+                      VideoPingPayload.payload[0] != 0 ? (unsigned)sizeof(VideoPingPayload) : (unsigned)sizeof(legacyPingData),
+                      lastSendError);
+            firstSendLogged = 1;
+        }
+
+        {
+            uint64_t nowMs = PltGetMillis();
+            if (nowMs - reportTimeMs >= 5000) {
+                NETWORK_DIAG("video UDP ping stats target=%s:%u attempts=%u failures=%u last_error=%d",
+                             remoteIp, (unsigned int)VideoPortNumber,
+                             pingAttempts, pingFailures, lastSendError);
+                reportTimeMs = nowMs;
+            }
+        }
+
+        PltSleepMsInterruptible(&udpPingThread, 500);
+    }
+}
+
+// Receive thread proc
+static void VideoReceiveThreadProc(void* context) {
+    int err;
+    int bufferSize, receiveSize, decryptedSize, minSize;
+    char* buffer;
+    char* encryptedBuffer;
+    int queueStatus;
+    bool useSelect;
+    int waitingForVideoMs;
+    bool encrypted;
+    struct sockaddr_storage senderAddr;
+    SOCKADDR_LEN senderAddrLen;
+    char senderIp[URLSAFESTRING_LEN] = "none";
+    unsigned int senderPort = 0;
+    uint64_t receivedPackets = 0;
+    uint64_t receivedBytes = 0;
+    uint64_t lastPacketMs = PltGetMillis();
+    uint64_t reportTimeMs = lastPacketMs;
+
+    VIDEO_STREAM_DIAG("VideoReceiveThreadProc ENTER encrypted=%d socket_valid=%d", !!(EncryptionFeaturesEnabled & SS_ENC_VIDEO), rtpSocket != INVALID_SOCKET);
+    encrypted = !!(EncryptionFeaturesEnabled & SS_ENC_VIDEO);
+    decryptedSize = StreamConfig.packetSize + MAX_RTP_HEADER_SIZE;
+    minSize = sizeof(RTP_PACKET) + ((EncryptionFeaturesEnabled & SS_ENC_VIDEO) ? sizeof(ENC_VIDEO_HEADER) : 0);
+    receiveSize = decryptedSize + ((EncryptionFeaturesEnabled & SS_ENC_VIDEO) ? sizeof(ENC_VIDEO_HEADER) : 0);
+    bufferSize = decryptedSize + sizeof(RTPV_QUEUE_ENTRY);
+    buffer = NULL;
+
+    if (setNonFatalRecvTimeoutMs(rtpSocket, UDP_RECV_POLL_TIMEOUT_MS) < 0) {
+        // SO_RCVTIMEO failed, so use select() to wait
+        useSelect = true;
+    }
+    else {
+        // SO_RCVTIMEO timeout set for recv()
+        useSelect = false;
+    }
+
+    // Allocate a staging buffer to use for each received packet
+    if (encrypted) {
+        encryptedBuffer = (char*)malloc(receiveSize);
+        if (encryptedBuffer == NULL) {
+            Limelog("Video Receive: malloc() failed\n");
+            LiReportMediaError(-1);
+            return;
+        }
+    }
+    else {
+        encryptedBuffer = NULL;
+    }
+
+    waitingForVideoMs = 0;
+    while (!PltIsThreadInterrupted(&receiveThread)) {
+        PRTP_PACKET packet;
+
+        if (buffer == NULL) {
+            buffer = (char*)malloc(bufferSize);
+            if (buffer == NULL) {
+                Limelog("Video Receive: malloc() failed\n");
+                LiReportMediaError(-1);
+                break;
+            }
+        }
+
+        memset(&senderAddr, 0, sizeof(senderAddr));
+        senderAddrLen = sizeof(senderAddr);
+        err = recvUdpSocket(rtpSocket,
+                            encrypted ? encryptedBuffer : buffer,
+                            receiveSize,
+                            useSelect,
+                            &senderAddr,
+                            &senderAddrLen);
+        if (err < 0) {
+            Limelog("Video Receive: recvUdpSocket() failed: %d\n", (int)LastSocketError());
+            LiReportMediaError(LastSocketFail());
+            break;
+        }
+        else if  (err == 0) {
+            uint64_t nowMs = PltGetMillis();
+            if (nowMs - reportTimeMs >= 5000) {
+                NETWORK_DIAG("video UDP receive stats packets=%llu bytes=%llu last_source=%s:%u last_packet_age_ms=%llu waiting_first_packet=%d",
+                             (unsigned long long)receivedPackets,
+                             (unsigned long long)receivedBytes,
+                             senderIp, senderPort,
+                             (unsigned long long)(nowMs - lastPacketMs),
+                             !atomic_load_explicit(&receivedDataFromPeer, memory_order_relaxed));
+                reportTimeMs = nowMs;
+            }
+            if (!atomic_load_explicit(&receivedDataFromPeer, memory_order_relaxed)) {
+                // If we wait many seconds without ever receiving a video packet,
+                // assume something is broken and terminate the connection.
+                waitingForVideoMs += UDP_RECV_POLL_TIMEOUT_MS;
+                if (waitingForVideoMs != 0 && waitingForVideoMs % 5000 == 0)
+                    VIDEO_STREAM_DIAG("VideoReceiveThreadProc still waiting for UDP video; elapsed_without_packet_ms=%d", waitingForVideoMs);
+                if (waitingForVideoMs >= FIRST_FRAME_TIMEOUT_SEC * 1000) {
+                    Limelog("Terminating connection due to lack of video traffic\n");
+                    LiReportMediaError(ML_ERROR_NO_VIDEO_TRAFFIC);
+                    break;
+                }
+            }
+
+            // Receive timed out; try again
+            continue;
+        }
+
+        receivedPackets++;
+        receivedBytes += (uint64_t)err;
+        lastPacketMs = PltGetMillis();
+        addrToUrlSafeString(&senderAddr, senderIp, sizeof(senderIp));
+        if (senderAddr.ss_family == AF_INET) {
+            senderPort = (unsigned int)ntohs(((struct sockaddr_in*)&senderAddr)->sin_port);
+        }
+#ifdef AF_INET6
+        else if (senderAddr.ss_family == AF_INET6) {
+            senderPort = (unsigned int)ntohs(((struct sockaddr_in6*)&senderAddr)->sin6_port);
+        }
+#endif
+
+        if (!__atomic_exchange_n(&s_diag_first_udp_packet, 1, __ATOMIC_ACQ_REL)) {
+            VIDEO_STREAM_DIAG("FIRST UDP video datagram received bytes=%d after_wait_ms=%d", err, waitingForVideoMs);
+            NETWORK_DIAG("FIRST video UDP datagram source=%s:%u bytes=%d",
+                         senderIp, senderPort, err);
+        }
+        if (lastPacketMs - reportTimeMs >= 5000) {
+            NETWORK_DIAG("video UDP receive stats packets=%llu bytes=%llu last_source=%s:%u last_packet_age_ms=0 waiting_first_packet=0",
+                         (unsigned long long)receivedPackets,
+                         (unsigned long long)receivedBytes,
+                         senderIp, senderPort);
+            reportTimeMs = lastPacketMs;
+        }
+        if (!atomic_exchange_explicit(&receivedDataFromPeer, true, memory_order_relaxed)) {
+            Limelog("Received first video packet after %d ms\n", waitingForVideoMs);
+
+            firstDataTimeMs = PltGetMillis();
+        }
+
+#ifndef LC_FUZZING
+        if (!receivedFullFrame) {
+            if (PltGetMillis() - firstDataTimeMs >= FIRST_FRAME_TIMEOUT_SEC * 1000) {
+                Limelog("Terminating connection due to lack of a successful video frame\n");
+                LiReportMediaError(ML_ERROR_NO_VIDEO_FRAME);
+                break;
+            }
+        }
+#endif
+
+        if (err < minSize) {
+            // Runt packet
+            continue;
+        }
+
+        // Decrypt the packet into the buffer if encryption is enabled
+        if (encrypted) {
+            PENC_VIDEO_HEADER encHeader = (PENC_VIDEO_HEADER)encryptedBuffer;
+
+            // If this frame is below our current frame number, discard it before decryption
+            // to save CPU cycles decrypting FEC shards for a frame we already reassembled.
+            //
+            // Since this is happening _before_ decryption, this packet is not trusted yet.
+            // It's imperative that we do not mutate any state based on this packet until
+            // after it has been decrypted successfully!
+            //
+            // It's possible for an attacker to inject a fake packet that has any value of
+            // header fields they want, however this provides them no benefit because we will
+            // simply drop said packet here (if it's below the current frame number) or it
+            // will pass this check and be dropped during decryption (if contents is tampered)
+            // or after decryption in the RTP queue (if it's a replay of a previous authentic
+            // packet from the host).
+            //
+            // In short, an attacker spoofing this value via MITM or sending malicious values
+            // impersonating the host from off-link doesn't gain them anything. If they have
+            // a true MITM, they can DoS our connection by just dropping all our traffic, so
+            // tampering with packets to fail this check doesn't accomplish anything they
+            // couldn't already do. If they're not on-link, we just throw their malicious
+            // traffic away (as mentioned in the paragraph above) and continue accepting
+            // legitmate video traffic.
+            if (encHeader->frameNumber && LE32(encHeader->frameNumber) < RtpvGetCurrentFrameNumber(&rtpQueue)) {
+                continue;
+            }
+
+            // Replay detection is handled by the check above and in the RtpFecQueue
+            if (!PltDecryptMessage(decryptionCtx, ALGORITHM_AES_GCM, CIPHER_FLAG_NO_REPLAY_CHECK, 0, 0,
+                                   (unsigned char*)StreamConfig.remoteInputAesKey, sizeof(StreamConfig.remoteInputAesKey),
+                                   encHeader->iv, sizeof(encHeader->iv),
+                                   encHeader->tag, sizeof(encHeader->tag),
+                                   ((unsigned char*)(encHeader + 1)), err - sizeof(ENC_VIDEO_HEADER), // The ciphertext is after the header
+                                   (unsigned char*)buffer, &err)) {
+                Limelog("Failed to decrypt video packet!\n");
+                continue;
+            }
+        }
+
+        // Convert fields to host byte-order
+        packet = (PRTP_PACKET)&buffer[0];
+        packet->sequenceNumber = BE16(packet->sequenceNumber);
+        packet->timestamp = BE32(packet->timestamp);
+        packet->ssrc = BE32(packet->ssrc);
+
+        queueStatus = RtpvAddPacket(&rtpQueue, packet, err, (PRTPV_QUEUE_ENTRY)&buffer[decryptedSize]);
+
+        if (queueStatus == RTPF_RET_QUEUED) {
+            if (!__atomic_exchange_n(&s_diag_first_rtp_queued, 1, __ATOMIC_ACQ_REL))
+                VIDEO_STREAM_DIAG("FIRST UDP video packet accepted into RTP reassembly queue");
+            // The queue owns the buffer
+            buffer = NULL;
+        }
+    }
+
+    if (buffer != NULL) {
+        free(buffer);
+    }
+
+    if (encryptedBuffer != NULL) {
+        free(encryptedBuffer);
+    }
+}
+
+void notifyKeyFrameReceived(void) {
+    if (!__atomic_exchange_n(&s_diag_first_complete_frame, 1, __ATOMIC_ACQ_REL))
+        VIDEO_STREAM_DIAG("FIRST complete video frame assembled by Common C");
+    // Remember that we got a full frame successfully
+    receivedFullFrame = true;
+}
+
+// Decoder thread proc
+static void VideoDecoderThreadProc(void* context) {
+    if ((VideoCallbacks.capabilities & CAPABILITY_VIDEO_BOOTSTRAP) != 0) {
+        VIDEO_FRAME_HANDLE frameHandle = NULL;
+        PDECODE_UNIT decodeUnit = NULL;
+
+        PltLockMutex(&videoBootstrapMutex);
+        while (!videoBootstrapDone && !videoBootstrapCancelled &&
+               !PltIsThreadInterrupted(&decoderThread)) {
+            PltWaitForConditionVariable(&videoBootstrapCond, &videoBootstrapMutex);
+        }
+
+        if (videoBootstrapCancelled || PltIsThreadInterrupted(&decoderThread)) {
+            PltUnlockMutex(&videoBootstrapMutex);
+            return;
+        }
+
+        frameHandle = videoBootstrapFrameHandle;
+        decodeUnit = videoBootstrapDecodeUnit;
+        videoBootstrapFrameHandle = NULL;
+        videoBootstrapDecodeUnit = NULL;
+        PltUnlockMutex(&videoBootstrapMutex);
+
+        if (frameHandle == NULL || decodeUnit == NULL) {
+            return;
+        }
+
+        if (PltIsThreadInterrupted(&decoderThread)) {
+            LiDiscardVideoFrame(frameHandle);
+            return;
+        }
+
+        LiCompleteVideoFrame(frameHandle, VideoCallbacks.submitDecodeUnit(decodeUnit));
+    }
+
+    while (!PltIsThreadInterrupted(&decoderThread)) {
+        VIDEO_FRAME_HANDLE frameHandle;
+        PDECODE_UNIT decodeUnit;
+
+        if (!LiWaitForNextVideoFrame(&frameHandle, &decodeUnit)) {
+            return;
+        }
+
+        LiCompleteVideoFrame(frameHandle, VideoCallbacks.submitDecodeUnit(decodeUnit));
+    }
+}
+
+// Read the first frame of the video stream
+int readFirstFrame(void) {
+    // All that matters is that we close this socket.
+    // This starts the flow of video on Gen 3 servers.
+
+    closeSocket(firstFrameSocket);
+    firstFrameSocket = INVALID_SOCKET;
+
+    return 0;
+}
+
+// Terminate the video stream
+void stopVideoStream(void) {
+    if (!atomic_load_explicit(&receivedDataFromPeer, memory_order_relaxed)) {
+        Limelog("No video traffic was ever received from the host!\n");
+    }
+
+    VideoCallbacks.stop();
+
+    // Cancel bootstrap ownership and wake the decoder before shutting down
+    // the decode-unit queue.
+    LiCancelVideoBootstrap();
+
+    // Wake up client code that may be waiting on the decode unit queue
+    stopVideoDepacketizer();
+
+    PltInterruptThread(&udpPingThread);
+    PltInterruptThread(&receiveThread);
+    if ((VideoCallbacks.capabilities & (CAPABILITY_DIRECT_SUBMIT | CAPABILITY_PULL_RENDERER)) == 0) {
+        PltInterruptThread(&decoderThread);
+    }
+
+    if (firstFrameSocket != INVALID_SOCKET) {
+        shutdownTcpSocket(firstFrameSocket);
+    }
+
+    PltJoinThread(&udpPingThread);
+    PltJoinThread(&receiveThread);
+    if ((VideoCallbacks.capabilities & (CAPABILITY_DIRECT_SUBMIT | CAPABILITY_PULL_RENDERER)) == 0) {
+        PltJoinThread(&decoderThread);
+        atomic_store_explicit(&decoderThreadStarted, false, memory_order_release);
+    }
+
+    if (firstFrameSocket != INVALID_SOCKET) {
+        closeSocket(firstFrameSocket);
+        firstFrameSocket = INVALID_SOCKET;
+    }
+    if (rtpSocket != INVALID_SOCKET) {
+        closeSocket(rtpSocket);
+        rtpSocket = INVALID_SOCKET;
+    }
+
+    VideoCallbacks.cleanup();
+    LiDestroyVideoBootstrap();
+}
+
+// Start the video stream
+int startVideoStream(void* rendererContext, int drFlags) {
+    int err;
+
+    VIDEO_STREAM_DIAG("startVideoStream ENTER format=0x%x size=%dx%d fps=%d", NegotiatedVideoFormat, StreamConfig.width, StreamConfig.height, StreamConfig.fps);
+    __atomic_store_n(&s_diag_first_udp_packet, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_diag_first_rtp_queued, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_diag_first_complete_frame, 0, __ATOMIC_RELEASE);
+    firstFrameSocket = INVALID_SOCKET;
+
+    // This must be called before the decoder thread starts submitting
+    // decode units
+    LC_ASSERT(NegotiatedVideoFormat != 0);
+    VIDEO_STREAM_DIAG("startVideoStream calling renderer setup callback");
+    err = VideoCallbacks.setup(NegotiatedVideoFormat, StreamConfig.width,
+        StreamConfig.height, StreamConfig.fps, rendererContext, drFlags);
+    VIDEO_STREAM_DIAG("startVideoStream renderer setup RETURN rc=%d", err);
+    if (err != 0) {
+        return err;
+    }
+
+    if (initializeVideoBootstrap() != 0) {
+        VideoCallbacks.cleanup();
+        return -1;
+    }
+
+    VIDEO_STREAM_DIAG("startVideoStream calling bindUdpSocket");
+    rtpSocket = bindUdpSocket(RemoteAddr.ss_family, &LocalAddr, AddrLen,
+                              RTP_RECV_PACKETS_BUFFERED * (StreamConfig.packetSize + MAX_RTP_HEADER_SIZE),
+                              SOCK_QOS_TYPE_VIDEO);
+    VIDEO_STREAM_DIAG("startVideoStream bindUdpSocket RETURN valid=%d", rtpSocket != INVALID_SOCKET);
+    if (rtpSocket != INVALID_SOCKET) {
+        struct sockaddr_storage boundAddr;
+        SOCKADDR_LEN boundAddrLen = sizeof(boundAddr);
+        memset(&boundAddr, 0, sizeof(boundAddr));
+        if (getsockname(rtpSocket, (struct sockaddr*)&boundAddr, &boundAddrLen) == 0) {
+            unsigned int localPort = 0;
+            if (boundAddr.ss_family == AF_INET) {
+                localPort = (unsigned int)ntohs(((struct sockaddr_in*)&boundAddr)->sin_port);
+            }
+#ifdef AF_INET6
+            else if (boundAddr.ss_family == AF_INET6) {
+                localPort = (unsigned int)ntohs(((struct sockaddr_in6*)&boundAddr)->sin6_port);
+            }
+#endif
+            {
+                char localIp[URLSAFESTRING_LEN];
+                addrToUrlSafeString(&boundAddr, localIp, sizeof(localIp));
+                VIDEO_STREAM_DIAG("video UDP socket bound local_family=%d local_port=%u",
+                          (int)boundAddr.ss_family, localPort);
+                NETWORK_DIAG("video UDP receive socket local=%s:%u family=%d",
+                             localIp, localPort, (int)boundAddr.ss_family);
+            }
+        }
+        else {
+            VIDEO_STREAM_DIAG("video UDP socket getsockname FAILED error=%d", LastSocketError());
+        }
+    }
+    if (rtpSocket == INVALID_SOCKET) {
+        VIDEO_STREAM_DIAG("startVideoStream bindUdpSocket FAILED");
+        VideoCallbacks.cleanup();
+        LiDestroyVideoBootstrap();
+        return LastSocketError();
+    }
+
+    VIDEO_STREAM_DIAG("startVideoStream calling renderer start callback");
+    VideoCallbacks.start();
+    VIDEO_STREAM_DIAG("startVideoStream renderer start callback RETURN");
+
+    err = PltCreateThread("VideoRecv", VideoReceiveThreadProc, NULL, &receiveThread);
+    VIDEO_STREAM_DIAG("startVideoStream VideoRecv thread create RETURN err=%d", err);
+    if (err != 0) {
+        VideoCallbacks.stop();
+        closeSocket(rtpSocket);
+        VideoCallbacks.cleanup();
+        LiDestroyVideoBootstrap();
+        return err;
+    }
+
+    if ((VideoCallbacks.capabilities & (CAPABILITY_DIRECT_SUBMIT | CAPABILITY_PULL_RENDERER)) == 0) {
+        err = PltCreateThread("VideoDec", VideoDecoderThreadProc, NULL, &decoderThread);
+        if (err != 0) {
+            VideoCallbacks.stop();
+            LiCancelVideoBootstrap();
+            PltInterruptThread(&receiveThread);
+            PltJoinThread(&receiveThread);
+            closeSocket(rtpSocket);
+            VideoCallbacks.cleanup();
+            LiDestroyVideoBootstrap();
+            return err;
+        }
+        atomic_store_explicit(&decoderThreadStarted, true, memory_order_release);
+    }
+
+    if (AppVersionQuad[0] == 3) {
+        // Connect this socket to open port 47998 for our ping thread
+        firstFrameSocket = connectTcpSocket(&RemoteAddr, AddrLen,
+                                            FIRST_FRAME_PORT, FIRST_FRAME_TIMEOUT_SEC);
+        if (firstFrameSocket == INVALID_SOCKET) {
+            VideoCallbacks.stop();
+            LiCancelVideoBootstrap();
+            stopVideoDepacketizer();
+            PltInterruptThread(&receiveThread);
+            if ((VideoCallbacks.capabilities & (CAPABILITY_DIRECT_SUBMIT | CAPABILITY_PULL_RENDERER)) == 0) {
+                PltInterruptThread(&decoderThread);
+            }
+            PltJoinThread(&receiveThread);
+            if ((VideoCallbacks.capabilities & (CAPABILITY_DIRECT_SUBMIT | CAPABILITY_PULL_RENDERER)) == 0) {
+                PltJoinThread(&decoderThread);
+                atomic_store_explicit(&decoderThreadStarted, false, memory_order_release);
+            }
+            closeSocket(rtpSocket);
+            VideoCallbacks.cleanup();
+            LiDestroyVideoBootstrap();
+            return LastSocketError();
+        }
+    }
+
+    // Start pinging before reading the first frame so GFE knows where
+    // to send UDP data
+    err = PltCreateThread("VideoPing", VideoPingThreadProc, NULL, &udpPingThread);
+    VIDEO_STREAM_DIAG("startVideoStream VideoPing thread create RETURN err=%d", err);
+    if (err != 0) {
+        VideoCallbacks.stop();
+        LiCancelVideoBootstrap();
+        stopVideoDepacketizer();
+        PltInterruptThread(&receiveThread);
+        if ((VideoCallbacks.capabilities & (CAPABILITY_DIRECT_SUBMIT | CAPABILITY_PULL_RENDERER)) == 0) {
+            PltInterruptThread(&decoderThread);
+        }
+        PltJoinThread(&receiveThread);
+        if ((VideoCallbacks.capabilities & (CAPABILITY_DIRECT_SUBMIT | CAPABILITY_PULL_RENDERER)) == 0) {
+            PltJoinThread(&decoderThread);
+            atomic_store_explicit(&decoderThreadStarted, false, memory_order_release);
+        }
+        closeSocket(rtpSocket);
+        if (firstFrameSocket != INVALID_SOCKET) {
+            closeSocket(firstFrameSocket);
+            firstFrameSocket = INVALID_SOCKET;
+        }
+        VideoCallbacks.cleanup();
+        LiDestroyVideoBootstrap();
+        return err;
+    }
+
+    if (AppVersionQuad[0] == 3) {
+        // Read the first frame to start the flow of video
+        err = readFirstFrame();
+        if (err != 0) {
+            stopVideoStream();
+            return err;
+        }
+    }
+
+    VIDEO_STREAM_DIAG("startVideoStream EXIT success; receive and ping threads active");
+    return 0;
+}
+
+void LiGetRTPVideoStats(PRTP_VIDEO_STATS stats) {
+    RtpvGetStats(&rtpQueue, stats);
+}
