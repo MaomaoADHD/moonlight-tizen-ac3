@@ -290,9 +290,6 @@ namespace MoonlightWmpHost
         internal delegate int VideoSyncStatusFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate void RevealVideoWindowFn();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate void ChangeVideoWindowStackFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
