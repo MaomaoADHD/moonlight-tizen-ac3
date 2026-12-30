@@ -4,6 +4,8 @@
   var compatibilityChannelCount = 0;
   var outputMode = null;
   var sessionBackend = null;
+  var sessionEngine = null;
+  var sessionSpeakerLayout = null;
   var finalized = true;
   var nativeQueryPromise = null;
   var nativeDiagnostics = null;
@@ -80,17 +82,21 @@
     });
     return nativeQueryPromise;
   }
-  function beginSession(audioBackend, audioConfig) {
+  function beginSession(audioBackend, audioConfig, streamingEngine, speakerLayout) {
     sessionToken++;
     compatibilityState = 'OK';
     compatibilityChannelCount = getExpectedChannelCount(audioConfig);
     outputMode = null;
     sessionBackend = typeof audioBackend === 'string' ? audioBackend : null;
+    sessionEngine = streamingEngine === 'WMP' ? 'ESPLUSPLAYER' : streamingEngine;
+    sessionSpeakerLayout = typeof speakerLayout === 'string' ? speakerLayout : null;
     finalized = false;
     nativeQueryPromise = null;
     nativeDiagnostics = null;
     publishState();
-    if (sessionBackend === 'Disabled' || compatibilityChannelCount < 6) {
+    if (sessionBackend === 'Disabled' || compatibilityChannelCount < 6 ||
+        (sessionEngine !== 'ESPLUSPLAYER' &&
+         ['Normal', 'Back', '7_1', 'Discrete'].indexOf(sessionSpeakerLayout) === -1)) {
       return compatibilityState;
     }
     try {
@@ -109,7 +115,7 @@
       outputMode = null;
     }
     publishState();
-    runNativeDiagnostics();
+    if (sessionEngine === 'ESPLUSPLAYER') runNativeDiagnostics();
     return compatibilityState;
   }
   function finalize() {
