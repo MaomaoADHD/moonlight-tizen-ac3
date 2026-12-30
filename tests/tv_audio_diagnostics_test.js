@@ -108,7 +108,7 @@ function create(audioBackend, audioConfig, outputMode, options) {
     avocAudioFormat:3,spdifOutFormat:2
   }});
   r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
-  assert.strictEqual(r.api.getState(),'WRONG','AVOC PCM remains conclusive against favourable SPDIF evidence');
+  assert.strictEqual(r.api.getState(),'OK','favourable SPDIF and Tizen output evidence outweigh AVOC PCM');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
     avocAudioFormat:8,spdifOutFormat:2
@@ -133,7 +133,7 @@ function create(audioBackend, audioConfig, outputMode, options) {
   r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0);
   await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.nativeCalls(),1);
-  assert.strictEqual(r.api.getState(),'WRONG');
+  assert.strictEqual(r.api.getState(),'OK','AVOC PCM is neutralized by a conflicting Dolby output mode');
 
   r=create('EMSS','71Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:7,passThroughAvailable:false}});
   r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
