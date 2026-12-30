@@ -43,9 +43,10 @@
     if (token !== sessionToken || finalized || compatibilityState !== 'PENDING' ||
         !payload || typeof payload !== 'object') return;
     nativeDiagnostics = payload;
-    var hasEvidence = payload.avocAudioFormat !== undefined ||
-      payload.passThroughAvailable !== undefined ||
-      payload.opticalOutputSelected !== undefined;
+    var hasEvidence = (payload.avocAudioFormat === 3 ||
+        payload.avocAudioFormat === 7 || payload.avocAudioFormat === 8) ||
+      typeof payload.passThroughAvailable === 'boolean' ||
+      typeof payload.opticalOutputSelected === 'boolean';
     if (!hasEvidence) {
       markResult('UNKNOWN');
       return;
@@ -151,8 +152,9 @@
     runEmssDiagnostics(sessionToken);
     return true;
   }
-  function setNativeSession(engine, sessionId) {
-    if (engine !== 'EMSS' || sessionEngine !== 'EMSS' || finalized) return false;
+  function setNativeSession(engine, sessionId, diagnosticSessionToken) {
+    if (engine !== 'EMSS' || sessionEngine !== 'EMSS' || finalized ||
+        Number(diagnosticSessionToken) !== sessionToken) return false;
     var id = Number(sessionId);
     if (!isFinite(id) || Math.floor(id) !== id || id <= 0 ||
         retiredNativeSessionIds[String(id)]) return false;
@@ -169,9 +171,11 @@
     }
     return true;
   }
-  function audioStarted(engine, sessionId) {
+  function audioStarted(engine, sessionId, diagnosticSessionToken) {
     if (!eligible || finalized || queryStarted || engine !== sessionEngine ||
         compatibilityState !== 'PENDING') return false;
+    if (sessionEngine === 'EMSS' && Number(diagnosticSessionToken) !== sessionToken)
+      return false;
     var token = sessionToken;
     if (sessionEngine === 'ESPLUSPLAYER') {
       runNativeDiagnostics(token);
@@ -201,6 +205,7 @@
     return compatibilityState;
   }
   function getState() { return compatibilityState; }
+  function getSessionToken() { return sessionToken; }
 
   global.tvAudioCompatibilityState = 'NOT_APPLICABLE';
   global.tvAudioCompatibilityChannelCount = 0;
@@ -211,7 +216,8 @@
     audioStarted: audioStarted,
     setNativeSession: setNativeSession,
     finalize: finalize,
-    getState: getState
+    getState: getState,
+    getSessionToken: getSessionToken
   };
   publishState();
 })(window);

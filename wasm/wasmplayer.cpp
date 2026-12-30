@@ -9,6 +9,7 @@
 #include <chrono>
 #include <functional>
 #include <cstdint>
+#include <atomic>
 #include <cstdio>
 #include <limits>
 #include <vector>
@@ -47,13 +48,20 @@ static constexpr TimeStamp kPacingSpinTime = 1ms;
 static constexpr TimeStamp kTimeWindow = 1s;
 static constexpr uint32_t kSampleRate = 48000;
 
-static void NotifyTvAudioNativeSession(samsung::wasm::SessionId sessionId) {
+static std::atomic<uint32_t> s_TvAudioDiagnosticsSessionToken{0};
+
+extern "C" EMSCRIPTEN_KEEPALIVE void ml_set_tv_audio_diagnostics_session_token(uint32_t token) {
+  s_TvAudioDiagnosticsSessionToken.store(token, std::memory_order_release);
+}
+
+static void NotifyTvAudioNativeSession(int32_t sessionId, uint32_t diagnosticSessionToken) {
+  if (sessionId <= 0 || diagnosticSessionToken == 0) return;
   MAIN_THREAD_ASYNC_EM_ASM({
     if (window.MoonlightTvAudioDiagnostics &&
         typeof window.MoonlightTvAudioDiagnostics.setNativeSession === 'function') {
-      window.MoonlightTvAudioDiagnostics.setNativeSession('EMSS', $0);
+      window.MoonlightTvAudioDiagnostics.setNativeSession('EMSS', $0, $1);
     }
-  }, static_cast<int32_t>(sessionId));
+  }, sessionId, diagnosticSessionToken);
 }
 
 // Codec identifiers describe the ElementaryAudioTrack successfully registered with EMSS.
@@ -543,9 +551,8 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
     const auto sessionId = resources->track.GetSessionId();
     if (sessionId) {
       std::lock_guard<std::mutex> lock(m_Instance->m_Mutex);
-      m_Instance->m_AudioSessionId.store(*sessionId, std::memory_order_release);
+      m_Instance->m_AudioSessionId.store(static_cast<int32_t>(*sessionId), std::memory_order_release);
       m_Instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
-      NotifyTvAudioNativeSession(*sessionId);
     } else {
       ClLogMessage("Unable to read EMSS audio SessionId on track open (OperationResult=%d)\n",
         static_cast<int>(sessionId.operation_result));
@@ -583,6 +590,13 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
     m_Instance->m_EmssAudioStateChanged.notify_all();
   }
   m_Instance->RefreshAudioTrackContext();
+  int32_t diagnosticSessionId = 0;
+  uint64_t diagnosticGeneration = 0;
+  uint32_t diagnosticSessionToken = 0;
+  if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId, diagnosticGeneration,
+                                       diagnosticSessionToken)) {
+    NotifyTvAudioNativeSession(diagnosticSessionId, diagnosticSessionToken);
+  }
 }
 
 void MoonlightInstance::AudioTrackListener::OnTrackClosed(EmssTrackCloseReason reason) {
@@ -621,17 +635,23 @@ void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::Se
   ClLogMessage("AUDIO ElementaryMediaTrack::OnSessionIdChanged\n");
   {
     std::unique_lock<std::mutex> lock(m_Instance->m_Mutex);
-    m_Instance->m_AudioSessionId.store(new_session_id);
+    m_Instance->m_AudioSessionId.store(static_cast<int32_t>(new_session_id));
     m_Instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
   }
-  NotifyTvAudioNativeSession(new_session_id);
   if (m_Instance->m_AudioStarted.load(std::memory_order_acquire)) {
     m_Instance->RefreshAudioTrackContext();
+    int32_t diagnosticSessionId = 0;
+    uint64_t diagnosticGeneration = 0;
+    uint32_t diagnosticSessionToken = 0;
+    if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId, diagnosticGeneration,
+                                         diagnosticSessionToken)) {
+      NotifyTvAudioNativeSession(diagnosticSessionId, diagnosticSessionToken);
+    }
   }
 }
 
 bool MoonlightInstance::GetAudioTrackIdentity(
-    int32_t& sessionId, uint64_t& generation) {
+    int32_t& sessionId, uint64_t& generation, uint32_t& diagnosticSessionToken) {
   auto slot = m_AudioTrackContextSlot;
   if (!slot) return false;
   auto context = std::atomic_load_explicit(
@@ -639,8 +659,9 @@ bool MoonlightInstance::GetAudioTrackIdentity(
   if (!context) return false;
   auto lease = context->AcquireDelivery();
   if (!lease) return false;
-  sessionId = static_cast<int32_t>(lease.SessionId());
+  sessionId = lease.SessionId();
   generation = lease.Generation();
+  diagnosticSessionToken = lease.DiagnosticSessionToken();
   return true;
 }
 
@@ -705,6 +726,7 @@ void MoonlightInstance::RefreshAudioTrackContext() {
   auto context = std::make_shared<AudioEmssTrackContext>(
     generation,
     sessionId,
+    s_TvAudioDiagnosticsSessionToken.load(std::memory_order_acquire),
     resources);
   std::atomic_store_explicit(slot.get(), std::move(context),
     std::memory_order_release);
@@ -1431,9 +1453,6 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           ClLogMessage("Unable to read initial EMSS audio SessionId (OperationResult=%d); awaiting OnSessionIdChanged\n",
             static_cast<int>(initialSessionId.operation_result));
         }
-      }
-      if (initialSessionId) {
-        NotifyTvAudioNativeSession(*initialSessionId);
       }
       const auto listenerResult = resources->track.SetListener(&resources->listener);
       if (!listenerResult) {

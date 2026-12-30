@@ -3,9 +3,10 @@
 #include <utility>
 
 AudioEmssTrackContext::AudioEmssTrackContext(
-    uint64_t generation, int32_t sessionId,
+    uint64_t generation, int32_t sessionId, uint32_t diagnosticSessionToken,
     std::shared_ptr<void> trackAndListener)
     : m_State(std::make_shared<State>(generation, sessionId,
+                                      diagnosticSessionToken,
                                       std::move(trackAndListener))) {}
 
 AudioEmssTrackContext::DeliveryLease
@@ -39,6 +40,10 @@ uint64_t AudioEmssTrackContext::DeliveryLease::Generation() const {
 
 int32_t AudioEmssTrackContext::DeliveryLease::SessionId() const {
   return m_State ? m_State->sessionId : 0;
+}
+
+uint32_t AudioEmssTrackContext::DeliveryLease::DiagnosticSessionToken() const {
+  return m_State ? m_State->diagnosticSessionToken : 0;
 }
 
 bool AudioEmssTrackContext::DeliveryLease::OwnsResource(

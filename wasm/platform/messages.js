@@ -218,6 +218,13 @@ const SyncFunctions = {
     // Use only the explicitly selected engine. An unknown/unavailable preference
     // must fail closed; it must never be interpreted as permission to use EMSS.
     const activeStreamingEngine = getSelectedStreamingEngine(args);
+    if (activeStreamingEngine === 'EMSS' &&
+        window.MoonlightTvAudioDiagnostics &&
+        typeof window.MoonlightTvAudioDiagnostics.getSessionToken === 'function' &&
+        typeof Module._ml_set_tv_audio_diagnostics_session_token === 'function') {
+      Module._ml_set_tv_audio_diagnostics_session_token(
+        window.MoonlightTvAudioDiagnostics.getSessionToken());
+    }
     if (activeStreamingEngine !== 'ESPLUSPLAYER' &&
         typeof window.resetSurroundUpmixSessionState === 'function') {
       window.resetSurroundUpmixSessionState();

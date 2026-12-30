@@ -187,8 +187,10 @@ namespace MoonlightWmpHost
                             _activeSessionAppId != appId ||
                             _activeSessionRemotePort != remotePort)
                             return;
+                        // Keep the session identity stable through MessagePort delivery.
+                        // Otherwise a new session could replace it between validation and send.
+                        Event(appId, remotePort, "tvAudioPlaybackStarted", null);
                     }
-                    Event(appId, remotePort, "tvAudioPlaybackStarted", null);
                 }
                 catch (Exception ex)
                 {

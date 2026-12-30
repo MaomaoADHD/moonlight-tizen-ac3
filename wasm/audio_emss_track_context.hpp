@@ -19,6 +19,7 @@ public:
     explicit operator bool() const { return static_cast<bool>(m_State); }
     uint64_t Generation() const;
     int32_t SessionId() const;
+    uint32_t DiagnosticSessionToken() const;
     bool OwnsResource(const void* resource) const;
 
   private:
@@ -29,6 +30,7 @@ public:
   };
 
   AudioEmssTrackContext(uint64_t generation, int32_t sessionId,
+                        uint32_t diagnosticSessionToken,
                         std::shared_ptr<void> trackAndListener);
   AudioEmssTrackContext(const AudioEmssTrackContext&) = delete;
   AudioEmssTrackContext& operator=(const AudioEmssTrackContext&) = delete;
@@ -45,12 +47,14 @@ public:
 private:
   struct State {
     State(uint64_t generationValue, int32_t sessionValue,
-          std::shared_ptr<void> resource)
+          uint32_t diagnosticSessionTokenValue, std::shared_ptr<void> resource)
         : generation(generationValue), sessionId(sessionValue),
+          diagnosticSessionToken(diagnosticSessionTokenValue),
           trackAndListener(std::move(resource)) {}
     mutable std::mutex mutex;
     const uint64_t generation;
     const int32_t sessionId;
+    const uint32_t diagnosticSessionToken;
     bool valid = true;
     std::shared_ptr<void> trackAndListener;
   };

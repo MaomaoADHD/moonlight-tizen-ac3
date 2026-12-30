@@ -192,7 +192,8 @@ bool AudDecSetSurroundUpmixEnabled(bool enabled, uint64_t requestToken) {
 
   int32_t sessionId = 0;
   uint64_t generation = 0;
-  if (!g_Instance->GetAudioTrackIdentity(sessionId, generation)) return false;
+  uint32_t diagnosticSessionToken = 0;
+  if (!g_Instance->GetAudioTrackIdentity(sessionId, generation, diagnosticSessionToken)) return false;
   return setter(enabled, requestToken, sessionId, generation);
 }
 
@@ -267,7 +268,7 @@ struct PendingEmssAudioPacket {
 
 std::mutex s_AudioRetryMutex;
 std::deque<PendingEmssAudioPacket> s_AudioRetryQueue;
-std::atomic<uint64_t> s_AudioDiagnosticsNotifiedSession{0};
+std::atomic<uint64_t> s_AudioDiagnosticsNotifiedGeneration{0};
 PendingEmssAudioPacket s_AudioRetryOverflow;
 bool s_AudioRetryOverflowValid = false;
 uint64_t s_AudioRetryDurationNs = 0;
@@ -306,22 +307,27 @@ static void ClearAudioRetryQueueLocked() {
   s_AudioRetryDurationNs = 0;
 }
 
-static void NotifyAudioDiagnosticsStarted(uint64_t sessionId) {
-  if (sessionId == 0 ||
-      s_AudioDiagnosticsNotifiedSession.exchange(sessionId, std::memory_order_acq_rel) == sessionId)
+static void NotifyAudioDiagnosticsStarted(int32_t sessionId,
+                                          uint32_t diagnosticSessionToken,
+                                          uint64_t generation) {
+  if (sessionId <= 0 || diagnosticSessionToken == 0 || generation == 0 ||
+      s_AudioDiagnosticsNotifiedGeneration.exchange(generation, std::memory_order_acq_rel) == generation)
     return;
   MAIN_THREAD_ASYNC_EM_ASM({
     if (window.MoonlightTvAudioDiagnostics &&
         typeof window.MoonlightTvAudioDiagnostics.audioStarted === 'function') {
-      window.MoonlightTvAudioDiagnostics.audioStarted('EMSS', static_cast<int32_t>(sessionId));
+      window.MoonlightTvAudioDiagnostics.audioStarted('EMSS', $0, $1);
     }
-  });
+  }, sessionId, diagnosticSessionToken);
 }
 
 struct AudioDiagnosticsNotifyOnExit {
-  uint64_t sessionId = 0;
+  int32_t sessionId = 0;
+  uint32_t diagnosticSessionToken = 0;
+  uint64_t generation = 0;
   ~AudioDiagnosticsNotifyOnExit() {
-    if (sessionId != 0) NotifyAudioDiagnosticsStarted(sessionId);
+    if (sessionId != 0)
+      NotifyAudioDiagnosticsStarted(sessionId, diagnosticSessionToken, generation);
   }
 };
 
@@ -428,8 +434,11 @@ static bool AppendAudioPacket(
     if (result == samsung::wasm::OperationResult::kSuccess) {
       recordSubmitted(pending.packet, ntp);
       recordAccepted(pending);
-      if (audioDiagnosticsNotification.sessionId == 0)
-        audioDiagnosticsNotification.sessionId = static_cast<uint64_t>(pending.packet.session_id);
+      if (audioDiagnosticsNotification.sessionId == 0) {
+        audioDiagnosticsNotification.sessionId = pending.packet.session_id;
+        audioDiagnosticsNotification.diagnosticSessionToken = lease.DiagnosticSessionToken();
+        audioDiagnosticsNotification.generation = pending.generation;
+      }
       s_AudioRetryDurationNs -= pending.durationNs;
       s_AudioRetryQueue.pop_front();
       PromoteAudioRetryOverflowLocked();
@@ -465,7 +474,9 @@ static bool AppendAudioPacket(
       if (outputBytes) {
         SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.data_size));
       }
-      audioDiagnosticsNotification.sessionId = static_cast<uint64_t>(packet.session_id);
+      audioDiagnosticsNotification.sessionId = packet.session_id;
+      audioDiagnosticsNotification.diagnosticSessionToken = lease.DiagnosticSessionToken();
+      audioDiagnosticsNotification.generation = lease.Generation();
       return true;
     }
     if (result == samsung::wasm::OperationResult::kAppendIgnored) {
