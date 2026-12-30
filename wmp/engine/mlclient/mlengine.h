@@ -243,6 +243,8 @@ typedef struct ml_engine_session_config {
   int32_t video_sync_enabled;
   /* Appended field: older callers without it retain the previous audio mask. */
   int32_t audio_sync_enabled;
+  /* Appended field: older callers default to the traditional startup lower. */
+  int32_t video_window_priority_enabled;
 
 } ml_engine_session_config;
 int ml_engine_start_session_config(const ml_engine_session_config *config);
