@@ -578,24 +578,42 @@ public:
     }
 
     void OnSourceOpen() override {
-        m_events.source_opened();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_events.source_opened();
+        }
         m_changed.notify_all();
     }
     void OnSourceOpenPending() override {
-        m_events.source_not_open();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_events.source_not_open();
+        }
         m_changed.notify_all();
     }
     void OnSourceClosed() override {
-        m_events.source_not_open();
-        m_events.source_closed();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_events.source_not_open();
+            m_events.source_closed();
+        }
+        stopFeederForLifecycleChange("source_closed_during_local_test");
         m_changed.notify_all();
     }
     void OnSourceDetached() override {
-        m_events.source_not_open();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_events.source_not_open();
+        }
+        stopFeederForLifecycleChange("source_detached_during_local_test");
         m_changed.notify_all();
     }
     void OnSourceEnded() override {
-        m_events.source_not_open();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_events.source_not_open();
+        }
+        stopFeederForLifecycleChange("source_ended_during_local_test");
         m_changed.notify_all();
     }
 
@@ -613,7 +631,7 @@ private:
         }
         // Never detach or destroy an EMSS source while Close is still pending.
         // A timeout leaves the object alive until OnSourceClosed is observed.
-        if (self->m_source && self->m_openRequested &&
+        if (self->m_source && self->m_openRequested.load(std::memory_order_acquire) &&
             !self->m_events.source_is_closed()) {
             self->m_state.store(kStopping);
             if (self->m_polling) emscripten_async_call(poll, self, 20);
@@ -667,18 +685,35 @@ private:
             if (video) m_events.track_opened(true, open);
             else m_events.track_opened(false, open);
         }
-        if (!open && m_feederInitialized.load(std::memory_order_acquire))
-            (void)ml_local_test_feeder_stop(&m_feeder);
+        if (!open)
+            stopFeederForLifecycleChange("track_closed_during_local_test");
         m_changed.notify_all();
     }
 
+    void stopFeederForLifecycleChange(const char* reason) {
+        if (!m_openRequested.load(std::memory_order_acquire)) return;
+        const int state = m_state.load(std::memory_order_acquire);
+        const auto feederState = m_feederInitialized.load(std::memory_order_acquire)
+            ? ml_local_test_feeder_get_state(&m_feeder)
+            : ML_LOCAL_TEST_FEEDER_IDLE;
+        if (state != kStarting && feederState != ML_LOCAL_TEST_FEEDER_RUNNING)
+            return;
+        m_asyncFailure.store(true, std::memory_order_release);
+        setError(reason);
+        if (m_feederInitialized.load(std::memory_order_acquire))
+            (void)ml_local_test_feeder_stop(&m_feeder);
+    }
+
     void setTrackSession(bool video, SessionId id) {
-        if (video) {
-            m_events.session_changed(true, static_cast<uint64_t>(id));
-            m_events.session_ready(true);
-        } else {
-            m_events.session_changed(false, static_cast<uint64_t>(id));
-            m_events.session_ready(false);
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (video) {
+                m_events.session_changed(true, static_cast<uint64_t>(id));
+                m_events.session_ready(true);
+            } else {
+                m_events.session_changed(false, static_cast<uint64_t>(id));
+                m_events.session_ready(false);
+            }
         }
         m_changed.notify_all();
     }
@@ -1148,7 +1183,8 @@ private:
     }
 
     bool closeSource() {
-        if (!m_source || !m_openRequested || m_events.source_is_closed()) return true;
+        if (!m_source || !m_openRequested.load(std::memory_order_acquire) ||
+            m_events.source_is_closed()) return true;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_closeDone = false;
@@ -1299,7 +1335,7 @@ private:
     bool m_openDone{false};
     bool m_playDone{false};
     bool m_closeDone{false};
-    bool m_openRequested{false};
+    std::atomic<bool> m_openRequested{false};
 
     pthread_t m_worker{};
     bool m_workerStarted{false};
