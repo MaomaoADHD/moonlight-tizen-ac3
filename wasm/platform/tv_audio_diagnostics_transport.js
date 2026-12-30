@@ -4,14 +4,36 @@
   var PORT_NAME = 'MoonlightTvAudioDiagnosticsControl';
   var PROTOCOL = 'moonlight-tv-audio-diagnostics/1';
   var REPLY_PORT = 'MoonlightTvAudioDiagnosticsReply';
+  var LAUNCH_TIMEOUT_MS = 5000;
+  var PORT_POLL_INTERVAL_MS = 100;
+  var PORT_POLL_ATTEMPTS = 40;
+  var REQUEST_TIMEOUT_MS = 5000;
   var localPort = null;
   var remotePort = null;
   var listenerId = null;
   var connectPromise = null;
+  var launchTimeoutId = null;
+  var connectionGeneration = 0;
   var nextId = 0;
   var pending = Object.create(null);
 
+  function errorText(error) {
+    if (error && error.message) return String(error.message);
+    try { return String(error); } catch (ignored) { return 'Unknown error'; }
+  }
+  function debugLog(event, details) {
+    if (typeof DEBUG_MODE !== 'undefined' && DEBUG_MODE === true &&
+        global.console && typeof global.console.debug === 'function') {
+      global.console.debug('[TV audio diagnostics transport]', event, details || {});
+    }
+  }
   function makeError(message) { return new Error(message); }
+  function clearLaunchTimeout() {
+    if (launchTimeoutId !== null) {
+      global.clearTimeout(launchTimeoutId);
+      launchTimeoutId = null;
+    }
+  }
   function readMessage(items) {
     var result = {};
     if (!Array.isArray(items)) return result;
@@ -22,79 +44,143 @@
   }
   function handleMessage(items) {
     var message = readMessage(items);
-    if (message.protocol !== PROTOCOL || message.type !== 'response') return;
+    if (message.protocol !== PROTOCOL || message.type !== 'response') {
+      debugLog('unexpected message received', {
+        protocol:message.protocol, type:message.type, hasItems:Array.isArray(items)
+      });
+      return;
+    }
     var id = String(message.id || '');
     var request = pending[id];
-    if (!request) return;
+    if (!request) {
+      debugLog('response has no matching pending request', {requestId:id});
+      return;
+    }
     delete pending[id];
     global.clearTimeout(request.timeoutId);
     if (message.status !== 'ok') {
-      request.reject(makeError('TV audio diagnostics service rejected the request'));
+      debugLog('service rejected request', {requestId:id, status:message.status});
+      request.reject(makeError('TV audio diagnostics service rejected the request: ' +
+        String(message.status)));
       return;
     }
     try {
       var payload = JSON.parse(message.payload || '{}');
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload))
+        throw makeError('Response payload is not an object');
+      debugLog('service response received', {requestId:id, payload:payload});
       request.resolve({status:'ok', payload:payload});
     } catch (error) {
-      request.reject(makeError('TV audio diagnostics service returned invalid JSON'));
+      debugLog('service response payload is invalid', {
+        requestId:id, error:errorText(error), payload:message.payload
+      });
+      request.reject(makeError('TV audio diagnostics service returned invalid JSON: ' +
+        errorText(error)));
     }
   }
   function resetConnection() {
+    clearLaunchTimeout();
     if (localPort && listenerId !== null) {
-      try { localPort.removeMessagePortListener(listenerId); } catch (error) {}
+      try { localPort.removeMessagePortListener(listenerId); }
+      catch (error) {
+        debugLog('reply listener cleanup failed', {error:errorText(error)});
+      }
     }
     if (localPort) {
-      try { localPort.close(); } catch (error) {}
+      try { localPort.close(); }
+      catch (error) {
+        debugLog('local reply port cleanup failed', {error:errorText(error)});
+      }
     }
     localPort = null;
     remotePort = null;
     listenerId = null;
     connectPromise = null;
+    connectionGeneration++;
   }
   function connect() {
     if (remotePort && localPort) return Promise.resolve(true);
     if (connectPromise) return connectPromise;
+    var attempt = ++connectionGeneration;
     connectPromise = new Promise(function(resolve, reject) {
-      if (!global.tizen || !tizen.application ||
-          typeof tizen.application.launch !== 'function' ||
-          !tizen.messageport ||
-          typeof tizen.messageport.requestTrustedLocalMessagePort !== 'function' ||
-          typeof tizen.messageport.requestTrustedRemoteMessagePort !== 'function') {
-        reject(makeError('Tizen MessagePort and application APIs are unavailable'));
+      if (!global.tizen || !global.tizen.application ||
+          typeof global.tizen.application.launch !== 'function' ||
+          !global.tizen.messageport ||
+          typeof global.tizen.messageport.requestTrustedLocalMessagePort !== 'function' ||
+          typeof global.tizen.messageport.requestTrustedRemoteMessagePort !== 'function') {
+        var unavailable = makeError('Tizen MessagePort and application APIs are unavailable');
+        debugLog('required Tizen APIs unavailable', {error:errorText(unavailable)});
+        reject(unavailable);
         return;
       }
+
+      function failConnection(event, error, details) {
+        if (attempt !== connectionGeneration) return;
+        var info = details || {};
+        info.error = errorText(error);
+        debugLog(event, info);
+        resetConnection();
+        reject(error instanceof Error ? error : makeError(errorText(error)));
+      }
+
       try {
-        localPort = tizen.messageport.requestTrustedLocalMessagePort(REPLY_PORT);
+        debugLog('creating trusted local reply port', {replyPort:REPLY_PORT});
+        localPort = global.tizen.messageport.requestTrustedLocalMessagePort(REPLY_PORT);
         if (!localPort) throw makeError('Trusted local diagnostics reply port is unavailable');
         listenerId = localPort.addMessagePortListener(handleMessage);
-        tizen.application.launch(APP_ID, function() {
+        debugLog('trusted local reply port ready', {replyPort:REPLY_PORT, listenerId:listenerId});
+
+        launchTimeoutId = global.setTimeout(function() {
+          launchTimeoutId = null;
+          failConnection('application launch timed out', makeError(
+            'TV audio diagnostics service launch timed out'), {
+              appId:APP_ID, timeoutMs:LAUNCH_TIMEOUT_MS
+            });
+        }, LAUNCH_TIMEOUT_MS);
+        debugLog('application launch requested', {appId:APP_ID, timeoutMs:LAUNCH_TIMEOUT_MS});
+        global.tizen.application.launch(APP_ID, function() {
+          if (attempt !== connectionGeneration) {
+            debugLog('late application launch success ignored', {appId:APP_ID});
+            return;
+          }
+          clearLaunchTimeout();
+          debugLog('application launch callback succeeded', {appId:APP_ID});
           var attempts = 0;
+          var lastPortError = null;
           function openRemotePort() {
+            if (attempt !== connectionGeneration) return;
             attempts++;
             try {
-              var candidate = tizen.messageport.requestTrustedRemoteMessagePort(APP_ID, PORT_NAME);
+              var candidate = global.tizen.messageport.requestTrustedRemoteMessagePort(APP_ID, PORT_NAME);
               if (!candidate || candidate.isTrusted !== true)
                 throw makeError('Trusted diagnostics service port is unavailable');
               remotePort = candidate;
+              debugLog('trusted remote service port connected', {
+                appId:APP_ID, portName:PORT_NAME, attempts:attempts
+              });
               resolve(true);
             } catch (error) {
-              if (attempts >= 40) {
-                resetConnection();
-                reject(makeError('TV audio diagnostics service did not publish its port'));
+              lastPortError = errorText(error);
+              if (attempts >= PORT_POLL_ATTEMPTS) {
+                failConnection('service port publication timed out', makeError(
+                  'TV audio diagnostics service did not publish its port'), {
+                    appId:APP_ID, portName:PORT_NAME, attempts:attempts,
+                    pollIntervalMs:PORT_POLL_INTERVAL_MS, lastPortError:lastPortError
+                  });
                 return;
               }
-              global.setTimeout(openRemotePort, 100);
+              global.setTimeout(openRemotePort, PORT_POLL_INTERVAL_MS);
             }
           }
           openRemotePort();
         }, function(error) {
-          resetConnection();
-          reject(makeError('Could not launch TV audio diagnostics service: ' +
-            (error && error.message ? error.message : String(error))));
+          failConnection('application launch callback reported an error', makeError(
+            'Could not launch TV audio diagnostics service: ' + errorText(error)), {
+              appId:APP_ID, launchError:errorText(error)
+            });
         });
       } catch (error) {
-        resetConnection();
-        reject(error);
+        failConnection('connection setup or application launch threw', error, {appId:APP_ID});
       }
     });
     return connectPromise;
@@ -105,10 +191,14 @@
       return new Promise(function(resolve, reject) {
         var timeoutId = global.setTimeout(function() {
           delete pending[id];
+          debugLog('service response timed out', {
+            requestId:id, expectedChannels:expectedChannels, timeoutMs:REQUEST_TIMEOUT_MS
+          });
           reject(makeError('TV audio diagnostics request timed out'));
-        }, 5000);
+        }, REQUEST_TIMEOUT_MS);
         pending[id] = {resolve:resolve, reject:reject, timeoutId:timeoutId};
         try {
+          debugLog('sending service request', {requestId:id, expectedChannels:expectedChannels});
           remotePort.sendMessage([
             {key:'protocol', value:PROTOCOL},
             {key:'command', value:'query'},
@@ -118,6 +208,9 @@
         } catch (error) {
           delete pending[id];
           global.clearTimeout(timeoutId);
+          debugLog('sending service request failed', {
+            requestId:id, expectedChannels:expectedChannels, error:errorText(error)
+          });
           reject(error);
         }
       });
