@@ -422,6 +422,27 @@ assert.ok(settingsJs.includes('framePacing, optimizeGames, rumbleFeedback') &&
   hostProtocol.includes('TryBool(legacyMode, out value.LegacyModeEnabled)') &&
   messagesJs.includes('return Module.startStream(startStreamArgs);'),
   'the shared preference must retain its EMSS frame-pacing value and independently reach native ESPlus as VideoSync');
+
+assert.ok(settingsJs.includes('videoWindowPriority: false') &&
+  settingsJs.includes("videoWindowPriority: engine === 'ESPLUSPLAYER' && boolValue(values.videoWindowPriority, false) ? 1 : 0") &&
+  settingsJs.includes('streamSettings.legacyMode, streamSettings.videoWindowPriority') &&
+  messagesJs.includes("videoWindowPriority: args[41] === true || args[41] === 1 || args[41] === 'true'") &&
+  hostProtocol.includes('TryBool(videoWindowPriority, out value.VideoWindowPriorityEnabled)') &&
+  hostProtocol.includes('nativeConfig.VideoWindowPriorityEnabled = request.VideoWindowPriorityEnabled;') &&
+  engineApiCs.includes('public int VideoWindowPriorityEnabled;') &&
+  engineApiHeader.includes('int32_t video_window_priority_enabled;') &&
+  engineApi.includes('config->video_window_priority_enabled != 0 : 0') &&
+  esplusPlayer.includes('if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))') &&
+  esplusPlayer.includes('Wayland video window remains foreground: video priority mode enabled') &&
+  indexHtml.includes('id="videoWindowPrioritySwitch"') &&
+  navigationJs.includes("'videoWindowPriorityBtn'") &&
+  styleCss.includes('#videoWindowPriorityBtn') &&
+  streamingEngineLocales.every(locale =>
+    Object.prototype.hasOwnProperty.call(locale, 'Video window priority') &&
+    Object.prototype.hasOwnProperty.call(locale, 'Enable video priority mode') &&
+    Object.prototype.hasOwnProperty.call(locale, 'Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.')
+  ),
+  'video-window priority must persist, reach the native startup configuration, suppress the delayed lower, and be exposed consistently in every locale');
 assert.ok(messagesJs.includes("audioSync: args[21] === true || args[21] === 1 || args[21] === 'true'") &&
   messagesJs.includes('videoSync: args[39] !== false') &&
   settingsJs.includes("(backend === 'EMSS' || streamingEngine === 'ESPLUSPLAYER') &&") &&
