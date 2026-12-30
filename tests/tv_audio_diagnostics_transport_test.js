@@ -103,7 +103,7 @@ async function rejected(promise) {
 
   r = create({debug:true,launchSuccess:true,remotePortError:true});
   const portPending = r.transport.getTvAudioDiagnostics(6);
-  for (let i=0;i<40;i++) r.runDelay(100);
+  for (let i=0;i<39;i++) r.runDelay(100);
   await rejected(portPending);
   assert.ok(events(r).indexOf('service port publication timed out') !== -1);
 
@@ -113,6 +113,7 @@ async function rejected(promise) {
 
   r = create({debug:true,launchSuccess:true});
   const responsePending = r.transport.getTvAudioDiagnostics(6);
+  await Promise.resolve();
   r.runDelay(5000);
   await rejected(responsePending);
   assert.ok(events(r).indexOf('service response timed out') !== -1);
