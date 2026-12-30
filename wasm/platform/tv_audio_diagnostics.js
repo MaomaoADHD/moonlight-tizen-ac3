@@ -75,10 +75,9 @@
     queryStarted = true;
     pendingReads = 2;
 
-    // WMP and EMSS use the same read-only firmware bridge. For EMSS the
-    // transport may start a short-lived diagnostic-only WMP service; it never
-    // starts WMP playback and does not alter the active EMSS audio path.
-    var transport = global.ESPlusPlayerTransport;
+    // Both streaming engines use the same independent, read-only TV diagnostics
+    // service. It has no dependency on either playback backend.
+    var transport = global.MoonlightTvAudioDiagnosticsTransport;
     if (!transport || typeof transport.getTvAudioDiagnostics !== 'function') {
       finishRead(token);
     } else {
