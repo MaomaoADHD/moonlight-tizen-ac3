@@ -79,7 +79,7 @@ require(emss_start.find("m_source->Open(") < emss_start.find("m_media->Play(") a
         "waitFor(" not in emss_start and
         "media_play_timeout" not in emss_start,
         "EMSS Low Latency must request Open then Play without waiting for either callback")
-require("return m_events.tracks_ready()" in emss_worker and
+require("return m_events.tracks_accept_packets()" in emss_worker and
         emss_worker.find("openAndPlay()") < emss_worker.find("return m_events.tracks_ready()") <
         emss_worker.find("ml_local_test_feeder_start(&m_feeder, &config)"),
         "EMSS feeder must start only after OnTrackOpen/source readiness, not after Play callback completion")
