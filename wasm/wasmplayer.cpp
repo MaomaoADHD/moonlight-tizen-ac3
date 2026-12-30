@@ -54,16 +54,6 @@ extern "C" EMSCRIPTEN_KEEPALIVE void ml_set_tv_audio_diagnostics_session_token(u
   s_TvAudioDiagnosticsSessionToken.store(token, std::memory_order_release);
 }
 
-static void NotifyTvAudioNativeSession(int32_t sessionId, uint32_t diagnosticSessionToken) {
-  if (sessionId <= 0 || diagnosticSessionToken == 0) return;
-  MAIN_THREAD_ASYNC_EM_ASM({
-    if (window.MoonlightTvAudioDiagnostics &&
-        typeof window.MoonlightTvAudioDiagnostics.setNativeSession === 'function') {
-      window.MoonlightTvAudioDiagnostics.setNativeSession('EMSS', $0, $1);
-    }
-  }, sessionId, diagnosticSessionToken);
-}
-
 // Codec identifiers describe the ElementaryAudioTrack successfully registered with EMSS.
 static constexpr int kAudioTrackCodecUnknown = 0;
 static constexpr int kAudioTrackCodecPcm = 1;
@@ -538,8 +528,8 @@ void MoonlightInstance::SourceListener::OnSourceClosed() {
 }
 
 MoonlightInstance::AudioTrackListener::AudioTrackListener(
-  MoonlightInstance* instance, uint32_t diagnosticSessionToken
-) : m_Instance(instance), m_DiagnosticSessionToken(diagnosticSessionToken) {}
+  MoonlightInstance* instance
+) : m_Instance(instance) {}
 
 void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
   ClLogMessage("AUDIO ElementaryMediaTrack::OnTrackOpen\n");
@@ -590,10 +580,6 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
     m_Instance->m_EmssAudioStateChanged.notify_all();
   }
   m_Instance->RefreshAudioTrackContext();
-  int32_t diagnosticSessionId = 0;
-  if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId)) {
-    NotifyTvAudioNativeSession(diagnosticSessionId, m_DiagnosticSessionToken);
-  }
 }
 
 void MoonlightInstance::AudioTrackListener::OnTrackClosed(EmssTrackCloseReason reason) {
@@ -637,10 +623,6 @@ void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::Se
   }
   if (m_Instance->m_AudioStarted.load(std::memory_order_acquire)) {
     m_Instance->RefreshAudioTrackContext();
-    int32_t diagnosticSessionId = 0;
-    if (m_Instance->GetAudioTrackIdentity(diagnosticSessionId)) {
-      NotifyTvAudioNativeSession(diagnosticSessionId, m_DiagnosticSessionToken);
-    }
   }
 }
 
