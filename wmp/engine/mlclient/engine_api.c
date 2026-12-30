@@ -899,7 +899,8 @@ static int start_session_impl(const char *host, int width, int height, int fps, 
                               const char *gfe_version, const char *rtsp_url,
                               int server_codec_mode_support, const char *video_codec, int hdr,
                               const char *audio_config, int full_range, int audio_enabled,
-                              int game_mode, int audio_sync_enabled, int video_sync_enabled, int legacy_mode_enabled) {
+                              int game_mode, int audio_sync_enabled, int video_sync_enabled, int legacy_mode_enabled,
+                              int video_window_priority_enabled) {
   MLT("ml_engine_start_session legacy_mode=%d game_mode=%d audio_sync_enabled=%d video_sync_enabled=%d",
       legacy_mode_enabled != 0, game_mode != 0, audio_sync_enabled != 0, video_sync_enabled != 0);
   {
@@ -920,6 +921,8 @@ static int start_session_impl(const char *host, int width, int height, int fps, 
   esplus_configure_player_options_for_next_player(
       legacy_mode_enabled != 0, game_mode != 0,
       audio_sync_enabled != 0, video_sync_enabled != 0);
+  esplus_configure_video_window_priority_mode_for_next_player(
+      video_window_priority_enabled != 0);
   /* Apply the requested correction policy for every public session entry point. */
   setenv("MLENGINE_LATENCY_MODE", legacy_mode_enabled ? "nudge" : "off", 1);
   setenv("MLENGINE_CATCHUP_MS", legacy_mode_enabled ? "150" : "0", 1);
@@ -994,7 +997,7 @@ int ml_engine_start_session(const char *host, int width, int height, int fps, in
   setenv("MLENGINE_DIAGNOSTICS", "0", 1);
   return start_session_impl(host, width, height, fps, bitrate_kbps, rikey_hex, rikeyid, app_version,
                             gfe_version, rtsp_url, server_codec_mode_support, video_codec, hdr,
-                            audio_config, 0, 1, 0, 1, 1, 0);
+                            audio_config, 0, 1, 0, 1, 1, 0, 0);
 }
 
 int ml_engine_start_session_v2(const char *host, int width, int height, int fps, int bitrate_kbps,
@@ -1006,7 +1009,7 @@ int ml_engine_start_session_v2(const char *host, int width, int height, int fps,
   setenv("MLENGINE_DIAGNOSTICS", "0", 1);
   return start_session_impl(host, width, height, fps, bitrate_kbps, rikey_hex, rikeyid, app_version,
                             gfe_version, rtsp_url, server_codec_mode_support, video_codec, hdr,
-                            audio_config, full_range, audio_enabled, game_mode, 1, 1, 0);
+                            audio_config, full_range, audio_enabled, game_mode, 1, 1, 0, 0);
 }
 
 int ml_engine_start_session_config(const ml_engine_session_config *config) {
@@ -1045,5 +1048,9 @@ int ml_engine_start_session_config(const ml_engine_session_config *config) {
       config->rikey_hex, config->rikeyid, config->app_version, config->gfe_version,
       config->rtsp_url, config->server_codec_mode_support, config->video_codec,
       config->hdr, config->audio_config, config->full_range, config->audio_enabled,
-      game_mode, audio_sync_enabled, video_sync_enabled, legacy_mode_enabled);
+      game_mode, audio_sync_enabled, video_sync_enabled, legacy_mode_enabled,
+      config->struct_size >=
+          (int32_t)(offsetof(ml_engine_session_config, video_window_priority_enabled) +
+                    sizeof(config->video_window_priority_enabled))
+          ? config->video_window_priority_enabled != 0 : 0);
 }
