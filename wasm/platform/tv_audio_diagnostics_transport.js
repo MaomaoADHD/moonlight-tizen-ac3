@@ -181,6 +181,12 @@
           }
           openRemotePort();
         }, function(error) {
+          if (attempt !== connectionGeneration) {
+            debugLog('late application launch error ignored', {
+              appId:APP_ID, launchError:errorText(error)
+            });
+            return;
+          }
           failConnection('application launch callback reported an error', makeError(
             'Could not launch TV audio diagnostics service: ' + errorText(error)), {
               appId:APP_ID, launchError:errorText(error)
