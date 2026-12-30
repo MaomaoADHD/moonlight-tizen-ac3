@@ -141,9 +141,9 @@ function create(audioBackend, audioConfig, outputMode, options) {
   r=create('EMSS','71Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:8,opticalOutputSelected:true}});
   r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'WRONG');
-  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:8,opticalOutputSelected:true}});
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:8}});
   r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
-  assert.strictEqual(r.api.getState(),'OK');
+  assert.strictEqual(r.api.getState(),'UNKNOWN','AUTO alone does not establish the active output format');
 
   r=create('Disabled','71Surround','DOLBY',{engine:'ESPLUSPLAYER'});
   assert.strictEqual(r.state,'NOT_APPLICABLE');
