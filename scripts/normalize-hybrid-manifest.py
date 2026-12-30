@@ -221,15 +221,15 @@ def main():
     if missing_privileges:
         fail("Hybrid manifest is missing required service privileges: " + ", ".join(missing_privileges))
 
-    # Replace Tizen Core's temporary .NET assembly-derived declaration,
-    # or any expanded WMP declaration, with the canonical service declaration
-    # from the signed .NET TPK exactly once.
+    # Replace temporary .NET assembly-derived declarations and any expanded
+    # WMP/diagnostics declarations with canonical declarations from their
+    # independently signed service TPKs exactly once.
     for node in service_apps:
         if normalized_appid(node.get("appid")) in wmp_keys or normalized_appid(node.get("appid")) == diagnostics_key:
             root.remove(node)
 
     # Service applications belong before shortcut-list, privileges and the
-    # remaining package-level sections. Insert WMP directly after Ambilight.
+    # remaining package-level sections. Insert the independent services after Ambilight.
     existing_service_positions = [
         index for index, node in enumerate(list(root))
         if local_name(node) == "service-application"
