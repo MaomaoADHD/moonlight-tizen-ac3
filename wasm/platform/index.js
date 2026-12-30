@@ -1356,6 +1356,7 @@ function attachListeners() {
   $('#fullRangeSwitch').on('click', saveFullRange);
   $('#gameModeSwitch').on('click', saveGameMode);
   $('#legacyModeSwitch').on('click', saveLegacyMode);
+  $('#videoWindowPrioritySwitch').on('click', saveVideoWindowPriority);
   $('#unlockAllFpsSwitch').on('click', saveUnlockAllFps);
   $('#optimizeBitrateSwitch').on('click', saveOptimizeBitrate);
   $('#disableWarningsSwitch').on('click', saveDisableWarnings);
@@ -1540,6 +1541,7 @@ function loadConfigSummarySettings(callback) {
   applySwitch('ac3AudioMode', '#ac3AudioModeBtn', false);
   applySwitch('gameMode', '#gameModeBtn',
     parseFloat(platformVer) < 9.0 && parseFloat(platformVer) !== 5.5);
+  applySwitch('videoWindowPriority', '#videoWindowPriorityBtn', false);
 }
 
 // Hide navigation tooltips before any top-bar action starts. Keep them hidden
@@ -11780,6 +11782,19 @@ function saveLegacyMode() {
       updateAudioBackendSettings();
     }).catch(function(error) {
       console.error('[index.js, saveLegacyMode] Could not save Legacy mode preference:', error);
+    });
+  }, 100);
+}
+
+function saveVideoWindowPriority() {
+  setTimeout(function() {
+    var enabled = $('#videoWindowPrioritySwitch').prop('checked') === true;
+    storeData('videoWindowPriority', enabled, null).then(function() {
+      if (configSummarySnapshot && configSummarySnapshot.preferences) {
+        configSummarySnapshot.preferences.videoWindowPriority = enabled;
+      }
+    }).catch(function(error) {
+      console.error('[index.js, saveVideoWindowPriority] Could not save video-window priority preference:', error);
     });
   }, 100);
 }
