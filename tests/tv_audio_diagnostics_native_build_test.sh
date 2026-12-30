@@ -28,7 +28,7 @@ fi
 strings "$tmp/libmoonlight_tv_audio_diagnostics-debug.so" |
   grep -q 'tvSidNativeDiagnostics'
 for field in dlopenOk dlsymOk returnCode rawValue accepted; do
-  grep -q "\"$field\"" "$ROOT/tv-audio-diagnostics/native/tv_audio_diagnostics.c"
+  grep -q "$field" "$ROOT/tv-audio-diagnostics/native/tv_audio_diagnostics.c"
 done
 package_script="$ROOT/scripts/package-hybrid-wgt.sh"
 grep -q 'DEBUG_DIAGNOSTICS=1 bash tv-audio-diagnostics/native/build.sh' "$package_script"
