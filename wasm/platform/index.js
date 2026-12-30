@@ -5608,13 +5608,17 @@ function updateAppDialog(latestVersion, releaseNotes) {
   });
   content.appendChild(intro);
 
+  const notesPanel = document.createElement('div');
+  notesPanel.className = 'update-release-notes-panel';
+  content.appendChild(notesPanel);
+
   const heading = document.createElement('p');
   heading.className = 'update-release-notes-heading';
   const headingStrong = document.createElement('strong');
   headingStrong.textContent = "What's Changed:";
   heading.appendChild(headingStrong);
-  content.appendChild(heading);
-  renderReleaseNotesMarkdown(releaseNotes, content);
+  notesPanel.appendChild(heading);
+  renderReleaseNotesMarkdown(releaseNotes, notesPanel);
 
   const closeUpdateDialog = function() {
     console.log('%c[index.js, updateAppDialog]', 'color: green;', 'Closing app dialog and returning.');
