@@ -1562,7 +1562,7 @@
     if (command === 'make_cert' || command === 'http_init' || command === 'open_url')
       return 'persistent-or-session';
     if (command === 'start_session' || command === 'stop_session' ||
-        command === 'toggle_stats' || command === 'reveal_video_window' ||
+        command === 'toggle_stats' ||
         command === 'raise_video_window' || command === 'lower_video_window' ||
         command === 'set_surround_upmix_enabled') return 'session';
     if (command === 'release_session' || command === 'cancel_request' ||
