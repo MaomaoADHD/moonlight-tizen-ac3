@@ -26,6 +26,14 @@ namespace MoonlightTvAudioDiagnosticsService
 #endif
 
         [Conditional("DEBUG")]
+        private static void DebugError(string message)
+        {
+#if DEBUG
+            Log.Error(message);
+#endif
+        }
+
+        [Conditional("DEBUG")]
         private static void DebugLog(string message)
         {
 #if DEBUG
@@ -54,7 +62,7 @@ namespace MoonlightTvAudioDiagnosticsService
                 }
                 catch (Exception ex)
                 {
-                    Log.Error("TV audio diagnostics persistent log write failed: " + ex);
+                    DebugError("TV audio diagnostics persistent log write failed: " + ex);
                 }
             }
 #endif
@@ -76,7 +84,7 @@ namespace MoonlightTvAudioDiagnosticsService
             catch (Exception ex)
             {
                 _logPath = null;
-                Log.Error("TV audio diagnostics persistent log path initialization failed: " + ex);
+                DebugError("TV audio diagnostics persistent log path initialization failed: " + ex);
             }
 #endif
         }
@@ -106,7 +114,7 @@ namespace MoonlightTvAudioDiagnosticsService
                 catch (Exception ex)
                 {
                     _logPath = null;
-                    Log.Error("TV audio diagnostics persistent log initialization failed: " + ex);
+                    DebugError("TV audio diagnostics persistent log initialization failed: " + ex);
                 }
             }
 #endif
@@ -127,7 +135,7 @@ namespace MoonlightTvAudioDiagnosticsService
             catch (Exception ex)
             {
                 DebugLog("control MessagePort initialization failed: " + ex);
-                Log.Error("TV audio diagnostics MessagePort initialization failed: " + ex);
+                DebugError("TV audio diagnostics MessagePort initialization failed: " + ex);
                 throw;
             }
         }
@@ -220,7 +228,7 @@ namespace MoonlightTvAudioDiagnosticsService
                     catch (Exception ex)
                     {
                         DebugLog("response send failed id=" + id + " session=" + sessionId + " error=" + ex);
-                        Log.Error("TV audio diagnostics response send failed: " + ex);
+                        DebugError("TV audio diagnostics response send failed: " + ex);
                     }
                 });
             }
@@ -228,7 +236,7 @@ namespace MoonlightTvAudioDiagnosticsService
             {
                 DebugLog("native query worker scheduling failed id=" + id + " session=" + sessionId +
                     " error=" + ex);
-                Log.Error("TV audio diagnostics worker scheduling failed: " + ex);
+                DebugError("TV audio diagnostics worker scheduling failed: " + ex);
             }
         }
 
@@ -262,7 +270,7 @@ namespace MoonlightTvAudioDiagnosticsService
             catch (Exception ex)
             {
                 DebugLog("ServiceApplication.Run threw: " + ex);
-                Log.Error("TV audio diagnostics service terminated with exception: " + ex);
+                DebugError("TV audio diagnostics service terminated with exception: " + ex);
                 throw;
             }
         }
