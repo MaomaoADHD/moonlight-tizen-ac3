@@ -359,6 +359,7 @@
   "In order for your changes to take effect, a restart of the application is required.<br><br>Would you like to proceed with the restart?": "Чтобы изменения вступили в силу, необходимо перезапустить приложение.<br><br>Продолжить перезапуск?",
   "Incoming bitrate from network:": "Входящий битрейт из сети:",
   "Incompatible TV audio": "Несовместимый звук телевизора",
+  "TV audio settings may not support surround sound": "Настройки звука телевизора, по-видимому, несовместимы с ожидаемым выводом объёмного звука.",
   "Input Settings": "Настройки ввода",
   "Internet access: %1$s": "Доступ в Интернет: %1$s",
   "Invalid MAC address format": "Неверный формат MAC-адреса",
