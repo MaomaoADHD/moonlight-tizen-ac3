@@ -75,7 +75,13 @@
       markResult('WRONG');
       return;
     }
-    markResult('OK');
+    // AUTO is only a preference. Without the selected SPDIF format, it does
+    // not tell us whether this active session is emitting PCM or bitstream.
+    if (avocAudioFormat === 7) {
+      markResult('OK');
+      return;
+    }
+    markResult('UNKNOWN');
   }
   function runNativeDiagnostics(token) {
     if (token !== sessionToken || finalized || !eligible ||
