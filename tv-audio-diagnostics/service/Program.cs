@@ -191,8 +191,10 @@ namespace MoonlightTvAudioDiagnosticsService
                     BeginDebugSession(sessionId, channels);
             }
 #endif
+#if DEBUG
             DebugLog("request accepted id=" + id + " session=" + sessionId +
                 " expectedChannels=" + channels + " remotePort=" + remotePort);
+#endif
 
             try
             {
@@ -229,20 +231,26 @@ namespace MoonlightTvAudioDiagnosticsService
                     }
                     catch (Exception ex)
                     {
+#if DEBUG
                         DebugLog("response send failed id=" + id + " session=" + sessionId + " error=" + ex);
+#endif
                         DebugError("TV audio diagnostics response send failed: " + ex);
                     }
                 });
                 if (!queued)
                 {
+#if DEBUG
                     DebugLog("native query worker was not queued id=" + id + " session=" + sessionId);
+#endif
                     DebugError("TV audio diagnostics worker was not queued for request " + id);
                 }
             }
             catch (Exception ex)
             {
+#if DEBUG
                 DebugLog("native query worker scheduling failed id=" + id + " session=" + sessionId +
                     " error=" + ex);
+#endif
                 DebugError("TV audio diagnostics worker scheduling failed: " + ex);
             }
         }
