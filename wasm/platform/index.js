@@ -310,7 +310,8 @@ function isVideoWindowPrioritySessionActive() {
   var enabled = settings && (settings.videoWindowPriority === true ||
     settings.videoWindowPriority === 1 || settings.videoWindowPriority === 'true');
   var transport = window.ESPlusPlayerTransport;
-  return isInGame && window._activeStreamingEngine === 'ESPLUSPLAYER' && enabled &&
+  return isInGame && window._streamConnectionEstablished === true &&
+    window._activeStreamingEngine === 'ESPLUSPLAYER' && enabled &&
     transport && typeof transport.lowerVideoWindow === 'function' &&
     typeof transport.raiseVideoWindow === 'function';
 }
