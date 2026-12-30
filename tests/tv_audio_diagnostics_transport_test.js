@@ -149,6 +149,10 @@ async function rejected(promise) {
     'persistent log storage and session correlation must be excluded from Release builds');
   assert.ok(serviceSource.indexOf('audio-diag.log') !== -1,
     'debug service log filename must remain stable for sdb pull');
+  assert.ok(serviceSource.indexOf('Tizen.Log.Error("TV_AUDIO_DIAGNOSTICS", message);') !== -1,
+    'debug service errors must use the Tizen logging API with its required tag and message arguments');
+  assert.strictEqual(serviceSource.indexOf('Log.Error(message);'), -1,
+    'debug service must not use the invalid one-argument logging call');
 
   console.log('PASS: TV diagnostics transport logs launch, port, request and response anomalies only in debug builds');
 })().catch(function(error) { console.error(error); process.exitCode = 1; });
