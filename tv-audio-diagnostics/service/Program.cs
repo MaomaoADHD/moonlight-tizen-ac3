@@ -152,11 +152,13 @@ namespace MoonlightTvAudioDiagnosticsService
             if (!Int32.TryParse(Item(request, "expectedChannels"), out channels) ||
                 (channels != 6 && channels != 8)) channels = 0;
             string remotePort = e.Remote.PortName;
+#if DEBUG
             lock (_gate)
             {
                 if (_activeSession != sessionId)
                     BeginDebugSession(sessionId, channels);
             }
+#endif
             DebugLog("request accepted id=" + id + " session=" + sessionId +
                 " expectedChannels=" + channels + " remotePort=" + remotePort);
 
