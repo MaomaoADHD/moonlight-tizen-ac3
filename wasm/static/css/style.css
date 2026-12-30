@@ -1623,7 +1623,8 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 #closeHostMenu, #closeStreamMenu, #closeHostDetails, #cancelDeleteHost, #closeAppSupport,
 #closeNavGuide, #closeUpdateApp, #continueRestoreDefaults, #cancelRestoreDefaults,
 #continueQuitApp, #cancelQuitApp, #continueWarning, #closeWarning,
-#continueRestartApp, #cancelRestartApp, #continueExitApp, #cancelExitApp, #cancelAutoWol {
+#continueRestartApp, #cancelRestartApp, #continueExitApp, #cancelExitApp, #cancelAutoWol,
+#updateInTvStore {
     text-transform: uppercase;
 }
 #continueAddHost, #cancelAddHost, #continueDeleteHost, #cancelDeleteHost,
