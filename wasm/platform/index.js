@@ -2196,6 +2196,18 @@ function waitForSnackbarPhaseCourtesy() {
   });
 }
 
+function releaseSnackbarVideoWindowIfIdle(snackbarElement) {
+  snackbarElement = snackbarElement || document.getElementById('snackbar');
+  if (!snackbarElement) return;
+  var snackbar = snackbarElement.MaterialSnackbar;
+  var hasQueuedNotifications = snackbar && Array.isArray(snackbar.queuedNotifications_) &&
+    snackbar.queuedNotifications_.length > 0;
+  if (!snackbarElement.classList.contains('mdl-snackbar--active') &&
+      !hasQueuedNotifications && window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.release('snackbar');
+  }
+}
+
 function beginSnackbarVideoWindowTracking() {
   var snackbarElement = document.getElementById('snackbar');
   if (!snackbarElement || snackbarElement._videoWindowPriorityTrackingInstalled) return;
@@ -2205,13 +2217,7 @@ function beginSnackbarVideoWindowTracking() {
     // MDL may start the next queued notification during the same transition.
     // Check after its own transition handler has run before releasing the lease.
     window.setTimeout(function() {
-      var snackbar = snackbarElement.MaterialSnackbar;
-      var hasQueuedNotifications = snackbar && Array.isArray(snackbar.queuedNotifications_) &&
-        snackbar.queuedNotifications_.length > 0;
-      if (!snackbarElement.classList.contains('mdl-snackbar--active') &&
-          !hasQueuedNotifications && window.moonlightVideoWindowOverlay) {
-        window.moonlightVideoWindowOverlay.release('snackbar');
-      }
+      releaseSnackbarVideoWindowIfIdle(snackbarElement);
     }, 0);
   });
 }
@@ -2325,17 +2331,13 @@ function snackbarLogPersistent(...args) {
       return Promise.resolve(window.moonlightVideoWindowOverlay
         ? window.moonlightVideoWindowOverlay.acquire('snackbar') : null).then(function() {
         if (request.cancelled) {
-          if (window.moonlightVideoWindowOverlay) {
-            window.moonlightVideoWindowOverlay.release('snackbar');
-          }
+          releaseSnackbarVideoWindowIfIdle();
           return;
         }
         beginSnackbarVideoWindowTracking();
         return waitForSnackbarTransform(function() {
           if (request.cancelled) {
-            if (window.moonlightVideoWindowOverlay) {
-              window.moonlightVideoWindowOverlay.release('snackbar');
-            }
+            releaseSnackbarVideoWindowIfIdle();
             return;
           }
           persistentSnackbarVisible = true;
