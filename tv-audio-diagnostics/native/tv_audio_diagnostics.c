@@ -5,8 +5,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define RTLD_NOW 2
-
 typedef int (*get_int_fn)(int *);
 typedef int (*vconf_get_int_fn)(const char *, int *);
 typedef int (*check_audio_format_fn)(int);
