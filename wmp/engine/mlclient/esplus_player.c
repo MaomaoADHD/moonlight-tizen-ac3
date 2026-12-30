@@ -2334,14 +2334,15 @@ static void *window_lower_main(void *arg)
 static void *window_raise_main(void *arg)
 {
     (void)arg;
-    if (s_win && p_ecore_wl2_window_raise) {
-        ecore_wl2_window_raise(s_win);
-        /* Raising the surface changes stacking order; activation separately
-         * requests that the compositor gives the video window focus. */
+    if (s_win) {
+        if (p_ecore_wl2_window_raise)
+            ecore_wl2_window_raise(s_win);
+        /* Raising changes stacking order; activation separately requests
+         * that the compositor gives the video window focus. */
         if (p_ecore_wl2_window_activate)
             p_ecore_wl2_window_activate(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Wayland video window raised and activated");
+        MLT("Wayland video window raise/activate request processed");
     }
     return NULL;
 }
@@ -2360,8 +2361,8 @@ static void esplus_change_window_stack(void *(*callback)(void *), const char *op
 
 void esplus_raise_window(void)
 {
-    if (!p_ecore_wl2_window_raise) {
-        MLT("Wayland video window raise unavailable on this firmware");
+    if (!p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate) {
+        MLT("Wayland video window raise/activate unavailable on this firmware");
         return;
     }
     esplus_change_window_stack(window_raise_main, "raise");
