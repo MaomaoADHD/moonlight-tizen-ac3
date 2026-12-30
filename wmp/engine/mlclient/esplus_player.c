@@ -28,7 +28,7 @@
 #include "esplus_player.h"
 #include "esplus_idr_gate.h"
 
-extern void ml_engine_notify_audio_started(void);
+extern void ml_engine_notify_audio_started(void) __attribute__((weak));
 #include "Limelight.h"
 #include "esplus_stats.h"
 #include "mldiag.h"
@@ -3108,7 +3108,8 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
         __atomic_load_n(&s_started, __ATOMIC_ACQUIRE) &&
         !__atomic_exchange_n(&s_audio_started_diagnostic_notified, 1, __ATOMIC_ACQ_REL)) {
         /* The host callback only queues notification work; never query diagnostics here. */
-        ml_engine_notify_audio_started();
+        if (ml_engine_notify_audio_started)
+            ml_engine_notify_audio_started();
     }
 
     if (log_start_video_accepted)
