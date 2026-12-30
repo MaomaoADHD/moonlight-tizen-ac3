@@ -17,19 +17,6 @@
         <metadata key="http://samsung.com/tv/metadata/background.execution.support" value="true"/>
         <background-category value="background-network"/>
     </service-application>
-    <service-application appid="MoonLightS.TvAudioDiagnostics"
-                        exec="MoonlightHost.dll"
-                        type="dotnet"
-                        api-version="5"
-                        multiple="false"
-                        nodisplay="true"
-                        taskmanage="false"
-                        on-boot="false"
-                        auto-restart="false">
-        <label>Moonlight TV audio diagnostics</label>
-        <metadata key="http://samsung.com/tv/metadata/background.execution.support" value="true"/>
-        <background-category value="background-network"/>
-    </service-application>
     <service-application appid="MoonLightS.WmpSupervisor"
                         exec="MoonlightHost.dll"
                         type="dotnet"
