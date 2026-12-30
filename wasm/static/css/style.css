@@ -1931,6 +1931,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
 #game-grid .mdl-card img {
     width: 100%;
     height: 100%;
+    object-fit: cover;
     z-index: -1;
     opacity: 0;
     transition: opacity var(--ui-fade-duration) ease-in-out;
