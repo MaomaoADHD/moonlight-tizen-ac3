@@ -303,6 +303,7 @@ var isInGame = false; // Flag indicating whether the game has started, initial v
 var videoWindowOverlayReasons = {};
 var videoWindowPriorityTransition = Promise.resolve();
 var videoWindowPriorityLowered = false;
+var videoWindowPriorityGeneration = 0;
 
 function isVideoWindowPrioritySessionActive() {
   var settings = window._streamStartupSettingsSnapshot;
@@ -324,9 +325,16 @@ function reconcileVideoWindowPriority() {
       return;
     }
     var transport = window.ESPlusPlayerTransport;
+    var generation = videoWindowPriorityGeneration;
     var command = shouldLower ? transport.lowerVideoWindow : transport.raiseVideoWindow;
     return Promise.resolve(command.call(transport)).then(function() {
-      videoWindowPriorityLowered = shouldLower;
+      if (generation === videoWindowPriorityGeneration) {
+        videoWindowPriorityLowered = shouldLower;
+      } else {
+        // A command from a previous stream may finish after a new session starts.
+        videoWindowPriorityLowered = false;
+        window.setTimeout(reconcileVideoWindowPriority, 0);
+      }
     }).catch(function(error) {
       console.warn('[video-window-priority] Could not update native video-window stacking:', error);
     });
@@ -347,6 +355,7 @@ window.moonlightVideoWindowOverlay = {
     return reconcileVideoWindowPriority();
   },
   reset: function() {
+    videoWindowPriorityGeneration++;
     videoWindowOverlayReasons = {};
     videoWindowPriorityLowered = false;
     return reconcileVideoWindowPriority();
