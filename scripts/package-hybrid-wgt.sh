@@ -254,6 +254,7 @@ files:
   - EngineApi.cs
   - HostLog.cs
   - HostProtocol.cs
+  - TvAudioNativeDiagnostics.cs
   - TvAudioDiagnosticsService.cs
   - TvAudioDiagnosticsNative.cs
   - SurroundUpmixFailureCoordinator.cs
