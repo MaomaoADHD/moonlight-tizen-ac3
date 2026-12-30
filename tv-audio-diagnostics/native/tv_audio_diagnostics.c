@@ -163,8 +163,6 @@ int moonlight_tv_audio_diagnostics_query_json(char *buffer, size_t capacity,
         open_lib(&vconf_lib, "/usr/lib/libvconf.so.0.3.1"), "vconf_get_int");
     has_cec = vconf && vconf("memory/cec-service/receiver_cec_codec_support", &cec_codec) == 0 &&
               cec_codec >= 0 && cec_codec <= 3;
-    pthread_mutex_unlock(&query_lock);
-
     char speaker_json[16];
     if (has_speaker) snprintf(speaker_json, sizeof(speaker_json), "%d", speaker);
     else strcpy(speaker_json, "null");
@@ -190,6 +188,7 @@ int moonlight_tv_audio_diagnostics_query_json(char *buffer, size_t capacity,
 #else
     const char *tv_sid_debug_json = "";
 #endif
+    pthread_mutex_unlock(&query_lock);
 
     int written = snprintf(buffer, capacity,
         "{\"avocAudioFormat\":%s,\"spdifOutFormat\":%s,"
