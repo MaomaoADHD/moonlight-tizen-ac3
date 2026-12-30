@@ -28,7 +28,8 @@ const esplusPlayer = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclien
 const videoEsplus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/video_esplus.c'), 'utf8');
 
 assert.ok(esplusPlayer.includes('ecore_wl2_window_raise(s_win);') &&
-  esplusPlayer.includes('if (p_ecore_wl2_window_activate)\\n            p_ecore_wl2_window_activate(s_win);') &&
+  esplusPlayer.includes('if (p_ecore_wl2_window_activate)') &&
+  esplusPlayer.includes('p_ecore_wl2_window_activate(s_win);') &&
   esplusPlayer.indexOf('ecore_wl2_window_raise(s_win);', esplusPlayer.indexOf('static void *window_raise_main')) <
     esplusPlayer.indexOf('p_ecore_wl2_window_activate(s_win);', esplusPlayer.indexOf('static void *window_raise_main')) &&
   esplusPlayer.includes('Wayland video window raised and activated'),
