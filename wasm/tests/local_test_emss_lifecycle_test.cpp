@@ -47,10 +47,11 @@ static void test_low_latency_play_opens_tracks_before_source_callback()
     events.session_changed(false, 11);
     events.track_opened(true, true);
     events.session_changed(true, 22);
+    assert(events.tracks_accept_packets());
     assert(!events.tracks_ready());
 
-    // Play() completion is deliberately not represented as a readiness
-    // prerequisite: OnTrackOpen/OnSourceOpen define packet acceptance.
+    // Play() completion and OnSourceOpen are not prerequisites for packet
+    // acceptance: Samsung explicitly allows starting from OnTrackOpen.
     events.source_opened();
     assert(events.tracks_ready());
 }
