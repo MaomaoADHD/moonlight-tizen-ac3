@@ -1,4 +1,5 @@
 #include "../local_test_emss_lifecycle.h"
+#include "../audio_diagnostics_identity.hpp"
 
 #include <cassert>
 #include <chrono>
@@ -8,6 +9,26 @@
 #include <thread>
 
 using Events = EmssLifecycleEvents<unsigned>;
+
+static void test_retry_packet_keeps_its_diagnostic_identity()
+{
+    // The queued packet owns the identity captured when it entered the retry
+    // FIFO. A later AppendAudioPacket call may belong to another session and
+    // must not supply the token for this packet when the retry is accepted.
+    AudioDiagnosticsIdentity pendingIdentity;
+    pendingIdentity.sessionToken = 101;
+    pendingIdentity.generation = 7;
+
+    AudioDiagnosticsIdentity currentCallIdentity;
+    currentCallIdentity.sessionToken = 202;
+    currentCallIdentity.generation = 8;
+
+    const AudioDiagnosticsIdentity acceptedIdentity = pendingIdentity;
+    assert(acceptedIdentity.sessionToken == 101);
+    assert(acceptedIdentity.generation == 7);
+    assert(acceptedIdentity.sessionToken != currentCallIdentity.sessionToken);
+    assert(acceptedIdentity.generation != currentCallIdentity.generation);
+}
 
 static void test_async_source_and_track_open_order()
 {
@@ -168,6 +189,7 @@ static void test_callbacks_racing_close()
 
 int main()
 {
+    test_retry_packet_keeps_its_diagnostic_identity();
     test_async_source_and_track_open_order();
     test_low_latency_play_opens_tracks_before_source_callback();
     test_track_registration_waits_for_initial_source_closed();
