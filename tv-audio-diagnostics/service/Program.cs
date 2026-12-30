@@ -278,11 +278,17 @@ namespace MoonlightTvAudioDiagnosticsService
             try
             {
                 app.Run(args);
-                DebugLog("ServiceApplication.Run returned");
+#if DEBUG
+                if (!String.IsNullOrEmpty(_logPath))
+                    DebugLog("ServiceApplication.Run returned");
+#endif
             }
             catch (Exception ex)
             {
-                DebugLog("ServiceApplication.Run threw: " + ex);
+#if DEBUG
+                if (!String.IsNullOrEmpty(_logPath))
+                    DebugLog("ServiceApplication.Run threw: " + ex);
+#endif
                 DebugError("TV audio diagnostics service terminated with exception: " + ex);
                 throw;
             }
