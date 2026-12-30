@@ -42,16 +42,36 @@
     nativeDiagnostics = payload;
     // Auxiliary capability flags cannot establish the active output format by
     // themselves. Without a recognized AVOC format, compatibility is unknown.
-    var hasEvidence = payload.avocAudioFormat === 3 ||
+    var avocAudioFormat = Number(payload.avocAudioFormat);
+    var spdifOutFormat = Number(payload.spdifOutFormat);
+    var hasSpdifOutFormat = Number.isInteger(spdifOutFormat) &&
+      spdifOutFormat >= 0 && spdifOutFormat <= 6;
+    var hasAvocEvidence = payload.avocAudioFormat === 3 ||
       payload.avocAudioFormat === 7 || payload.avocAudioFormat === 8;
-    if (!hasEvidence) {
+    var hasSpdifEvidence = hasSpdifOutFormat &&
+      (spdifOutFormat === 2 || spdifOutFormat === 3 || spdifOutFormat === 5);
+    if (!hasAvocEvidence && !hasSpdifEvidence) {
       markResult('UNKNOWN');
       return;
     }
-    var avocAudioFormat = Number(payload.avocAudioFormat);
-    if (avocAudioFormat === 3 ||
-        (avocAudioFormat === 7 && payload.passThroughAvailable === false) ||
-        (compatibilityChannelCount >= 8 && payload.opticalOutputSelected === true)) {
+
+    // The selected digital output format is the most direct observation of
+    // what the TV is emitting now. PCM is negative evidence; AC-3 and DDPlus
+    // are positive evidence for a multichannel 5.1 stream. AVOC PCM remains
+    // conclusive even if another optional source appears favourable.
+    if (avocAudioFormat === 3 || spdifOutFormat === 3) {
+      markResult('WRONG');
+      return;
+    }
+    if (spdifOutFormat === 2 || spdifOutFormat === 5) {
+      markResult('OK');
+      return;
+    }
+    if (avocAudioFormat === 7 && payload.passThroughAvailable === false) {
+      markResult('WRONG');
+      return;
+    }
+    if (compatibilityChannelCount >= 8 && payload.opticalOutputSelected === true) {
       markResult('WRONG');
       return;
     }
