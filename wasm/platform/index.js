@@ -2255,7 +2255,6 @@ function snackbarLog(...args) {
         });
       });
     });
-    });
   });
 }
 
@@ -2277,7 +2276,6 @@ function snackbarLogLong(...args) {
           message: translatedMessage, timeout: 5000
         });
       });
-    });
     });
   });
 }
