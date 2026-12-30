@@ -61,10 +61,22 @@ namespace MoonlightTvAudioDiagnostics
 
         public static string QueryJson(int expectedChannels)
         {
-            string payload, detail;
-            return TryQueryJson(expectedChannels, out payload, out detail) ? payload : "{}";
+            lock (Gate)
+            {
+                try
+                {
+                    string detail;
+                    if (!EnsureLoaded(out detail)) return "{}";
+                    var buffer = new StringBuilder(BufferCapacity);
+                    if (_query(buffer, (UIntPtr)BufferCapacity, expectedChannels) == 0)
+                        return "{}";
+                    return buffer.ToString();
+                }
+                catch { return "{}"; }
+            }
         }
 
+#if DEBUG
         public static bool TryQueryJson(int expectedChannels, out string payload, out string detail)
         {
             lock (Gate)
@@ -90,5 +102,6 @@ namespace MoonlightTvAudioDiagnostics
                 }
             }
         }
+#endif
     }
 }
