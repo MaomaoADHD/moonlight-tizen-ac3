@@ -2316,13 +2316,22 @@ function snackbarLogPersistent(...args) {
       console.log('%c[index.js, snackbarLogPersistent]', 'color: green;', ...args);
 
       // Mark it visible only when showSnackbar is actually about to run.
-      return waitForSnackbarTransform(function() {
-        if (request.cancelled) return;
-        persistentSnackbarVisible = true;
+      return Promise.resolve(window.moonlightVideoWindowOverlay
+        ? window.moonlightVideoWindowOverlay.acquire('snackbar') : null).then(function() {
+        if (request.cancelled) {
+          if (window.moonlightVideoWindowOverlay) {
+            window.moonlightVideoWindowOverlay.release('snackbar');
+          }
+          return;
+        }
         beginSnackbarVideoWindowTracking();
-        document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
-          message: translatedMessage,
-          timeout: 2147483647
+        return waitForSnackbarTransform(function() {
+          if (request.cancelled) return;
+          persistentSnackbarVisible = true;
+          document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
+            message: translatedMessage,
+            timeout: 2147483647
+          });
         });
       }).then(function() {
         if (persistentSnackbarVisible) persistentSnackbarShownAt = Date.now();
