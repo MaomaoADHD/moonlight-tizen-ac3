@@ -169,7 +169,14 @@
                   });
                 return;
               }
-              global.setTimeout(openRemotePort, PORT_POLL_INTERVAL_MS);
+              try {
+                global.setTimeout(openRemotePort, PORT_POLL_INTERVAL_MS);
+              } catch (scheduleError) {
+                failConnection('service port retry scheduling failed', scheduleError, {
+                  appId:APP_ID, portName:PORT_NAME, attempts:attempts,
+                  lastPortError:lastPortError
+                });
+              }
             }
           }
           openRemotePort();
@@ -189,13 +196,22 @@
     return connect().then(function() {
       var id = String(++nextId);
       return new Promise(function(resolve, reject) {
-        var timeoutId = global.setTimeout(function() {
-          delete pending[id];
-          debugLog('service response timed out', {
-            requestId:id, expectedChannels:expectedChannels, timeoutMs:REQUEST_TIMEOUT_MS
+        var timeoutId;
+        try {
+          timeoutId = global.setTimeout(function() {
+            delete pending[id];
+            debugLog('service response timed out', {
+              requestId:id, expectedChannels:expectedChannels, timeoutMs:REQUEST_TIMEOUT_MS
+            });
+            reject(makeError('TV audio diagnostics request timed out'));
+          }, REQUEST_TIMEOUT_MS);
+        } catch (error) {
+          debugLog('service response timeout could not be scheduled', {
+            requestId:id, expectedChannels:expectedChannels, error:errorText(error)
           });
-          reject(makeError('TV audio diagnostics request timed out'));
-        }, REQUEST_TIMEOUT_MS);
+          reject(error);
+          return;
+        }
         pending[id] = {resolve:resolve, reject:reject, timeoutId:timeoutId};
         try {
           debugLog('sending service request', {requestId:id, expectedChannels:expectedChannels});
