@@ -292,6 +292,9 @@ namespace MoonlightWmpHost
         internal delegate void RevealVideoWindowFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate void ChangeVideoWindowStackFn();
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate void SetPerformanceStatsEnabledFn(int enabled);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -446,6 +449,8 @@ namespace MoonlightWmpHost
         internal readonly LegacyModeActiveFn GetLegacyModeActive;
         internal readonly VideoSyncStatusFn VideoSyncStatus;
         internal readonly RevealVideoWindowFn RevealVideoWindow;
+        internal readonly ChangeVideoWindowStackFn RaiseVideoWindow;
+        internal readonly ChangeVideoWindowStackFn LowerVideoWindow;
         internal readonly SetPerformanceStatsEnabledFn SetPerformanceStatsEnabled;
         internal readonly LastErrorFn LastError;
         internal readonly StartSessionConfigFn StartSessionConfig;
@@ -548,6 +553,10 @@ namespace MoonlightWmpHost
                 resolve, "ml_engine_video_sync_status");
             RevealVideoWindow = Bind<RevealVideoWindowFn>(
                 resolve, "ml_engine_reveal_video_window");
+            RaiseVideoWindow = Bind<ChangeVideoWindowStackFn>(
+                resolve, "ml_engine_raise_video_window");
+            LowerVideoWindow = Bind<ChangeVideoWindowStackFn>(
+                resolve, "ml_engine_lower_video_window");
             SetPerformanceStatsEnabled = Bind<SetPerformanceStatsEnabledFn>(
                 resolve, "ml_engine_set_performance_stats_enabled");
             LastError = Bind<LastErrorFn>(resolve, "ml_engine_last_error");
