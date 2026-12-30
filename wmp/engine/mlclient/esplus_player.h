@@ -36,7 +36,7 @@ int esplus_create_open(void);
 int esplus_set_video_info(const wmp_esplus_video_info_t *info);
 int esplus_set_audio_info(const wmp_esplus_audio_info_t *info);
 int esplus_set_window(int width, int height);
-/* Reveal at the completed startup-transition boundary, then lower after a short foreground hold. */
+/* Reveal after the startup transition; lower after a short hold unless video priority mode is enabled. */
 void esplus_reveal_window(void);
 /* Configure whether the video window remains foreground after startup reveal. */
 void esplus_configure_video_window_priority_mode_for_next_player(int enabled);
