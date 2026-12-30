@@ -387,6 +387,7 @@ public:
         ml_audio_playback_mode requestedMode;
         if (!parseAudioPlaybackMode(playbackMode, requestedMode)) return -22;
 
+        m_generation.fetch_add(1, std::memory_order_acq_rel);
         m_workerFinished.store(false);
         m_stopRequested.store(false);
         m_asyncFailure.store(false);
@@ -1091,6 +1092,7 @@ private:
     }
 
     bool openAndPlay() {
+        const uint64_t generation = m_generation.load(std::memory_order_acquire);
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_openDone = false;
@@ -1098,7 +1100,9 @@ private:
             m_playDone = false;
             m_playResult = static_cast<int>(OperationResult::kInvalidState);
         }
-        auto openRequest = m_source->Open([this](OperationResult result) {
+        auto openRequest = m_source->Open([this, generation](OperationResult result) {
+            if (generation != m_generation.load(std::memory_order_acquire) ||
+                m_workerFinished.load(std::memory_order_acquire)) return;
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 m_openResult = static_cast<int>(result);
@@ -1125,7 +1129,9 @@ private:
          * Open callback or the Play callback here: the track-open events are
          * the signal that each track can accept packets.
          */
-        auto playRequest = m_media->Play([this](OperationResult result) {
+        auto playRequest = m_media->Play([this, generation](OperationResult result) {
+            if (generation != m_generation.load(std::memory_order_acquire) ||
+                m_workerFinished.load(std::memory_order_acquire)) return;
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 m_playResult = static_cast<int>(result);
@@ -1312,12 +1318,16 @@ private:
             setError("asynchronous_packet_append_failed", m_events.append_error_code());
             ok = false;
         }
+        if (m_asyncFailure.load(std::memory_order_acquire) &&
+            !m_stopRequested.load())
+            ok = false;
         if (closed && (ok || m_stopRequested.load())) m_workerResult = 0;
         else if (m_workerResult == -1) m_workerResult = -18;
         m_workerFinished.store(true);
     }
 
     std::atomic<int> m_state{kIdle};
+    std::atomic<uint64_t> m_generation{0};
     std::atomic<bool> m_stopRequested{false};
     std::atomic<bool> m_asyncFailure{false};
     std::atomic<bool> m_workerFinished{false};
