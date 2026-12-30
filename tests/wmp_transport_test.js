@@ -300,7 +300,7 @@ assert.ok(packageScript.includes('libmlengine_legacy.so') &&
   manifestNormalizer.includes('libmoonlight_tv_audio_diagnostics.so'),
   'the WMP package must include both engine variants and the shared TV diagnostics library');
 
-assert.ok((packageScript.match(/configuration == "Release" and pdb_files/g) || []).length === 2 &&
+assert.ok((packageScript.match(/configuration == "Release" and pdb_files/g) || []).length === 3 &&
   packageScript.includes('python3 - "$wmp_tpk" "$DOTNET_BUILD_CONFIGURATION"') &&
   packageScript.includes('"$source" "$DOTNET_BUILD_CONFIGURATION"'),
   'debug symbols must be allowed in Debug TPK/WGT packages and rejected in Release packages');
