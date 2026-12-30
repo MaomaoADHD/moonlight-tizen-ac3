@@ -559,8 +559,7 @@ public:
         if (state != kStarting && state != kRunning && state != kStopping) return;
         m_state.store(kStopping);
         m_stopRequested.store(true);
-        if (m_feederInitialized.load(std::memory_order_acquire))
-            (void)ml_local_test_feeder_stop(&m_feeder);
+        stopFeederIfInitialized();
         m_changed.notify_all();
     }
 
@@ -643,9 +642,11 @@ private:
             self->m_workerStarted = false;
         }
         self->resetObjectsOnMainThread();
-        if (self->m_feederInitialized.load(std::memory_order_acquire)) {
-            ml_local_test_feeder_destroy(&self->m_feeder);
-            self->m_feederInitialized = false;
+        {
+            std::lock_guard<std::mutex> lock(self->m_mutex);
+            if (self->m_feederInitialized.exchange(false,
+                    std::memory_order_acq_rel))
+                ml_local_test_feeder_destroy(&self->m_feeder);
         }
         std::vector<uint8_t>().swap(self->m_videoData);
         std::vector<uint8_t>().swap(self->m_audioData);
@@ -700,6 +701,11 @@ private:
             return;
         m_asyncFailure.store(true, std::memory_order_release);
         setError(reason);
+        stopFeederIfInitialized();
+    }
+
+    void stopFeederIfInitialized() {
+        std::lock_guard<std::mutex> lock(m_mutex);
         if (m_feederInitialized.load(std::memory_order_acquire))
             (void)ml_local_test_feeder_stop(&m_feeder);
     }
@@ -721,8 +727,7 @@ private:
     void setAppendError(int result) {
         m_events.append_error(result);
         m_asyncFailure.store(true, std::memory_order_release);
-        if (m_feederInitialized.load(std::memory_order_acquire))
-            (void)ml_local_test_feeder_stop(&m_feeder);
+        stopFeederIfInitialized();
         m_changed.notify_all();
     }
 
@@ -1103,8 +1108,7 @@ private:
             }
             if (result != OperationResult::kSuccess) {
                 setError("source_open_callback_failed", static_cast<int>(result));
-                if (m_feederInitialized.load(std::memory_order_acquire))
-                    (void)ml_local_test_feeder_stop(&m_feeder);
+                stopFeederIfInitialized();
             }
             m_changed.notify_all();
         });
@@ -1131,8 +1135,7 @@ private:
             }
             if (result != OperationResult::kSuccess) {
                 setError("media_play_failed", static_cast<int>(result));
-                if (m_feederInitialized.load(std::memory_order_acquire))
-                    (void)ml_local_test_feeder_stop(&m_feeder);
+                stopFeederIfInitialized();
             }
             m_changed.notify_all();
         });
