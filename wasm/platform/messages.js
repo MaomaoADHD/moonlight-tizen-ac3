@@ -207,7 +207,7 @@ const SyncFunctions = {
     try {
       if (window.MoonlightTvAudioDiagnostics &&
           typeof window.MoonlightTvAudioDiagnostics.beginSession === 'function') {
-        window.MoonlightTvAudioDiagnostics.beginSession(args[18], args[19]);
+        window.MoonlightTvAudioDiagnostics.beginSession(args[18], args[19], args[34], args[31]);
       } else {
         window.tvAudioCompatibilityState = 'OK';
         window.tvAudioCompatibilityChannelCount = 0;
