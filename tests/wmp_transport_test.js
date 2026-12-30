@@ -15,6 +15,9 @@ const tvDiagnosticsNative = fs.readFileSync(path.join(__dirname, '../tv-audio-di
 const tvDiagnosticsNativeC = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/native/tv_audio_diagnostics.c'), 'utf8');
 const tvDiagnosticsTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/tv_audio_diagnostics_transport.js'), 'utf8');
 const tvDiagnosticsEvaluator = fs.readFileSync(path.join(__dirname, '../wasm/platform/tv_audio_diagnostics.js'), 'utf8');
+childProcess.execFileSync('bash', [
+  path.join(__dirname, 'tv_audio_diagnostics_native_build_test.sh')
+], {stdio: 'pipe'});
 const engineApiCs = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/EngineApi.cs'), 'utf8');
 const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_api.c'), 'utf8');
 const engineApiHeader = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/mlengine.h'), 'utf8');
