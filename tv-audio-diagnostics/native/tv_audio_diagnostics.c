@@ -20,6 +20,19 @@ static void *avoc_lib, *hdmi_lib, *cec_lib, *sound_lib, *system_info_lib;
 static void *vconf_lib, *audio_impl_lib, *audio_glue_lib;
 static int audio_control_injected;
 
+#if defined(MOONLIGHT_TV_AUDIO_DIAGNOSTICS_DEBUG)
+typedef struct {
+    int called;
+    int return_code;
+    unsigned int raw_value;
+    int accepted;
+} tv_sid_read_debug;
+
+static int tv_sid_dlopen_ok = -1;
+static int tv_sid_dlsym_ok = -1;
+static tv_sid_read_debug tv_sid_debug_reads[3];
+#endif
+
 static void *open_lib(void **handle, const char *path) {
     if (!*handle) *handle = dlopen(path, RTLD_NOW);
     return *handle;
@@ -31,6 +44,27 @@ static int read_int(void *handle, const char *name, int *value) {
     get_int_fn fn = (get_int_fn)symbol(handle, name);
     return fn && fn(value) == 0;
 }
+#if defined(MOONLIGHT_TV_AUDIO_DIAGNOSTICS_DEBUG)
+static int read_bool_key(const char *key, int *value, tv_sid_read_debug *debug) {
+    void *handle = open_lib(&system_info_lib, "/usr/lib/libcapi-system-info.so.0.2.1");
+    tv_sid_dlopen_ok = handle ? 1 : 0;
+    get_custom_bool_fn fn = (get_custom_bool_fn)symbol(handle, "system_info_get_custom_bool");
+    tv_sid_dlsym_ok = fn ? 1 : 0;
+    if (!fn) return 0;
+
+    uint8_t raw = 0;
+    int result = fn(key, &raw);
+    if (debug) {
+        debug->called = 1;
+        debug->return_code = result;
+        debug->raw_value = (unsigned int)raw;
+        debug->accepted = result == 0 && raw <= 1;
+    }
+    if (result != 0 || raw > 1) return 0;
+    *value = raw;
+    return 1;
+}
+#else
 static int read_bool_key(const char *key, int *value) {
     get_custom_bool_fn fn = (get_custom_bool_fn)symbol(
         open_lib(&system_info_lib, "/usr/lib/libcapi-system-info.so.0.2.1"),
@@ -40,6 +74,7 @@ static int read_bool_key(const char *key, int *value) {
     *value = raw;
     return 1;
 }
+#endif
 static int read_spdif(int *value) {
     void *impl = open_lib(&audio_impl_lib, "/usr/lib/libaudio-control-impl-sec.so.0.1");
     void *glue = open_lib(&audio_glue_lib, "/usr/lib/libaudio-control-c-glue.so.0.1");
@@ -108,9 +143,21 @@ int moonlight_tv_audio_diagnostics_query_json(char *buffer, size_t capacity,
         "sound_manager_get_speaker_selection", &speaker) &&
         speaker >= 0 && speaker <= 32;
 
+#if defined(MOONLIGHT_TV_AUDIO_DIAGNOSTICS_DEBUG)
+    memset(tv_sid_debug_reads, 0, sizeof(tv_sid_debug_reads));
+    tv_sid_dlopen_ok = -1;
+    tv_sid_dlsym_ok = -1;
+    has_sid_optical_out = read_bool_key("TV_SID_AUDIO_OUT_OPTICAL", &sid_optical_out,
+                                        &tv_sid_debug_reads[0]);
+    has_sid_optical = read_bool_key("TV_SID_OPTICAL", &sid_optical,
+                                    &tv_sid_debug_reads[1]);
+    has_sid_audio_out = read_bool_key("TV_SID_AUDIO_OUT", &sid_audio_out,
+                                      &tv_sid_debug_reads[2]);
+#else
     has_sid_optical_out = read_bool_key("TV_SID_AUDIO_OUT_OPTICAL", &sid_optical_out);
     has_sid_optical = read_bool_key("TV_SID_OPTICAL", &sid_optical);
     has_sid_audio_out = read_bool_key("TV_SID_AUDIO_OUT", &sid_audio_out);
+#endif
 
     vconf_get_int_fn vconf = (vconf_get_int_fn)symbol(
         open_lib(&vconf_lib, "/usr/lib/libvconf.so.0.3.1"), "vconf_get_int");
@@ -122,13 +169,35 @@ int moonlight_tv_audio_diagnostics_query_json(char *buffer, size_t capacity,
     if (has_speaker) snprintf(speaker_json, sizeof(speaker_json), "%d", speaker);
     else strcpy(speaker_json, "null");
 
+#if defined(MOONLIGHT_TV_AUDIO_DIAGNOSTICS_DEBUG)
+    char tv_sid_debug_json[768];
+    snprintf(tv_sid_debug_json, sizeof(tv_sid_debug_json),
+        ",\"tvSidNativeDiagnostics\":{"
+        "\"dlopenOk\":%d,\"dlsymOk\":%d,\"reads\":["
+        "{\"key\":\"TV_SID_AUDIO_OUT_OPTICAL\",\"called\":%s,\"returnCode\":%d,\"rawValue\":%u,\"accepted\":%s},"
+        "{\"key\":\"TV_SID_OPTICAL\",\"called\":%s,\"returnCode\":%d,\"rawValue\":%u,\"accepted\":%s},"
+        "{\"key\":\"TV_SID_AUDIO_OUT\",\"called\":%s,\"returnCode\":%d,\"rawValue\":%u,\"accepted\":%s}]}",
+        tv_sid_dlopen_ok, tv_sid_dlsym_ok,
+        tv_sid_debug_reads[0].called ? "true" : "false",
+        tv_sid_debug_reads[0].return_code, tv_sid_debug_reads[0].raw_value,
+        tv_sid_debug_reads[0].accepted ? "true" : "false",
+        tv_sid_debug_reads[1].called ? "true" : "false",
+        tv_sid_debug_reads[1].return_code, tv_sid_debug_reads[1].raw_value,
+        tv_sid_debug_reads[1].accepted ? "true" : "false",
+        tv_sid_debug_reads[2].called ? "true" : "false",
+        tv_sid_debug_reads[2].return_code, tv_sid_debug_reads[2].raw_value,
+        tv_sid_debug_reads[2].accepted ? "true" : "false");
+#else
+    const char *tv_sid_debug_json = "";
+#endif
+
     int written = snprintf(buffer, capacity,
         "{\"avocAudioFormat\":%s,\"spdifOutFormat\":%s,"
         "\"passThroughAvailable\":%s,\"avocEarcEnabled\":%s,"
         "\"earcLinkActive\":%s,\"arcReceiverConnected\":%s,"
         "\"speakerSelection\":%s,\"tvSidAudioOutOptical\":%s,"
         "\"tvSidOptical\":%s,\"tvSidAudioOut\":%s,"
-        "\"receiverCecCodecSupport\":%s,\"opticalOutputSelected\":null}",
+        "\"receiverCecCodecSupport\":%s,\"opticalOutputSelected\":null%s}",
         has_avoc ? (avoc == 3 ? "3" : avoc == 7 ? "7" : "8") : "null",
         has_spdif ? (spdif == 0 ? "0" : spdif == 1 ? "1" : spdif == 2 ? "2" :
                      spdif == 3 ? "3" : spdif == 4 ? "4" : spdif == 5 ? "5" : "6") : "null",
@@ -140,6 +209,7 @@ int moonlight_tv_audio_diagnostics_query_json(char *buffer, size_t capacity,
         has_sid_optical_out ? (sid_optical_out ? "true" : "false") : "null",
         has_sid_optical ? (sid_optical ? "true" : "false") : "null",
         has_sid_audio_out ? (sid_audio_out ? "true" : "false") : "null",
-        has_cec ? (cec_codec == 0 ? "0" : cec_codec == 1 ? "1" : cec_codec == 2 ? "2" : "3") : "null");
+        has_cec ? (cec_codec == 0 ? "0" : cec_codec == 1 ? "1" : cec_codec == 2 ? "2" : "3") : "null",
+        tv_sid_debug_json);
     return written >= 0 && (size_t)written < capacity;
 }
