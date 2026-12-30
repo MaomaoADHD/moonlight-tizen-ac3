@@ -20,6 +20,15 @@ namespace MoonlightWmpHost
         private delegate int GetIntDelegate(out int value);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void AudioControlInjectDelegate();
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr AudioControlGetInstanceDelegate();
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int GetSpdifOutFormatDelegate(IntPtr instance, out uint format);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int CheckAudioFormatDelegate(int format);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -38,6 +47,9 @@ namespace MoonlightWmpHost
         private static IntPtr _soundManagerHandle = IntPtr.Zero;
         private static IntPtr _systemInfoHandle = IntPtr.Zero;
         private static IntPtr _hdmiCecHandle = IntPtr.Zero;
+        private static IntPtr _audioControlImplHandle = IntPtr.Zero;
+        private static IntPtr _audioControlGlueHandle = IntPtr.Zero;
+        private static bool _audioControlInjected;
 
         private static IntPtr OpenLibrary(ref IntPtr handle, string path)
         {
@@ -176,6 +188,72 @@ namespace MoonlightWmpHost
             catch { value = -1; return false; }
         }
 
+        private static bool TryGetSpdifOutFormat(out int format)
+        {
+            format = -1;
+            IntPtr implHandle = OpenLibrary(ref _audioControlImplHandle,
+                "/usr/lib/libaudio-control-impl-sec.so.0.1");
+            IntPtr glueHandle = OpenLibrary(ref _audioControlGlueHandle,
+                "/usr/lib/libaudio-control-c-glue.so.0.1");
+            if (implHandle == IntPtr.Zero || glueHandle == IntPtr.Zero) return false;
+
+            AudioControlInjectDelegate inject =
+                Resolve<AudioControlInjectDelegate>(implHandle, "_Z26AudioControlSecImpl_Injectv");
+            AudioControlGetInstanceDelegate getInstance =
+                Resolve<AudioControlGetInstanceDelegate>(glueHandle, "AudioControl_getInstance");
+            IntPtr methodAddress;
+            try { methodAddress = dlsym(implHandle,
+                "_ZN19AudioControlSecImpl17getSpdifOutFormatEP20TZTVAudioSpdifFormat"); }
+            catch { return false; }
+            if (inject == null || getInstance == null || methodAddress == IntPtr.Zero)
+                return false;
+
+            try
+            {
+                // Register the secure implementation once. The operation only
+                // installs the read-only implementation builder; it does not
+                // change the active audio route or output format.
+                if (!_audioControlInjected)
+                {
+                    inject();
+                    _audioControlInjected = true;
+                }
+
+                IntPtr instance = getInstance();
+                if (instance == IntPtr.Zero) return false;
+                IntPtr vtable = Marshal.ReadIntPtr(instance);
+                if (vtable == IntPtr.Zero) return false;
+
+                // Do not assume a fixed C++ vtable slot across firmware builds.
+                // Accept the method only when its vtable entry matches the
+                // exported implementation symbol in this loaded library.
+                bool found = false;
+                for (int i = 0; i < 32; i++)
+                {
+                    if (Marshal.ReadIntPtr(vtable, i * IntPtr.Size) == methodAddress)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) return false;
+
+                GetSpdifOutFormatDelegate getter =
+                    (GetSpdifOutFormatDelegate)Marshal.GetDelegateForFunctionPointer(
+                        methodAddress, typeof(GetSpdifOutFormatDelegate));
+                uint rawFormat;
+                int status = getter(instance, out rawFormat);
+                if (status != 0 || rawFormat > 6) return false;
+                format = (int)rawFormat;
+                return true;
+            }
+            catch
+            {
+                format = -1;
+                return false;
+            }
+        }
+
         private static string NumberOrNull(bool available, int value)
         {
             return available ? value.ToString(CultureInfo.InvariantCulture) : "null";
@@ -195,6 +273,11 @@ namespace MoonlightWmpHost
 
             lock (Gate)
             {
+                // Secure Audio Control reports the selected digital output
+                // format. This optional read is attempted first so it is still
+                // available when a conclusive AVOC PCM result skips auxiliaries.
+                bool hasSpdifOutFormat = TryGetSpdifOutFormat(out int spdifOutFormat);
+
                 // AVOC is the first native source. If it independently proves
                 // PCM for a multichannel session, do not probe the other sources.
                 hasAudioFormat = TryGetAvocAudioFormat(out audioFormat);
@@ -243,6 +326,7 @@ namespace MoonlightWmpHost
 
             return "{"
                 + "\"avocAudioFormat\":" + NumberOrNull(hasAudioFormat, audioFormat) + ","
+                + "\"spdifOutFormat\":" + NumberOrNull(hasSpdifOutFormat, spdifOutFormat) + ","
                 + "\"passThroughAvailable\":" + BoolOrNull(hasPassThrough, passThroughAvailable) + ","
                 + "\"avocEarcEnabled\":" + BoolOrNull(hasEarcEnabled, earcEnabled) + ","
                 + "\"earcLinkActive\":" + BoolOrNull(hasEarcActive, earcActive) + ","
