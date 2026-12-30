@@ -6,6 +6,7 @@
 #include "opus_pcm_transcode_processor.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <deque>
 #include <mutex>
@@ -266,6 +267,7 @@ struct PendingEmssAudioPacket {
 
 std::mutex s_AudioRetryMutex;
 std::deque<PendingEmssAudioPacket> s_AudioRetryQueue;
+std::atomic<uint64_t> s_AudioDiagnosticsNotifiedSession{0};
 PendingEmssAudioPacket s_AudioRetryOverflow;
 bool s_AudioRetryOverflowValid = false;
 uint64_t s_AudioRetryDurationNs = 0;
@@ -304,6 +306,25 @@ static void ClearAudioRetryQueueLocked() {
   s_AudioRetryDurationNs = 0;
 }
 
+static void NotifyAudioDiagnosticsStarted(uint64_t sessionId) {
+  if (sessionId == 0 ||
+      s_AudioDiagnosticsNotifiedSession.exchange(sessionId, std::memory_order_acq_rel) == sessionId)
+    return;
+  MAIN_THREAD_ASYNC_EM_ASM({
+    if (window.MoonlightTvAudioDiagnostics &&
+        typeof window.MoonlightTvAudioDiagnostics.audioStarted === 'function') {
+      window.MoonlightTvAudioDiagnostics.audioStarted('EMSS');
+    }
+  });
+}
+
+struct AudioDiagnosticsNotifyOnExit {
+  uint64_t sessionId = 0;
+  ~AudioDiagnosticsNotifyOnExit() {
+    if (sessionId != 0) NotifyAudioDiagnosticsStarted(sessionId);
+  }
+};
+
 static bool AppendAudioPacket(
     samsung::wasm::ElementaryMediaTrack* track,
     const samsung::wasm::ElementaryMediaPacket& packet,
@@ -333,7 +354,10 @@ static bool AppendAudioPacket(
   const uint64_t durationNs = static_cast<uint64_t>(durationNsValue);
   if (durationNs == 0) return false;
 
-  std::lock_guard<std::mutex> lock(s_AudioRetryMutex);
+  // Declare the notifier before the lock so its destructor runs after the
+  // retry mutex has been released on every return path.
+  AudioDiagnosticsNotifyOnExit audioDiagnosticsNotification;
+  std::unique_lock<std::mutex> lock(s_AudioRetryMutex);
   // A queue must never carry packets across track resources or generations.
   if (!s_AudioRetryQueue.empty() || s_AudioRetryOverflowValid) {
     const auto& oldest = !s_AudioRetryQueue.empty()
@@ -404,6 +428,8 @@ static bool AppendAudioPacket(
     if (result == samsung::wasm::OperationResult::kSuccess) {
       recordSubmitted(pending.packet, ntp);
       recordAccepted(pending);
+      if (audioDiagnosticsNotification.sessionId == 0)
+        audioDiagnosticsNotification.sessionId = static_cast<uint64_t>(pending.packet.session_id);
       s_AudioRetryDurationNs -= pending.durationNs;
       s_AudioRetryQueue.pop_front();
       PromoteAudioRetryOverflowLocked();
@@ -439,6 +465,7 @@ static bool AppendAudioPacket(
       if (outputBytes) {
         SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.data_size));
       }
+      audioDiagnosticsNotification.sessionId = static_cast<uint64_t>(packet.session_id);
       return true;
     }
     if (result == samsung::wasm::OperationResult::kAppendIgnored) {
