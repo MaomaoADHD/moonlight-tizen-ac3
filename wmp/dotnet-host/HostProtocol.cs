@@ -2186,7 +2186,7 @@ namespace MoonlightWmpHost
             if (engine == null)
             {
                 Respond(appId, remotePort, id, "error",
-                    "{\\\"error\\\":\\\"native_engine_unavailable\\\"}");
+                    "{\"error\":\"native_engine_unavailable\"}");
                 return;
             }
 
@@ -2194,14 +2194,14 @@ namespace MoonlightWmpHost
             {
                 if (raise) engine.RaiseVideoWindow();
                 else engine.LowerVideoWindow();
-                Respond(appId, remotePort, id, "ok", "{\\\"scheduled\\\":true}");
+                Respond(appId, remotePort, id, "ok", "{\"scheduled\":true}");
             }
             catch (Exception ex)
             {
                 string operation = raise ? "raise" : "lower";
                 Log.Error("WMP video-window " + operation + " failed: " + ex.Message);
                 Respond(appId, remotePort, id, "error",
-                    "{\\\"error\\\":\\\"video_window_stack_failed\\\",\\\"message\\\":" +
+                    "{\"error\":\"video_window_stack_failed\",\"message\":" +
                     JsonQuote(ex.Message) + "}");
             }
         }
