@@ -446,7 +446,6 @@ namespace MoonlightWmpHost
         internal readonly GameModeActiveFn GetGameModeActive;
         internal readonly LegacyModeActiveFn GetLegacyModeActive;
         internal readonly VideoSyncStatusFn VideoSyncStatus;
-        internal readonly RevealVideoWindowFn RevealVideoWindow;
         internal readonly ChangeVideoWindowStackFn RaiseVideoWindow;
         internal readonly ChangeVideoWindowStackFn LowerVideoWindow;
         internal readonly SetPerformanceStatsEnabledFn SetPerformanceStatsEnabled;
