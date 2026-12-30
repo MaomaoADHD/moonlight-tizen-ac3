@@ -1,0 +1,136 @@
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const source = fs.readFileSync(path.join(__dirname, '../wasm/platform/tv_audio_diagnostics_transport.js'), 'utf8');
+
+function create(options) {
+  options = options || {};
+  let listener = null;
+  let nextTimerId = 0;
+  const timers = [];
+  const debugEntries = [];
+  const localPort = {
+    addMessagePortListener: function(callback) { listener = callback; return 7; },
+    removeMessagePortListener: function() {},
+    close: function() {}
+  };
+  const remotePort = {
+    isTrusted:true,
+    sendMessage:function(items) {
+      if (options.sendError) throw new Error('simulated send failure');
+      if (options.response) {
+        const request = {};
+        items.forEach(function(item) { request[item.key] = item.value; });
+        listener([
+          {key:'protocol',value:'moonlight-tv-audio-diagnostics/1'},
+          {key:'type',value:'response'},
+          {key:'id',value:request.id},
+          {key:'status',value:options.responseStatus || 'ok'},
+          {key:'payload',value:options.responsePayload === undefined ? '{}' : options.responsePayload}
+        ]);
+      }
+    }
+  };
+  const windowObject = {
+    console:{debug:function() { debugEntries.push(Array.prototype.slice.call(arguments)); }},
+    setTimeout:function(callback, delay) {
+      const timer = {id:++nextTimerId,callback:callback,delay:delay,active:true};
+      timers.push(timer);
+      return timer.id;
+    },
+    clearTimeout:function(id) {
+      timers.forEach(function(timer) { if (timer.id === id) timer.active = false; });
+    },
+    tizen:{
+      application:{
+        launch:function(appId, success, failure) {
+          if (options.launchError) failure(new Error('simulated launch failure'));
+          else if (options.launchSuccess) success();
+        }
+      },
+      messageport:{
+        requestTrustedLocalMessagePort:function() {
+          if (options.localPortError) throw new Error('simulated local port failure');
+          return localPort;
+        },
+        requestTrustedRemoteMessagePort:function() {
+          if (options.remotePortError) throw new Error('simulated remote port failure');
+          return remotePort;
+        }
+      }
+    }
+  };
+  const context = {window:windowObject,DEBUG_MODE:options.debug === true,Promise:Promise,Array:Array,Error:Error,String:String,Object:Object};
+  vm.createContext(context);
+  vm.runInContext(source, context, {filename:'tv_audio_diagnostics_transport.js'});
+  return {
+    transport:windowObject.MoonlightTvAudioDiagnosticsTransport,
+    debugEntries:debugEntries,
+    runDelay:function(delay) {
+      const timer = timers.find(function(item) { return item.active && item.delay === delay; });
+      assert.ok(timer,'expected active timer with delay ' + delay);
+      timer.active = false;
+      timer.callback();
+    },
+    activeTimers:function(delay) {
+      return timers.filter(function(item) { return item.active && (delay === undefined || item.delay === delay); }).length;
+    }
+  };
+}
+function events(instance) {
+  return instance.debugEntries.map(function(entry) { return entry[1]; });
+}
+async function rejected(promise) {
+  let error = null;
+  try { await promise; } catch (caught) { error = caught; }
+  assert.ok(error,'expected promise rejection');
+  return error;
+}
+
+(async function() {
+  let r = create({debug:true});
+  const launchPending = r.transport.getTvAudioDiagnostics(6);
+  assert.ok(events(r).indexOf('application launch requested') !== -1);
+  r.runDelay(5000);
+  await rejected(launchPending);
+  assert.ok(events(r).indexOf('application launch timed out') !== -1);
+
+  r = create({debug:true,launchError:true});
+  await rejected(r.transport.getTvAudioDiagnostics(6));
+  assert.ok(events(r).indexOf('application launch callback reported an error') !== -1);
+
+  r = create({debug:true,launchSuccess:true,remotePortError:true});
+  const portPending = r.transport.getTvAudioDiagnostics(6);
+  for (let i=0;i<40;i++) r.runDelay(100);
+  await rejected(portPending);
+  assert.ok(events(r).indexOf('service port publication timed out') !== -1);
+
+  r = create({debug:true,launchSuccess:true,sendError:true});
+  await rejected(r.transport.getTvAudioDiagnostics(6));
+  assert.ok(events(r).indexOf('sending service request failed') !== -1);
+
+  r = create({debug:true,launchSuccess:true});
+  const responsePending = r.transport.getTvAudioDiagnostics(6);
+  r.runDelay(5000);
+  await rejected(responsePending);
+  assert.ok(events(r).indexOf('service response timed out') !== -1);
+
+  r = create({debug:true,launchSuccess:true,response:true,responsePayload:'not-json'});
+  await rejected(r.transport.getTvAudioDiagnostics(6));
+  assert.ok(events(r).indexOf('service response payload is invalid') !== -1);
+
+  r = create({debug:true,launchSuccess:true,response:true,responsePayload:'{"spdifOutFormat":2}'});
+  const response = await r.transport.getTvAudioDiagnostics(6);
+  assert.strictEqual(response.payload.spdifOutFormat,2);
+  assert.ok(events(r).indexOf('service response received') !== -1);
+
+  r = create({debug:false,launchSuccess:true,remotePortError:true});
+  const silentPending = r.transport.getTvAudioDiagnostics(6);
+  for (let i=0;i<40;i++) r.runDelay(100);
+  await rejected(silentPending);
+  assert.strictEqual(r.debugEntries.length,0,'release builds must not emit transport diagnostics');
+
+  console.log('PASS: TV diagnostics transport logs launch, port, request and response anomalies only in debug builds');
+})().catch(function(error) { console.error(error); process.exitCode = 1; });
