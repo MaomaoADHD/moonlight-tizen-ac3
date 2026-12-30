@@ -1125,6 +1125,7 @@ private:
             return false;
         }
         m_openRequested = true;
+        if (m_asyncFailure.load(std::memory_order_acquire)) return false;
 
         /*
          * Low-latency EMSS stays kOpenPending after Open(). Play() transitions
