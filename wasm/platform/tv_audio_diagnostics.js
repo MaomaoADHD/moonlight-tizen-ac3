@@ -41,9 +41,9 @@
         !payload || typeof payload !== 'object') return;
     nativeDiagnostics = payload;
     // Auxiliary capability flags cannot establish the active output format by
-    // themselves. Without a recognized AVOC format, compatibility is unknown.
-    var avocAudioFormat = Number(payload.avocAudioFormat);
-    var spdifOutFormat = Number(payload.spdifOutFormat);
+    // themselves. Missing or unrecognized AVOC/SPDIF readings remain optional.
+    var avocAudioFormat = payload.avocAudioFormat;
+    var spdifOutFormat = payload.spdifOutFormat;
     var hasSpdifOutFormat = Number.isInteger(spdifOutFormat) &&
       spdifOutFormat >= 0 && spdifOutFormat <= 6;
     var hasAvocEvidence = payload.avocAudioFormat === 3 ||
