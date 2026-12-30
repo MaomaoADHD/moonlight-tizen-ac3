@@ -389,6 +389,7 @@ public:
 
         m_workerFinished.store(false);
         m_stopRequested.store(false);
+        m_asyncFailure.store(false);
         m_audioPacketSubmitted.store(false);
         m_events.reset();
         m_audioCodecData.clear();
@@ -661,8 +662,11 @@ private:
     }
 
     void setTrackOpen(bool video, bool open) {
-        if (video) m_events.track_opened(true, open);
-        else m_events.track_opened(false, open);
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (video) m_events.track_opened(true, open);
+            else m_events.track_opened(false, open);
+        }
         if (!open && m_feederInitialized.load(std::memory_order_acquire))
             (void)ml_local_test_feeder_stop(&m_feeder);
         m_changed.notify_all();
@@ -681,6 +685,7 @@ private:
 
     void setAppendError(int result) {
         m_events.append_error(result);
+        m_asyncFailure.store(true, std::memory_order_release);
         if (m_feederInitialized.load(std::memory_order_acquire))
             (void)ml_local_test_feeder_stop(&m_feeder);
         m_changed.notify_all();
@@ -1050,11 +1055,6 @@ private:
             std::lock_guard<std::mutex> lock(m_mutex);
             m_openDone = false;
             m_openResult = static_cast<int>(OperationResult::kInvalidState);
-        }
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_openDone = false;
-            m_openResult = static_cast<int>(OperationResult::kInvalidState);
             m_playDone = false;
             m_playResult = static_cast<int>(OperationResult::kInvalidState);
         }
@@ -1063,6 +1063,8 @@ private:
                 std::lock_guard<std::mutex> lock(m_mutex);
                 m_openResult = static_cast<int>(result);
                 m_openDone = true;
+                if (result != OperationResult::kSuccess)
+                    m_asyncFailure.store(true, std::memory_order_release);
             }
             if (result != OperationResult::kSuccess) {
                 setError("source_open_callback_failed", static_cast<int>(result));
@@ -1089,6 +1091,8 @@ private:
                 std::lock_guard<std::mutex> lock(m_mutex);
                 m_playResult = static_cast<int>(result);
                 m_playDone = true;
+                if (result != OperationResult::kSuccess)
+                    m_asyncFailure.store(true, std::memory_order_release);
             }
             if (result != OperationResult::kSuccess) {
                 setError("media_play_failed", static_cast<int>(result));
@@ -1206,13 +1210,14 @@ private:
             if (ok && !m_stopRequested.load()) {
                 ok = waitFor([this] {
                     return m_events.tracks_ready() ||
-                        m_events.append_error_code() != 0 ||
-                        (m_openDone && m_openResult !=
-                            static_cast<int>(OperationResult::kSuccess)) ||
-                        (m_playDone && m_playResult !=
-                            static_cast<int>(OperationResult::kSuccess));
+                        m_asyncFailure.load(std::memory_order_acquire);
                 }, kSetupTimeoutMs);
-                if (!ok && !m_stopRequested.load() && m_error.empty())
+                if (ok && (m_asyncFailure.load(std::memory_order_acquire) ||
+                           !m_events.tracks_ready()))
+                    ok = false;
+                if (!ok && !m_stopRequested.load() &&
+                    m_events.append_error_code() == 0 &&
+                    !m_asyncFailure.load(std::memory_order_acquire))
                     setError("source_or_track_open_timeout");
             }
         }
@@ -1226,8 +1231,20 @@ private:
             config.audio_count = audioPackets.size();
             config.submit = submitPacket;
             config.userdata = this;
-            if (ml_local_test_feeder_start(&m_feeder, &config) != 0) {
-                setError("feeder_start_failed");
+            int feederStartResult = -1;
+            {
+                // Serialize the final readiness check with OnTrackClosed and
+                // asynchronous Play/Open failures. A callback arriving after
+                // this block will see a running feeder and stop it.
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (!m_asyncFailure.load(std::memory_order_acquire) &&
+                    m_events.tracks_ready())
+                    feederStartResult =
+                        ml_local_test_feeder_start(&m_feeder, &config);
+            }
+            if (feederStartResult != 0) {
+                if (!m_asyncFailure.load(std::memory_order_acquire))
+                    setError("feeder_start_failed");
                 ok = false;
             } else {
                 if (ml_local_test_feeder_join(&m_feeder) != 0) {
@@ -1263,6 +1280,7 @@ private:
 
     std::atomic<int> m_state{kIdle};
     std::atomic<bool> m_stopRequested{false};
+    std::atomic<bool> m_asyncFailure{false};
     std::atomic<bool> m_workerFinished{false};
     std::atomic<bool> m_audioPacketSubmitted{false};
     EmssLifecycleEvents<SessionId> m_events;
