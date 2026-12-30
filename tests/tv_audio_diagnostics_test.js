@@ -10,7 +10,10 @@ function create(audioBackend, audioConfig, outputMode, options) {
   let publicCalls = 0, nativeCalls = 0;
   const nativeResolvers = [], timers = [], debugEntries = [];
   const windowObject = {
-    setTimeout: function(callback) { timers.push(callback); },
+    setTimeout: function(callback) {
+      if (options.throwTimer) throw new Error('simulated timer scheduling failure');
+      timers.push(callback);
+    },
     console: {debug: function() { debugEntries.push(Array.prototype.slice.call(arguments)); }}
   };
   if (!options.missingApi) windowObject.tizen = {tvaudiocontrol: {
@@ -117,6 +120,10 @@ function create(audioBackend, audioConfig, outputMode, options) {
   r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal',throwApi:true});
   r.api.audioStarted('EMSS',r.api.getSessionToken()); r.runTimer(0);
   assert.strictEqual(r.api.getState(),'OK');
+  r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal',throwTimer:true,debug:true});
+  r.api.audioStarted('EMSS',r.api.getSessionToken());
+  assert.strictEqual(r.api.getState(),'OK','timer scheduling failure must not escape diagnostics');
+  assert.ok(r.debugEntries().some(function(entry){return entry[1] === 'Tizen output-mode scheduling failed';}));
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
     avocAudioFormat:null,passThroughAvailable:false,opticalOutputSelected:true
