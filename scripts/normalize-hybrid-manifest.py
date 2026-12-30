@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 NAMESPACE = "http://tizen.org/ns/packages"
 WMP_APPID = "MoonLightS.WmpService"
 SUPERVISOR_APPID = "MoonLightS.WmpSupervisor"
+DIAGNOSTICS_APPID = "MoonLightS.TvAudioDiagnostics"
 # Tizen Core derives this temporary identity from the .NET assembly name.
 # It is replaced below with the canonical app declaration from the signed WMP TPK.
 WMP_GENERATED_APPID = "MoonLightS.MoonlightHost"
@@ -117,6 +118,7 @@ def main():
         normalized_appid(WMP_APPID),
         normalized_appid(WMP_GENERATED_APPID),
         normalized_appid(SUPERVISOR_APPID),
+        normalized_appid(DIAGNOSTICS_APPID),
     }
     unexpected = [
         node.get("appid") for node in service_apps
@@ -130,17 +132,18 @@ def main():
         wmp_root = ET.fromstring(package.read("tizen-manifest.xml"))
     wmp_apps = [node for node in wmp_root.iter() if local_name(node) == "service-application"]
     wmp_by_id = {node.get("appid"): node for node in wmp_apps}
-    if len(wmp_apps) != 2 or set(wmp_by_id) != {WMP_APPID, SUPERVISOR_APPID}:
-        fail("WMP TPK must contain exactly the WMP service and its independent supervisor")
+    if len(wmp_apps) != 3 or set(wmp_by_id) != {WMP_APPID, SUPERVISOR_APPID, DIAGNOSTICS_APPID}:
+        fail("WMP TPK must contain WMP, its supervisor and the independent TV diagnostics service")
 
     canonical_wmp = wmp_by_id[WMP_APPID]
     canonical_supervisor = wmp_by_id[SUPERVISOR_APPID]
+    canonical_diagnostics = wmp_by_id[DIAGNOSTICS_APPID]
     if wmp_root.get("package") != "MoonLightS" or wmp_root.get("api-version") != "5.0":
         fail("WMP .NET TPK must target Tizen 5.0 / API 5")
     with zipfile.ZipFile(wmp_tpk) as package:
         if "bin/MoonlightHost.dll" not in package.namelist():
             fail("WMP .NET TPK is missing bin/MoonlightHost.dll")
-        for engine_name in ("res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so"):
+        for engine_name in ("res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "res/lib/libmoonlight_tv_audio_diagnostics.so"): 
             if engine_name not in package.namelist():
                 fail("WMP .NET TPK is missing " + engine_name)
     expected_wmp = {
@@ -173,6 +176,19 @@ def main():
         for node in canonical_supervisor
     ):
         fail("WMP supervisor TPK service must declare the background-network category")
+    expected_diagnostics = {
+        "exec": "MoonlightHost.dll", "api-version": "5", "nodisplay": "true",
+        "multiple": "false", "type": "dotnet", "taskmanage": "false",
+    }
+    for key, value in expected_diagnostics.items():
+        if canonical_diagnostics.get(key) != value:
+            fail(f"TV diagnostics service manifest {key} must be {value!r}")
+    if not any(
+        local_name(node) == "background-category"
+        and node.get("value") == "background-network"
+        for node in canonical_diagnostics
+    ):
+        fail("TV diagnostics service must declare the background-network category")
 
     required_privileges = {
         "http://tizen.org/privilege/internet",
@@ -207,11 +223,12 @@ def main():
     insert_at = max(existing_service_positions) + 1
     root.insert(insert_at, canonical_wmp)
     root.insert(insert_at + 1, canonical_supervisor)
+    root.insert(insert_at + 2, canonical_diagnostics)
 
     final_apps = [node for node in root.iter() if local_name(node) == "service-application"]
     final_ids = [node.get("appid") for node in final_apps]
-    if len(final_apps) != 3 or set(final_ids) != {AMBILIGHT_APPID, WMP_APPID, SUPERVISOR_APPID}:
-        fail(f"Final hybrid manifest must declare Ambilight, WMP and supervisor; found {final_ids!r}")
+    if len(final_apps) != 4 or set(final_ids) != {AMBILIGHT_APPID, WMP_APPID, SUPERVISOR_APPID, DIAGNOSTICS_APPID}:
+        fail(f"Final hybrid manifest must declare Ambilight, WMP, supervisor and TV diagnostics; found {final_ids!r}")
 
     root_children = list(root)
     service_positions = [
@@ -234,11 +251,11 @@ def main():
     set_root_text(
         root,
         "description",
-        "Native Moonlight Tizen services: WMP playback, process supervision and Ambilight.",
+        "Native Moonlight Tizen services: WMP playback, process supervision, TV audio diagnostics and Ambilight.",
     )
 
     tree.write(hybrid_manifest, encoding="UTF-8", xml_declaration=True)
-    print("Hybrid manifest normalized: package metadata is accurate and exactly three services are declared.")
+    print("Hybrid manifest normalized: package metadata is accurate and exactly four services are declared.")
 
 
 if __name__ == "__main__":
