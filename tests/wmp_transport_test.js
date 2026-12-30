@@ -460,8 +460,8 @@ assert.ok(settingsJs.includes('videoWindowPriority: false') &&
   engineApiCs.includes('public int VideoWindowPriorityEnabled;') &&
   engineApiHeader.includes('int32_t video_window_priority_enabled;') &&
   engineApi.includes('config->video_window_priority_enabled != 0 : 0') &&
-  esplusPlayer.includes('if (!__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))') &&
-  esplusPlayer.includes('Wayland video window remains foreground: video priority mode enabled') &&
+  esplusPlayer.includes('if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))') &&
+  esplusPlayer.includes('esplus_lower_window_before_first_video();') &&
   indexHtml.includes('id="videoWindowPrioritySwitch"') &&
   navigationJs.includes("'videoWindowPriorityBtn'") &&
   styleCss.includes('#videoWindowPriorityBtn') &&
@@ -470,37 +470,43 @@ assert.ok(settingsJs.includes('videoWindowPriority: false') &&
     Object.prototype.hasOwnProperty.call(locale, 'Enable video priority mode') &&
     Object.prototype.hasOwnProperty.call(locale, 'Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.')
   ),
-  'video-window priority must persist, reach the native startup configuration, suppress the delayed lower, and be exposed consistently in every locale');
-const revealMainStart = esplusPlayer.indexOf('static void *window_reveal_main(void *arg)');
-const revealMainEnd = esplusPlayer.indexOf('static void *window_lower_main(void *arg)', revealMainStart);
-const revealMain = esplusPlayer.slice(revealMainStart, revealMainEnd);
-assert.ok(revealMainStart >= 0 && revealMainEnd > revealMainStart &&
-  revealMain.includes('if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE) &&') &&
-  revealMain.includes('p_ecore_wl2_window_raise(s_win);') &&
-  revealMain.includes('p_ecore_wl2_window_activate(s_win);') &&
-  revealMain.indexOf('p_ecore_wl2_window_raise(s_win);') <
-    revealMain.indexOf('p_ecore_wl2_window_activate(s_win);'),
-  'reveal must activate the native window and raise it first only when video-window priority is enabled');
-const revealFunctionStart = esplusPlayer.indexOf('void esplus_reveal_window(void)');
-const revealFunctionEnd = esplusPlayer.indexOf('\nstruct win_req', revealFunctionStart);
-const revealFunction = sliceRequired(esplusPlayer, revealFunctionStart, revealFunctionEnd,
-  'native reveal function');
+  'video-window priority must persist, reach native startup configuration, and select whether the first-video lower barrier runs');
+const lowerHelperStart = esplusPlayer.indexOf('static void esplus_lower_window_before_first_video(void)');
+const lowerHelperEnd = esplusPlayer.indexOf('\nstatic void *window_raise_main', lowerHelperStart);
+const lowerHelper = sliceRequired(esplusPlayer, lowerHelperStart, lowerHelperEnd,
+  'first-video window-lower barrier');
+assert.ok(lowerHelper.includes('if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))') &&
+  lowerHelper.includes('s_window_lower_before_video_state == 1') &&
+  lowerHelper.includes('ecore_main_loop_thread_safe_call_sync(window_lower_main, NULL)') &&
+  lowerHelper.includes('s_window_lower_before_video_state = 2') &&
+  lowerHelper.includes('pthread_cond_broadcast(&s_state_cv)'),
+  'default mode must synchronously lower the window once, with concurrent video submitters held behind the barrier');
 const windowCreateStart = esplusPlayer.indexOf('static void *win_create_main(void *arg)');
 const windowCreateEnd = esplusPlayer.indexOf('static void *win_destroy_main(void *arg)', windowCreateStart);
 const windowCreate = sliceRequired(esplusPlayer, windowCreateStart, windowCreateEnd,
   'native window creation');
 const initialShowIndex = windowCreate.indexOf('ecore_wl2_window_show(s_win);');
-const initialLowerIndex = windowCreate.indexOf('ecore_wl2_window_lower(s_win);', initialShowIndex);
+const initialActivateIndex = windowCreate.indexOf('p_ecore_wl2_window_activate(s_win);', initialShowIndex);
 const initialFlushIndex = windowCreate.indexOf('ecore_wl2_display_flush(s_disp);', initialShowIndex);
+const initialSyncIndex = windowCreate.indexOf('ecore_wl2_display_sync(s_disp);', initialFlushIndex);
 const bindDisplayIndex = windowCreate.indexOf('wmp_esplus_adapter_set_ecore_display(');
-assert.ok(initialShowIndex >= 0 && initialLowerIndex > initialShowIndex &&
-  initialFlushIndex > initialLowerIndex && bindDisplayIndex > initialFlushIndex &&
-  windowCreate.includes('if (!__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))'),
-  'the default mode must lower the Wayland window immediately after show and before flushing/binding it to ESPlus');
-assert.ok(!revealFunction.includes('window_lower_main') &&
-  !revealFunction.includes('pthread_create') &&
-  !revealFunction.includes('nanosleep'),
-  'reveal must never lower the window or schedule a delayed lower');
+assert.ok(initialShowIndex >= 0 && initialActivateIndex > initialShowIndex &&
+  initialFlushIndex > initialActivateIndex && initialSyncIndex > initialFlushIndex &&
+  bindDisplayIndex > initialSyncIndex &&
+  !windowCreate.includes('ecore_wl2_window_lower(s_win);'),
+  'window creation must show and activate, flush/sync, then bind to ESPlus without lowering it');
+const lowerBeforeSubmitIndex = esplusPlayer.indexOf('esplus_lower_window_before_first_video();');
+const firstVideoSubmitIndex = esplusPlayer.indexOf('wmp_esplus_adapter_submit(&s_adapter, submit_packet);');
+const firstVideoStartIndex = esplusPlayer.indexOf('wmp_esplus_adapter_start(&s_adapter);');
+assert.ok(lowerBeforeSubmitIndex >= 0 && firstVideoSubmitIndex > lowerBeforeSubmitIndex &&
+  firstVideoStartIndex > lowerBeforeSubmitIndex,
+  'default-mode lower must complete before ESPlus start and before the first video packet is submitted');
+assert.ok(!esplusPlayer.includes('esplus_reveal_window') &&
+  !wasmIndexJs.includes('revealVideoWindow') &&
+  !wmpTransport.includes('revealVideoWindow') &&
+  !hostProtocol.includes('reveal_video_window') &&
+  !engineApi.includes('ml_engine_reveal_video_window'),
+  'the obsolete post-transition video-window reveal path must be removed');
 assert.ok(settingsJs.includes('function isVideoWindowPrioritySessionActive()') &&
   settingsJs.includes("window._activeStreamingEngine === 'ESPLUSPLAYER' && enabled") &&
   settingsJs.includes('return isInGame && window._streamConnectionEstablished === true &&') &&
