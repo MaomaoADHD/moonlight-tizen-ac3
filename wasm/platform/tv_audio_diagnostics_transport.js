@@ -198,7 +198,7 @@
     });
     return connectPromise;
   }
-  function query(expectedChannels) {
+  function query(expectedChannels, sessionToken) {
     return connect().then(function() {
       var id = String(++nextId);
       return new Promise(function(resolve, reject) {
@@ -225,6 +225,7 @@
             {key:'protocol', value:PROTOCOL},
             {key:'command', value:'query'},
             {key:'id', value:id},
+            {key:'sessionId', value:String(sessionToken || id)},
             {key:'expectedChannels', value:String(expectedChannels || 0)}
           ], localPort);
         } catch (error) {
