@@ -2306,8 +2306,11 @@ static void *window_reveal_main(void *arg)
 {
     (void)arg;
     if (s_win) {
-        /* Activate the native surface and flush it separately. The caller decides
-         * whether it stays foreground or is lowered afterward. */
+        /* Priority mode explicitly raises the native surface. Activation is
+         * always requested, regardless of the configured priority mode. */
+        if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE) &&
+            p_ecore_wl2_window_raise)
+            p_ecore_wl2_window_raise(s_win);
         if (p_ecore_wl2_window_activate)
             p_ecore_wl2_window_activate(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
