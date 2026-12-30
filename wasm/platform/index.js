@@ -6259,7 +6259,6 @@ function sortAppsForHost(host, appList) {
 }
 
 // The Apps view state is tracked in memory so background polling never needs a DOM visibility query.
-window._appsGridActive = false;
 
 // Handle layout elements when displaying the Apps view
 function showAppsMode(keepInteractionLocked, afterShown, deferPostTransitionActions, preserveLoadingSnackbar) {
