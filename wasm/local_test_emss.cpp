@@ -1245,11 +1245,11 @@ private:
                 prepareAudioRoute() && addVideoTrack() && openAndPlay();
             if (ok && !m_stopRequested.load()) {
                 ok = waitFor([this] {
-                    return m_events.tracks_ready() ||
+                    return m_events.tracks_accept_packets() ||
                         m_asyncFailure.load(std::memory_order_acquire);
                 }, kSetupTimeoutMs);
                 if (ok && (m_asyncFailure.load(std::memory_order_acquire) ||
-                           !m_events.tracks_ready()))
+                           !m_events.tracks_accept_packets()))
                     ok = false;
                 if (!ok && !m_stopRequested.load() &&
                     m_events.append_error_code() == 0 &&
