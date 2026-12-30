@@ -6915,14 +6915,8 @@ function showAppsWithCachedList(host) {
     if (!isCurrentOperation()) return Promise.resolve();
     activeCachedAppListConfirmation = null;
 
-    // Only a real differential render acquires this lock. The unchanged
-    // confirmation path therefore performs no DOM work when it completes.
-    if (cachedAppListConfirmationSequence === operation.sequence &&
-        window.api === host &&
-        window._appsGridActive === true &&
-        appListInteractionLocked) {
-      unlockAppListInteraction();
-    }
+    // Differential reconciliation owns and releases its own lock. The
+    // unchanged confirmation path therefore performs no DOM work on completion.
     return Promise.resolve();
   }
 
@@ -6958,7 +6952,7 @@ function showAppsWithCachedList(host) {
         if (!isCurrentOperation() || operation.appListRefreshSequence !== host._appListRefreshSequence) return;
         // The rendered snapshot is the comparison baseline. showApps updates the
         // fast cache itself if a real list change requires a differential render.
-        return reconcileVisibleAppGrid(host, freshAppList, true);
+        return reconcileVisibleAppGrid(host, freshAppList);
       }).catch(function(error) {
         // A failed confirmation must not discard the already visible cached list.
         console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not confirm the cached app list with Sunshine; keeping the cached grid visible:', error);
