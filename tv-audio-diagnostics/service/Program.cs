@@ -49,7 +49,7 @@ namespace MoonlightTvAudioDiagnosticsService
                     response.AddItem("type", "response");
                     response.AddItem("status", "ok");
                     response.AddItem("payload", payload);
-                    _port.SendMessage(response, WebAppId, remotePort);
+                    _port.Send(response, WebAppId, remotePort, true);
                 }
                 catch { }
             });
