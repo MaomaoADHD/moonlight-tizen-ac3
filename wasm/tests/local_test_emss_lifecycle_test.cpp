@@ -41,8 +41,8 @@ static void test_low_latency_play_opens_tracks_before_source_callback()
 {
     Events events;
     // Open() has been requested and Play() has been issued. In Low Latency
-    // mode each OnTrackOpen may arrive before OnSourceOpen; the feeder must
-    // wait for both track/session readiness and the source-open notification.
+    // mode each OnTrackOpen may arrive before OnSourceOpen; the feeder may
+    // start as soon as both tracks and their session IDs are ready.
     events.track_opened(false, true);
     events.session_changed(false, 11);
     events.track_opened(true, true);
