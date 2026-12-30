@@ -252,6 +252,8 @@ files:
   - EngineApi.cs
   - HostLog.cs
   - HostProtocol.cs
+  - TvAudioDiagnosticsService.cs
+  - TvAudioDiagnosticsNative.cs
   - SurroundUpmixFailureCoordinator.cs
   - SurroundUpmixPendingRequestDispatcher.cs
   - ManualLoader.cs
@@ -259,6 +261,7 @@ files:
   - tizen-manifest.xml
   - res/lib/libmlengine_legacy.so
   - res/lib/libmlengine_tizen10.so
+  - res/lib/libmoonlight_tv_audio_diagnostics.so
   - shared/res/WmpService.png
   - shared/res/local-test/LFE-SBR-video.h264
   - shared/res/local-test/LFE-SBR-audio.eac3
@@ -367,22 +370,22 @@ with zipfile.ZipFile(sys.argv[1]) as package:
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
     if configuration == "Release" and pdb_files:
         raise SystemExit("Release WMP TPK contains forbidden debug symbol files: " + ", ".join(pdb_files))
-    required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "shared/res/WmpService.png", "tizen-manifest.xml", "shared/res/local-test/LFE-SBR-video.h264", "shared/res/local-test/LFE-SBR-audio.eac3", "shared/res/local-test/LFE-SBR-audio.opus", "shared/res/local-test/LFE-SBR-video-index.json", "shared/res/local-test/LFE-SBR-eac3-index.json", "shared/res/local-test/LFE-SBR-opus-index.json"}
+    required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "res/lib/libmoonlight_tv_audio_diagnostics.so", "shared/res/WmpService.png", "tizen-manifest.xml", "shared/res/local-test/LFE-SBR-video.h264", "shared/res/local-test/LFE-SBR-audio.eac3", "shared/res/local-test/LFE-SBR-audio.opus", "shared/res/local-test/LFE-SBR-video-index.json", "shared/res/local-test/LFE-SBR-eac3-index.json", "shared/res/local-test/LFE-SBR-opus-index.json"}
     missing = sorted(required - names)
     if missing:
         raise SystemExit("WMP TPK is missing: " + ", ".join(missing))
-    nonempty = ["bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so"] + sorted(required - {"tizen-manifest.xml"})
+    nonempty = ["bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "res/lib/libmoonlight_tv_audio_diagnostics.so"] + sorted(required - {"tizen-manifest.xml"})
     if any(not package.read(name) for name in nonempty):
         raise SystemExit("WMP TPK contains an empty required managed, native, or shared resource")
     manifest = ET.fromstring(package.read("tizen-manifest.xml"))
     apps = [n for n in manifest.iter() if n.tag.endswith("service-application")]
     app_by_id = {app.get("appid"): app for app in apps}
-    expected_ids = {"MoonLightS.WmpService", "MoonLightS.WmpSupervisor"}
+    expected_ids = {"MoonLightS.WmpService", "MoonLightS.WmpSupervisor", "MoonLightS.TvAudioDiagnostics"}
     if manifest.get("package") != "MoonLightS" or manifest.get("api-version") != "5.0":
         raise SystemExit("WMP TPK must target Tizen 5.0 / API 5")
-    if len(apps) != 2 or set(app_by_id) != expected_ids:
+    if len(apps) != 3 or set(app_by_id) != expected_ids:
         raise SystemExit(
-            "WMP TPK must contain exactly the WMP service and its independent supervisor; "
+            "WMP TPK must contain exactly WMP, its supervisor and the independent TV diagnostics service; "
             f"found {sorted(app_by_id)!r}"
         )
     for app_id, app in app_by_id.items():
