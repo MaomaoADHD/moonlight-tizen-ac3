@@ -376,6 +376,7 @@ def main():
                 "MoonLightS.MoonlightAmbilight",
                 "MoonLightS.WmpService",
                 "MoonLightS.WmpSupervisor",
+                "MoonLightS.TvAudioDiagnostics",
             }
             require(
                 expected_services <= set(service_apps),
