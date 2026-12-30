@@ -364,6 +364,13 @@ namespace MoonlightWmpHost
 
         private static void Main(string[] args)
         {
+            try
+            {
+                string applicationId = Application.Current.ApplicationInfo.ApplicationId;
+                _isSupervisorProcess = applicationId == "MoonLightS.WmpSupervisor";
+                _isTvAudioDiagnosticsProcess = applicationId == "MoonLightS.TvAudioDiagnostics";
+            }
+            catch { }
             Lifecycle("main_enter", "process_start");
             AppDomain.CurrentDomain.ProcessExit += delegate(object sender, EventArgs eventArgs)
             {
