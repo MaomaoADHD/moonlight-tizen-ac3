@@ -453,6 +453,7 @@ assert.ok(settingsJs.includes('function isVideoWindowPrioritySessionActive()') &
   settingsJs.includes("acquire('stream-menu')") &&
   settingsJs.includes("acquire('snackbar')") &&
   settingsJs.includes('beginSnackbarVideoWindowTracking') &&
+  settingsJs.includes('releaseSnackbarVideoWindowIfIdle') &&
   settingsJs.includes("release('snackbar')") &&
   messagesJs.includes("acquire('stats')") &&
   messagesJs.includes("release('stats')") &&
