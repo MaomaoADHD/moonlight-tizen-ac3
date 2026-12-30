@@ -457,6 +457,16 @@ assert.ok(settingsJs.includes('videoWindowPriority: false') &&
     Object.prototype.hasOwnProperty.call(locale, 'Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.')
   ),
   'video-window priority must persist, reach the native startup configuration, suppress the delayed lower, and be exposed consistently in every locale');
+const revealMainStart = esplusPlayer.indexOf('static void *window_reveal_main(void *arg)');
+const revealMainEnd = esplusPlayer.indexOf('static void *window_lower_main(void *arg)', revealMainStart);
+const revealMain = esplusPlayer.slice(revealMainStart, revealMainEnd);
+assert.ok(revealMainStart >= 0 && revealMainEnd > revealMainStart &&
+  revealMain.includes('if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE) &&') &&
+  revealMain.includes('p_ecore_wl2_window_raise(s_win);') &&
+  revealMain.includes('p_ecore_wl2_window_activate(s_win);') &&
+  revealMain.indexOf('p_ecore_wl2_window_raise(s_win);') <
+    revealMain.indexOf('p_ecore_wl2_window_activate(s_win);'),
+  'initial reveal must always activate the native window and raise it first only when video-window priority is enabled');
 assert.ok(settingsJs.includes('function isVideoWindowPrioritySessionActive()') &&
   settingsJs.includes("window._activeStreamingEngine === 'ESPLUSPLAYER' && enabled") &&
   settingsJs.includes('return isInGame && window._streamConnectionEstablished === true &&') &&
