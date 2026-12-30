@@ -37,6 +37,24 @@ static void test_async_source_and_track_open_order()
     assert(events.session_id(true) == 22);
 }
 
+static void test_low_latency_play_opens_tracks_before_source_callback()
+{
+    Events events;
+    // Open() has been requested and Play() has been issued. In Low Latency
+    // mode each OnTrackOpen may arrive before OnSourceOpen; the feeder must
+    // wait for both track/session readiness and the source-open notification.
+    events.track_opened(false, true);
+    events.session_changed(false, 11);
+    events.track_opened(true, true);
+    events.session_changed(true, 22);
+    assert(!events.tracks_ready());
+
+    // Play() completion is deliberately not represented as a readiness
+    // prerequisite: OnTrackOpen/OnSourceOpen define packet acceptance.
+    events.source_opened();
+    assert(events.tracks_ready());
+}
+
 static void test_track_registration_waits_for_initial_source_closed()
 {
     Events events;
@@ -150,6 +168,7 @@ static void test_callbacks_racing_close()
 int main()
 {
     test_async_source_and_track_open_order();
+    test_low_latency_play_opens_tracks_before_source_callback();
     test_track_registration_waits_for_initial_source_closed();
     test_session_id_changes_are_observed();
     test_close_callback_is_a_teardown_barrier();
