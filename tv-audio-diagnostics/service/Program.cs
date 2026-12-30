@@ -1,5 +1,10 @@
 using System;
+using System.IO;
+using System.Text;
 using System.Threading;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using Tizen.Applications;
 using Tizen.Applications.Messages;
 using MoonlightTvAudioDiagnostics;
@@ -11,15 +16,98 @@ namespace MoonlightTvAudioDiagnosticsService
         private const string WebAppId = "MoonLightS.MoonlightWasm";
         private const string Protocol = "moonlight-tv-audio-diagnostics/1";
         private const string PortName = "MoonlightTvAudioDiagnosticsControl";
+        private const long MaxLogBytes = 2 * 1024 * 1024;
         private readonly object _gate = new object();
         private MessagePort _port;
+#if DEBUG
+        private static readonly object LogGate = new object();
+        private static string _logPath;
+        private static string _activeSession;
+#endif
+
+        [Conditional("DEBUG")]
+        private static void DebugLog(string message)
+        {
+#if DEBUG
+            string line = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
+                " pid=" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) +
+                " " + message + Environment.NewLine;
+            lock (LogGate)
+            {
+                try
+                {
+                    if (String.IsNullOrEmpty(_logPath))
+                        throw new InvalidOperationException("Diagnostic log path is not initialized");
+                    Directory.CreateDirectory(Path.GetDirectoryName(_logPath));
+                    FileInfo info = new FileInfo(_logPath);
+                    if (info.Exists && info.Length + Encoding.UTF8.GetByteCount(line) > MaxLogBytes)
+                        File.WriteAllText(_logPath,
+                            "=== Earlier diagnostic log truncated at 2 MiB ===" + Environment.NewLine,
+                            Encoding.UTF8);
+                    using (var stream = new FileStream(_logPath, FileMode.Append,
+                        FileAccess.Write, FileShare.Read))
+                    {
+                        byte[] bytes = Encoding.UTF8.GetBytes(line);
+                        stream.Write(bytes, 0, bytes.Length);
+                        stream.Flush();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("TV audio diagnostics persistent log write failed: " + ex);
+                }
+            }
+#endif
+        }
+
+        [Conditional("DEBUG")]
+        private static void BeginDebugSession(string sessionId, int channels)
+        {
+#if DEBUG
+            lock (LogGate)
+            {
+                try
+                {
+                    string dataDirectory = Application.Current.DirectoryInfo.Data;
+                    if (String.IsNullOrEmpty(dataDirectory))
+                        throw new InvalidOperationException("Tizen returned an empty application data directory");
+                    string directory = Path.Combine(dataDirectory, "audio-diagnostics");
+                    Directory.CreateDirectory(directory);
+                    _logPath = Path.Combine(directory, "audio-diag.log");
+                    _activeSession = sessionId;
+                    File.WriteAllText(_logPath,
+                        "=== TV audio diagnostics session " + sessionId +
+                        " utc=" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
+                        " pid=" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) +
+                        " expectedChannels=" + channels.ToString(CultureInfo.InvariantCulture) +
+                        " ===" + Environment.NewLine, Encoding.UTF8);
+                }
+                catch (Exception ex)
+                {
+                    _logPath = null;
+                    Log.Error("TV audio diagnostics persistent log initialization failed: " + ex);
+                }
+            }
+#endif
+        }
 
         protected override void OnCreate()
         {
             base.OnCreate();
-            _port = new MessagePort(PortName, true);
-            _port.MessageReceived += OnMessage;
-            _port.Listen();
+            DebugLog("service OnCreate entered");
+            try
+            {
+                _port = new MessagePort(PortName, true);
+                _port.MessageReceived += OnMessage;
+                _port.Listen();
+                DebugLog("control MessagePort listening name=" + PortName);
+            }
+            catch (Exception ex)
+            {
+                DebugLog("control MessagePort initialization failed: " + ex);
+                Log.Error("TV audio diagnostics MessagePort initialization failed: " + ex);
+                throw;
+            }
         }
 
         private static string Item(Bundle bundle, string key)
@@ -30,59 +118,115 @@ namespace MoonlightTvAudioDiagnosticsService
 
         private void OnMessage(object sender, MessageReceivedEventArgs e)
         {
-            if (e == null || e.Remote == null || e.Remote.Trusted != true ||
-                e.Remote.AppId != WebAppId) return;
+            if (e == null || e.Remote == null)
+            {
+                DebugLog("message rejected: missing remote metadata");
+                return;
+            }
+            if (e.Remote.Trusted != true || e.Remote.AppId != WebAppId)
+            {
+                DebugLog("message rejected: untrusted caller appId=" + e.Remote.AppId +
+                    " trusted=" + e.Remote.Trusted);
+                return;
+            }
 
             Bundle request = e.Message;
             string id = Item(request, "id");
+            string sessionId = Item(request, "sessionId");
             if (Item(request, "protocol") != Protocol ||
                 Item(request, "command") != "query" ||
-                String.IsNullOrEmpty(id)) return;
+                String.IsNullOrEmpty(id) || String.IsNullOrEmpty(sessionId))
+            {
+                DebugLog("message rejected: invalid protocol/command/request/session id=" + (id ?? "<null>"));
+                return;
+            }
 
             int channels;
             if (!Int32.TryParse(Item(request, "expectedChannels"), out channels) ||
                 (channels != 6 && channels != 8)) channels = 0;
             string remotePort = e.Remote.PortName;
-
-            ThreadPool.QueueUserWorkItem(delegate(object state)
+            lock (_gate)
             {
-                string payload = TvAudioDiagnosticsNative.QueryJson(channels);
-                try
+                if (_activeSession != sessionId)
+                    BeginDebugSession(sessionId, channels);
+            }
+            DebugLog("request accepted id=" + id + " session=" + sessionId +
+                " expectedChannels=" + channels + " remotePort=" + remotePort);
+
+            try
+            {
+                ThreadPool.QueueUserWorkItem(delegate(object state)
                 {
-                    var response = new Bundle();
-                    response.AddItem("protocol", Protocol);
-                    response.AddItem("id", id);
-                    response.AddItem("type", "response");
-                    response.AddItem("status", "ok");
-                    response.AddItem("payload", payload);
-                    lock (_gate)
+                    string payload, detail;
+                    bool nativeOk = TvAudioDiagnosticsNative.TryQueryJson(channels, out payload, out detail);
+                    DebugLog("native query " + (nativeOk ? "completed" : "failed") +
+                        " id=" + id + " session=" + sessionId + " detail=" + detail +
+                        " payload=" + payload);
+                    try
                     {
-                        if (_port != null) _port.Send(response, WebAppId, remotePort, true);
+                        var response = new Bundle();
+                        response.AddItem("protocol", Protocol);
+                        response.AddItem("id", id);
+                        response.AddItem("type", "response");
+                        response.AddItem("status", "ok");
+                        response.AddItem("payload", payload);
+                        lock (_gate)
+                        {
+                            if (_port == null)
+                                throw new InvalidOperationException("Control MessagePort is unavailable during response");
+                            _port.Send(response, WebAppId, remotePort, true);
+                        }
+                        DebugLog("response sent id=" + id + " session=" + sessionId +
+                            " nativeOk=" + nativeOk);
                     }
-                }
-                catch { }
-            });
+                    catch (Exception ex)
+                    {
+                        DebugLog("response send failed id=" + id + " session=" + sessionId + " error=" + ex);
+                        Log.Error("TV audio diagnostics response send failed: " + ex);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                DebugLog("native query worker scheduling failed id=" + id + " session=" + sessionId +
+                    " error=" + ex);
+                Log.Error("TV audio diagnostics worker scheduling failed: " + ex);
+            }
         }
 
         protected override void OnTerminate()
         {
+            DebugLog("service OnTerminate entered");
             lock (_gate)
             {
                 if (_port != null)
                 {
-                    try { _port.StopListening(); } catch { }
-                    try { _port.Dispose(); } catch { }
+                    try { _port.StopListening(); }
+                    catch (Exception ex) { DebugLog("MessagePort StopListening failed: " + ex); }
+                    try { _port.Dispose(); }
+                    catch (Exception ex) { DebugLog("MessagePort Dispose failed: " + ex); }
                     _port = null;
                 }
             }
+            DebugLog("service OnTerminate completed");
             base.OnTerminate();
         }
 
         private static void Main(string[] args)
         {
+            DebugLog("service Main entered");
             var app = new App();
-            app.Run(args);
-            app.Exit();
+            try
+            {
+                app.Run(args);
+                DebugLog("ServiceApplication.Run returned");
+            }
+            catch (Exception ex)
+            {
+                DebugLog("ServiceApplication.Run threw: " + ex);
+                Log.Error("TV audio diagnostics service terminated with exception: " + ex);
+                throw;
+            }
         }
     }
 }
