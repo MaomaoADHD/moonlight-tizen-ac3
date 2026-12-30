@@ -17,6 +17,7 @@ namespace MoonlightWmpHost
         private static bool _exitRequested;
         private static bool _persistentLifetime;
         private static bool _isSupervisorProcess;
+        private static bool _isTvAudioDiagnosticsProcess;
         private static readonly object EngineLoadGate = new object();
         private static string _loadedEngineVariant;
 
@@ -170,7 +171,15 @@ namespace MoonlightWmpHost
             base.OnCreate();
             string applicationId = Application.Current.ApplicationInfo.ApplicationId;
             _isSupervisorProcess = applicationId == "MoonLightS.WmpSupervisor";
+            _isTvAudioDiagnosticsProcess = applicationId == "MoonLightS.TvAudioDiagnostics";
             Lifecycle("on_create_enter", "service_application_started appId=" + applicationId);
+
+            if (_isTvAudioDiagnosticsProcess)
+            {
+                TvAudioDiagnosticsService.Start();
+                Lifecycle("tv_audio_diagnostics_service_ready", null);
+                return;
+            }
 
             if (_isSupervisorProcess)
             {
@@ -283,7 +292,7 @@ namespace MoonlightWmpHost
         protected override void OnAppControlReceived(AppControlReceivedEventArgs e)
         {
             base.OnAppControlReceived(e);
-            if (_isSupervisorProcess || e == null || e.ReceivedAppControl == null)
+            if (_isSupervisorProcess || _isTvAudioDiagnosticsProcess || e == null || e.ReceivedAppControl == null)
                 return;
 
             try
@@ -323,7 +332,12 @@ namespace MoonlightWmpHost
             Lifecycle("on_terminate_enter", "service_application_termination_callback");
             try
             {
-                if (_isSupervisorProcess)
+                if (_isTvAudioDiagnosticsProcess)
+                {
+                    TvAudioDiagnosticsService.Shutdown();
+                    Lifecycle("tv_audio_diagnostics_service_shutdown", null);
+                }
+                else if (_isSupervisorProcess)
                 {
                     WmpSupervisor.Shutdown();
                     Lifecycle("supervisor_shutdown_complete", null);
@@ -363,7 +377,7 @@ namespace MoonlightWmpHost
                 {
                     if (_isSupervisorProcess)
                         WmpSupervisor.ReportUnhandledProcessException(eventArgs.ExceptionObject);
-                    else
+                    else if (!_isTvAudioDiagnosticsProcess)
                         HostProtocol.ReportUnhandledProcessException(eventArgs.ExceptionObject);
                 }
                 catch (Exception reportError)
