@@ -269,8 +269,13 @@ print(f"TV diagnostics Tizen Core project manifest version synchronized to {vers
 PY
 test -s wmp/dotnet-host/lib/libmlengine_legacy.so
 test -s wmp/dotnet-host/lib/libmlengine_tizen10.so
-# Build the small shared reader in this package job; no workflow changes are required.
-bash tv-audio-diagnostics/native/build.sh
+# Native TV_SID call-level diagnostics are compiled into the shared reader
+# only for Debug packages. Release keeps the original silent implementation.
+if [[ "$DOTNET_BUILD_CONFIGURATION" == "Debug" ]]; then
+  DEBUG_DIAGNOSTICS=1 bash tv-audio-diagnostics/native/build.sh
+else
+  bash tv-audio-diagnostics/native/build.sh
+fi
 test -s tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so
 mkdir -p "$wmp_service_project/res/lib"
 cp wmp/dotnet-host/lib/libmlengine_legacy.so wmp/dotnet-host/lib/libmlengine_tizen10.so tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so "$wmp_service_project/res/lib/"
