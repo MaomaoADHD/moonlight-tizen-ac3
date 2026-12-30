@@ -87,8 +87,6 @@ void ml_engine_set_connection_warnings_enabled(int enabled);
 /* Select whether the WMP audio renderer may advertise optional AC-3/E-AC-3
  * passthrough during the next session's RTSP negotiation. */
 void ml_engine_set_dolby_passthrough_enabled(int enabled);
-/* Reveal the ESPlus Wayland video window after the startup transition is hidden. */
-void ml_engine_reveal_video_window(void);
 /* Raise/lower the ESPlus Wayland video window without changing its visibility. */
 void ml_engine_raise_video_window(void);
 void ml_engine_lower_video_window(void);
