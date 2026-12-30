@@ -4,7 +4,6 @@ using System.Text;
 using System.Threading;
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using Tizen.Applications;
 using Tizen.Applications.Messages;
 using MoonlightTvAudioDiagnostics;
