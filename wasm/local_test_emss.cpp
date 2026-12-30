@@ -1105,6 +1105,8 @@ private:
                 m_workerFinished.load(std::memory_order_acquire)) return;
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
+                if (generation != m_generation.load(std::memory_order_acquire) ||
+                    m_workerFinished.load(std::memory_order_acquire)) return;
                 m_openResult = static_cast<int>(result);
                 m_openDone = true;
                 if (result != OperationResult::kSuccess)
@@ -1134,6 +1136,8 @@ private:
                 m_workerFinished.load(std::memory_order_acquire)) return;
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
+                if (generation != m_generation.load(std::memory_order_acquire) ||
+                    m_workerFinished.load(std::memory_order_acquire)) return;
                 m_playResult = static_cast<int>(result);
                 m_playDone = true;
                 if (result != OperationResult::kSuccess)
