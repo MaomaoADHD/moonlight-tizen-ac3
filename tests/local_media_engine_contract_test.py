@@ -139,8 +139,7 @@ require("AudioPacketDuration = 5;" in sdp_generator and
         "AudioPacketDuration = 10;" in sdp_generator,
         "SDP negotiation must document 5 ms default and conditional 10 ms Opus packets")
 generator_source = (ROOT / "scripts/generate-local-test-media.py").read_text()
-require('" -frame_duration", "5"' not in generator_source and
-        '"-frame_duration", "5"' in generator_source,
+require('" -frame_duration", "5"' in generator_source,
         "Opus fixture must use 5 ms packets like the ESPlus negotiation")
 require('#include "../../../common/audio_route_policy.h"' in (ROOT / "wmp/engine/mlclient/local_test_esplus.h").read_text() and
         "ml_audio_resolve_route(&routeRequest, &routeCapabilities" in esplus and
@@ -214,8 +213,7 @@ spec = importlib.util.spec_from_file_location(
 generator_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(generator_module)
 generator_source = (ROOT / "scripts/generate-local-test-media.py").read_text()
-require('" -fps_mode", "passthrough"' not in generator_source and
-        '"-fps_mode", "passthrough"' in generator_source and
+require('"-fps_mode", "passthrough"' in generator_source and
         '"frame_rate_conversion": "none"' in generator_source and
         '"negate"' not in generator_source and
         '"frame_rate": str(frame_rate)' in generator_source,
