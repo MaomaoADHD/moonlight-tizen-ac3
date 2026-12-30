@@ -127,8 +127,15 @@
           nativeQueryPromise = Promise.resolve(request).then(function(response) {
             if (token !== sessionToken || finalized) return null;
             if (response && response.status === 'ok' &&
-                response.payload && typeof response.payload === 'object')
+                response.payload && typeof response.payload === 'object') {
               applyNativeDiagnostics(response.payload, token);
+            } else {
+              debugLog('native service returned an unusable response', {
+                sessionToken:token,
+                status:response && response.status,
+                hasPayload:!!(response && response.payload)
+              });
+            }
             finishRead(token);
             return nativeDiagnostics;
           }).catch(function(error) {
@@ -136,7 +143,10 @@
             finishRead(token);
             return null;
           });
-        } else finishRead(token);
+        } else {
+          debugLog('native transport returned no request', {sessionToken:token, engine:sessionEngine});
+          finishRead(token);
+        }
       }
     }
 
