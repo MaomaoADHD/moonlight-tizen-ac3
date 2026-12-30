@@ -26,6 +26,26 @@ namespace MoonlightTvAudioDiagnostics
             [MarshalAs(UnmanagedType.LPStr)] StringBuilder buffer,
             UIntPtr capacity, int expectedChannels);
 
+        private static bool EnsureLoaded()
+        {
+            if (_query != null) return true;
+            string assemblyDirectory = Path.GetDirectoryName(typeof(TvAudioDiagnosticsNative).Assembly.Location);
+            string[] candidates = {
+                Path.Combine(assemblyDirectory ?? String.Empty, "res", "lib", "libmoonlight_tv_audio_diagnostics.so"),
+                Path.Combine(assemblyDirectory ?? String.Empty, "..", "lib", "libmoonlight_tv_audio_diagnostics.so"),
+                Path.Combine(Application.Current.DirectoryInfo.Resource, "lib", "libmoonlight_tv_audio_diagnostics.so")
+            };
+            string path = Array.Find(candidates, File.Exists);
+            if (path == null) return false;
+            _library = dlopen(path, RTLD_NOW);
+            if (_library == IntPtr.Zero) return false;
+            IntPtr address = dlsym(_library, "moonlight_tv_audio_diagnostics_query_json");
+            if (address == IntPtr.Zero) return false;
+            _query = (QueryDelegate)Marshal.GetDelegateForFunctionPointer(address, typeof(QueryDelegate));
+            return true;
+        }
+
+#if DEBUG
         private static bool EnsureLoaded(out string detail)
         {
             detail = null;
@@ -58,6 +78,7 @@ namespace MoonlightTvAudioDiagnostics
             detail = "Loaded " + path;
             return true;
         }
+#endif
 
         public static string QueryJson(int expectedChannels)
         {
@@ -65,8 +86,7 @@ namespace MoonlightTvAudioDiagnostics
             {
                 try
                 {
-                    string detail;
-                    if (!EnsureLoaded(out detail)) return "{}";
+                    if (!EnsureLoaded()) return "{}";
                     var buffer = new StringBuilder(BufferCapacity);
                     if (_query(buffer, (UIntPtr)BufferCapacity, expectedChannels) == 0)
                         return "{}";
