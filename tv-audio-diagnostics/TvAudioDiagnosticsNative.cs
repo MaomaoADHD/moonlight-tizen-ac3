@@ -1,0 +1,64 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using Tizen.Applications;
+
+namespace MoonlightTvAudioDiagnostics
+{
+    // One managed loader for the shared native reader. Both WMP and the
+    // standalone EMSS diagnostic service call the same ELF implementation.
+    public static class TvAudioDiagnosticsNative
+    {
+        private const int RTLD_NOW = 2;
+        private const int BufferCapacity = 8192;
+        private static readonly object Gate = new object();
+        private static IntPtr _library;
+        private static QueryDelegate _query;
+
+        [DllImport("libdl.so.2", CharSet = CharSet.Ansi)]
+        private static extern IntPtr dlopen(string path, int flags);
+        [DllImport("libdl.so.2", CharSet = CharSet.Ansi)]
+        private static extern IntPtr dlsym(IntPtr handle, string symbol);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        private delegate int QueryDelegate(
+            [MarshalAs(UnmanagedType.LPStr)] StringBuilder buffer,
+            UIntPtr capacity, int expectedChannels);
+
+        private static bool EnsureLoaded()
+        {
+            if (_query != null) return true;
+            string assemblyDirectory = Path.GetDirectoryName(typeof(TvAudioDiagnosticsNative).Assembly.Location);
+            string[] candidates = {
+                Path.Combine(assemblyDirectory ?? String.Empty, "res", "lib", "libmoonlight_tv_audio_diagnostics.so"),
+                Path.Combine(assemblyDirectory ?? String.Empty, "..", "lib", "libmoonlight_tv_audio_diagnostics.so"),
+                Path.Combine(Application.Current.DirectoryInfo.Resource, "lib", "libmoonlight_tv_audio_diagnostics.so")
+            };
+            string path = Array.Find(candidates, File.Exists);
+            if (path == null) return false;
+            _library = dlopen(path, RTLD_NOW);
+            if (_library == IntPtr.Zero) return false;
+            IntPtr address = dlsym(_library, "moonlight_tv_audio_diagnostics_query_json");
+            if (address == IntPtr.Zero) return false;
+            _query = (QueryDelegate)Marshal.GetDelegateForFunctionPointer(address, typeof(QueryDelegate));
+            return true;
+        }
+
+        public static string QueryJson(int expectedChannels)
+        {
+            lock (Gate)
+            {
+                try
+                {
+                    if (!EnsureLoaded()) return "{}";
+                    var buffer = new StringBuilder(BufferCapacity);
+                    if (_query(buffer, (UIntPtr)BufferCapacity, expectedChannels) == 0)
+                        return "{}";
+                    return buffer.ToString();
+                }
+                catch { return "{}"; }
+            }
+        }
+    }
+}
