@@ -19,6 +19,10 @@ namespace MoonlightWmpHost
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int GetIntDelegate(out int value);
 
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        private delegate int VconfGetIntDelegate(
+            [MarshalAs(UnmanagedType.LPStr)] string key, out int value);
+
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate void AudioControlInjectDelegate();
 
@@ -49,6 +53,7 @@ namespace MoonlightWmpHost
         private static IntPtr _hdmiCecHandle = IntPtr.Zero;
         private static IntPtr _audioControlImplHandle = IntPtr.Zero;
         private static IntPtr _audioControlGlueHandle = IntPtr.Zero;
+        private static IntPtr _vconfHandle = IntPtr.Zero;
         private static bool _audioControlInjected;
 
         private static IntPtr OpenLibrary(ref IntPtr handle, string path)
@@ -188,6 +193,23 @@ namespace MoonlightWmpHost
             catch { value = -1; return false; }
         }
 
+        private static bool TryGetReceiverCecCodecSupport(out int value)
+        {
+            value = -1;
+            IntPtr handle = OpenLibrary(ref _vconfHandle, "/usr/lib/libvconf.so.0.3.1");
+            VconfGetIntDelegate getter = Resolve<VconfGetIntDelegate>(handle, "vconf_get_int");
+            if (getter == null) return false;
+            try
+            {
+                int raw;
+                int status = getter("memory/cec-service/receiver_cec_codec_support", out raw);
+                if (status != 0 || raw < 0 || raw > 3) return false;
+                value = raw;
+                return true;
+            }
+            catch { value = -1; return false; }
+        }
+
         private static bool TryGetSpdifOutFormat(out int format)
         {
             format = -1;
@@ -267,63 +289,26 @@ namespace MoonlightWmpHost
         public static string QueryJson(int expectedChannels)
         {
             int audioFormat, passThroughAvailable, earcEnabled, earcActive, arcReceiverConnected, speakerSelection;
-            int sidAudioOutOptical, sidOptical, sidAudioOut;
-            bool hasAudioFormat, hasPassThrough = false, hasEarcEnabled, hasEarcActive, hasArcReceiverConnected, hasSpeakerSelection;
-            bool hasSidAudioOutOptical, hasSidOptical, hasSidAudioOut;
-            int spdifOutFormat;
-            bool hasSpdifOutFormat;
+            int sidAudioOutOptical, sidOptical, sidAudioOut, receiverCecCodecSupport, spdifOutFormat;
+            bool hasAudioFormat, hasPassThrough, hasEarcEnabled, hasEarcActive;
+            bool hasArcReceiverConnected, hasSpeakerSelection, hasSidAudioOutOptical;
+            bool hasSidOptical, hasSidAudioOut, hasReceiverCecCodecSupport, hasSpdifOutFormat;
 
+            // Each getter is independent. A failed optional read only removes
+            // that signal; it never prevents the remaining sources being queried.
             lock (Gate)
             {
-                // Secure Audio Control reports the selected digital output
-                // format. This optional read is attempted first so it is still
-                // available when a conclusive AVOC PCM result skips auxiliaries.
                 hasSpdifOutFormat = TryGetSpdifOutFormat(out spdifOutFormat);
-
-                // AVOC is the first native source. If it independently proves
-                // PCM for a multichannel session, do not probe the other sources.
                 hasAudioFormat = TryGetAvocAudioFormat(out audioFormat);
-                passThroughAvailable = -1;
-                if (expectedChannels >= 6 && hasAudioFormat && audioFormat == 3)
-                {
-                    hasEarcEnabled = false;
-                    hasEarcActive = false;
-                    hasArcReceiverConnected = false;
-                    hasSpeakerSelection = false;
-                    hasSidAudioOutOptical = false;
-                    hasSidOptical = false;
-                    hasSidAudioOut = false;
-                    earcEnabled = earcActive = arcReceiverConnected = speakerSelection = -1;
-                    sidAudioOutOptical = sidOptical = sidAudioOut = -1;
-                }
-                else
-                {
-                    hasPassThrough = TryCheckPassThrough(out passThroughAvailable);
-
-                    if (expectedChannels >= 6 && hasAudioFormat && audioFormat == 7 &&
-                        hasPassThrough && passThroughAvailable == 0)
-                    {
-                        hasEarcEnabled = false;
-                        hasEarcActive = false;
-                        hasArcReceiverConnected = false;
-                        hasSpeakerSelection = false;
-                        hasSidAudioOutOptical = false;
-                        hasSidOptical = false;
-                        hasSidAudioOut = false;
-                        earcEnabled = earcActive = arcReceiverConnected = speakerSelection = -1;
-                        sidAudioOutOptical = sidOptical = sidAudioOut = -1;
-                    }
-                    else
-                    {
-                        hasEarcEnabled = TryGetAvocEarcEnabled(out earcEnabled);
-                        hasEarcActive = TryGetEarcLinkState(out earcActive);
-                        hasArcReceiverConnected = TryGetArcReceiverConnected(out arcReceiverConnected);
-                        hasSpeakerSelection = TryGetSpeakerSelection(out speakerSelection);
-                        hasSidAudioOutOptical = TryGetFmsBool("TV_SID_AUDIO_OUT_OPTICAL", out sidAudioOutOptical);
-                        hasSidOptical = TryGetFmsBool("TV_SID_OPTICAL", out sidOptical);
-                        hasSidAudioOut = TryGetFmsBool("TV_SID_AUDIO_OUT", out sidAudioOut);
-                    }
-                }
+                hasPassThrough = TryCheckPassThrough(out passThroughAvailable);
+                hasEarcEnabled = TryGetAvocEarcEnabled(out earcEnabled);
+                hasEarcActive = TryGetEarcLinkState(out earcActive);
+                hasArcReceiverConnected = TryGetArcReceiverConnected(out arcReceiverConnected);
+                hasSpeakerSelection = TryGetSpeakerSelection(out speakerSelection);
+                hasSidAudioOutOptical = TryGetFmsBool("TV_SID_AUDIO_OUT_OPTICAL", out sidAudioOutOptical);
+                hasSidOptical = TryGetFmsBool("TV_SID_OPTICAL", out sidOptical);
+                hasSidAudioOut = TryGetFmsBool("TV_SID_AUDIO_OUT", out sidAudioOut);
+                hasReceiverCecCodecSupport = TryGetReceiverCecCodecSupport(out receiverCecCodecSupport);
             }
 
             return "{"
@@ -337,9 +322,7 @@ namespace MoonlightWmpHost
                 + "\"tvSidAudioOutOptical\":" + BoolOrNull(hasSidAudioOutOptical, sidAudioOutOptical) + ","
                 + "\"tvSidOptical\":" + BoolOrNull(hasSidOptical, sidOptical) + ","
                 + "\"tvSidAudioOut\":" + BoolOrNull(hasSidAudioOut, sidAudioOut) + ","
-                // SpeakerSelection and optical feature keys are returned raw. The
-                // route enum is model/firmware-specific; do not infer optical selection
-                // until its value mapping is validated on the target TV.
+                + "\"receiverCecCodecSupport\":" + NumberOrNull(hasReceiverCecCodecSupport, receiverCecCodecSupport) + ","
                 + "\"opticalOutputSelected\":null"
                 + "}";
         }

@@ -2992,7 +2992,32 @@
     raiseVideoWindow: function() { return request('raise_video_window'); },
     lowerVideoWindow: function() { return request('lower_video_window'); },
     getTvAudioDiagnostics: function(expectedChannels) {
-      return request('get_tv_audio_diagnostics', {expectedChannels: expectedChannels});
+      if (connectionReady && (applicationLifetimeActive || sessionLifecycleActive))
+        return request('get_tv_audio_diagnostics', {expectedChannels: expectedChannels});
+      if (applicationLifetimeActive || sessionLifecycleActive)
+        return Promise.reject(makeError('the authorized native diagnostic lifecycle is disconnected'));
+
+      var applicationScoped;
+      try { applicationScoped = requiresNativeOnlyApplicationBackend(); }
+      catch (error) { return Promise.reject(error); }
+      if (applicationScoped)
+        return Promise.reject(makeError('the application-scoped native diagnostic host is not active'));
+
+      // Tizen 6+ can start a short-lived, read-only host for EMSS diagnostics.
+      // It is stopped after the snapshot and never starts ESPlus playback.
+      sessionLifecycleActive = true;
+      var query = connect(true, 'session-scoped').then(function() {
+        return request('ping');
+      }).then(function() {
+        return request('get_tv_audio_diagnostics', {expectedChannels: expectedChannels});
+      });
+      return query.then(function(response) {
+        return global.ESPlusPlayerTransport.abortPreparedStartup().then(function() { return response; });
+      }, function(error) {
+        return global.ESPlusPlayerTransport.abortPreparedStartup().catch(function() { return false; }).then(function() {
+          throw error;
+        });
+      });
     },
     startLocalTest: function(parameters) {
       return request('local_test_start', parameters || {});

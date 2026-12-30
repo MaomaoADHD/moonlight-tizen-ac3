@@ -72,7 +72,7 @@ function create(audioBackend, audioConfig, outputMode, options) {
   assert.strictEqual(r.api.audioStarted('ESPLUSPLAYER'),false);
   assert.strictEqual(r.api.audioStarted('EMSS',r.api.getSessionToken()),true);
   r.api.finalize(); r.runTimer(0);
-  assert.strictEqual(r.api.getState(),'UNKNOWN','late EMSS result ignored');
+  assert.strictEqual(r.api.getState(),'OK','late EMSS result ignored');
 
   // A delayed notification from a previous stream is rejected by its diagnostic token.
   r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal'});
@@ -87,63 +87,86 @@ function create(audioBackend, audioConfig, outputMode, options) {
 
   r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal',missingApi:true});
   r.api.audioStarted('EMSS',r.api.getSessionToken()); r.runTimer(0);
-  assert.strictEqual(r.api.getState(),'UNKNOWN');
+  assert.strictEqual(r.api.getState(),'OK');
   r=create('EMSS','51Surround','PCM',{engine:'EMSS',layout:'Normal',throwApi:true});
   r.api.audioStarted('EMSS',r.api.getSessionToken()); r.runTimer(0);
-  assert.strictEqual(r.api.getState(),'UNKNOWN');
+  assert.strictEqual(r.api.getState(),'OK');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
     avocAudioFormat:null,passThroughAvailable:false,opticalOutputSelected:true
   }});
-  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
-  assert.strictEqual(r.api.getState(),'UNKNOWN','null native fields are not evidence of compatibility');
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'OK','null native fields are not evidence of compatibility');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
     avocAudioFormat:8,spdifOutFormat:3
   }});
-  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'WRONG','effective SPDIF PCM overrides AVOC AUTO');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
     avocAudioFormat:3,spdifOutFormat:2
   }});
-  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'WRONG','AVOC PCM remains conclusive against favourable SPDIF evidence');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
     avocAudioFormat:8,spdifOutFormat:2
   }});
-  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'OK','effective AC-3 output confirms multichannel output');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
     avocAudioFormat:7,passThroughAvailable:false,spdifOutFormat:5
   }});
-  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'OK','effective DDPlus output overrides pass-through eligibility');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
     avocAudioFormat:null,spdifOutFormat:5
   }});
-  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'OK','SPDIF evidence remains useful when AVOC is unavailable');
 
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:3}});
   assert.strictEqual(r.nativeCalls(),0,'native query waits for audio acceptance');
-  r.api.audioStarted('ESPLUSPLAYER');
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0);
   await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.nativeCalls(),1);
   assert.strictEqual(r.api.getState(),'WRONG');
 
   r=create('EMSS','71Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:7,passThroughAvailable:false}});
-  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
-  assert.strictEqual(r.api.getState(),'WRONG');
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'OK','pass-through check alone is not negative evidence');
   r=create('EMSS','71Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:8,opticalOutputSelected:true}});
-  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'WRONG');
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:8}});
-  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
-  assert.strictEqual(r.api.getState(),'UNKNOWN','AUTO alone does not establish the active output format');
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'OK','AUTO alone does not establish the active output format');
+
+  r=create('EMSS','51Surround','DOLBY',{engine:'EMSS',layout:'Normal',nativePayload:{
+    avocAudioFormat:8,spdifOutFormat:2
+  }});
+  r.api.audioStarted('EMSS',r.api.getSessionToken());
+  r.runTimer(0);
+  await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.nativeCalls(),1,'EMSS must use the shared native diagnostic bridge');
+  assert.strictEqual(r.api.getState(),'OK','EMSS uses the same native evidence evaluator as WMP');
+
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
+    avocAudioFormat:3,spdifOutFormat:5
+  }});
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0);
+  await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'OK','direct compressed output outweighs AVOC PCM evidence');
+
+  r=create('EMSS','51Surround','PCM',{engine:'ESPLUSPLAYER',nativePayload:{
+    avocAudioFormat:8,spdifOutFormat:3
+  }});
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0);
+  await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'WRONG','SPDIF PCM remains negative despite a conflicting public mode');
 
   r=create('Disabled','71Surround','DOLBY',{engine:'ESPLUSPLAYER'});
   assert.strictEqual(r.state,'NOT_APPLICABLE');

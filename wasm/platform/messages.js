@@ -904,7 +904,7 @@ function renderTvAudioCompatibilityPresentation() {
   var channels = Number(window.tvAudioCompatibilityChannelCount) || 0;
   if (wrong && !window._tvAudioCompatibilitySnackbarShownForSession) {
     window._tvAudioCompatibilitySnackbarShownForSession = true;
-    if (typeof snackbarLogLong === 'function') snackbarLogLong(t('TV audio settings may not support surround sound'));
+    if (typeof snackbarLogLong === 'function') snackbarLogLong(t('A potential incompatibility with your TV\'s settings has been detected. Surround sound may not be available during streaming.'));
   }
   var warningPillName = channels >= 8 ? '71' : channels >= 6 ? '51' : null;
   var pills = document.querySelectorAll('#performance-stats .performance-stats-pill[data-pill="51"], #performance-stats .performance-stats-pill[data-pill="71"]');
