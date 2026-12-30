@@ -2447,6 +2447,7 @@ function refreshHosts() {
 
 // Handle layout elements when displaying the Hosts view
 function showHostsMode(deferAmbientBackgroundActivation) {
+  window._appsGridActive = false;
   stopDisabledSwitchAppearanceObserver();
   $('#background-layer').show();
   if (typeof setNavigationSoundEnabled === 'function') setNavigationSoundEnabled(navigationSoundPreferenceEnabled);
@@ -2780,6 +2781,7 @@ function regenerateAppImageThumbnails() {
 
 // Return to the Hosts grid with a short fade transition.
 function showHosts(onShown, suppressLoadingSnackbar) {
+  window._appsGridActive = false;
   cancelAppImageRegeneration();
   cancelActiveCachedAppListConfirmation();
   Navigation.stop();
@@ -4788,6 +4790,7 @@ function appSupportDialog() {
 
 // Handle layout elements when displaying the Settings view
 function showSettingsMode() {
+  window._appsGridActive = false;
   cancelAppImageRegeneration();
   startDisabledSwitchAppearanceObserver();
   $('#main-ui-layer').removeClass('waves-active');
@@ -6246,8 +6249,12 @@ function sortAppsForHost(host, appList) {
   return sortTitles(list, titleSortOrder);
 }
 
+// The Apps view state is tracked in memory so background polling never needs a DOM visibility query.
+window._appsGridActive = false;
+
 // Handle layout elements when displaying the Apps view
 function showAppsMode(keepInteractionLocked, afterShown, deferPostTransitionActions, preserveLoadingSnackbar) {
+  window._appsGridActive = true;
   stopDisabledSwitchAppearanceObserver();
   if (!deferPostTransitionActions) updateAmbientBackgroundActivation(true);
   console.log('%c[index.js, showAppsMode]', 'color: green;', 'Entering "Show Apps" mode.');
@@ -6526,7 +6533,10 @@ function showApps(host, options) {
               });
             }
           }
-          // Persist even an empty successful result so stale application names are discarded.
+          // Persist the empty result in both caches; no stale card may survive a successful empty response.
+          host._memCachedApplist = [];
+          host._lastRenderedApplist = [];
+          host._lastRenderedCurrentGame = Number(host.currentGame) || 0;
           cacheHostAppList(host, appList);
           updatePreviewData();
           console.warn('%c[index.js, showApps]', 'Warning: Your app list is empty. Please add some apps to your list!');
@@ -6761,7 +6771,9 @@ function showApps(host, options) {
 
         // Check all game containers for the current running app and apply CSS styling accordingly
         stylizeBoxArts(host, sortedAppList, options && options.differentialAppIds);
-        host._lastRenderedCurrentGame = host.currentGame;
+        // This snapshot describes the list that has actually reached the DOM, not merely the latest host response.
+        host._lastRenderedApplist = createRenderedAppListSnapshot(sortedAppList);
+        host._lastRenderedCurrentGame = Number(host.currentGame) || 0;
 
         // Enter Apps mode only after the non-empty grid has been reconciled.
         // Preserve any interaction lock until the caller completes navigation.
@@ -6901,7 +6913,7 @@ function showAppsWithCachedList(host) {
     return activeCachedAppListConfirmation === operation &&
       !operation.cancelled &&
       window.api === host &&
-      $('#game-grid').is(':visible');
+      window._appsGridActive === true;
   }
 
   function finishOperation() {
@@ -6931,7 +6943,7 @@ function showAppsWithCachedList(host) {
       if (activeCachedAppListConfirmation === null &&
           cachedAppListConfirmationSequence === operation.sequence &&
           window.api === host &&
-          $('#game-grid').is(':visible') &&
+          window._appsGridActive === true &&
           appListInteractionLocked) {
         unlockAppListInteraction();
       }
@@ -6957,6 +6969,9 @@ function showAppsWithCachedList(host) {
       if (!isCurrentOperation()) return;
 
       // Start /applist immediately; only the snackbar presentation is delayed.
+      // A newer refresh supersedes this result so out-of-order responses cannot roll the UI back.
+      operation.appListRefreshSequence = (host._appListRefreshSequence || 0) + 1;
+      host._appListRefreshSequence = operation.appListRefreshSequence;
       var request;
       try {
         request = Promise.resolve(host.getAppListWithCacheFlush(true));
@@ -7003,9 +7018,9 @@ function showAppsWithCachedList(host) {
         // The one-second threshold measures only the /applist request, not
         // subsequent differential rendering or artwork downloads.
         settleRequestTimer();
-        if (!isCurrentOperation()) return;
+        if (!isCurrentOperation() || operation.appListRefreshSequence !== host._appListRefreshSequence) return;
         return Promise.resolve(reconcileVisibleAppGrid(host, freshAppList, true)).then(function() {
-          if (isCurrentOperation()) {
+          if (isCurrentOperation() && operation.appListRefreshSequence === host._appListRefreshSequence) {
             // Keep the next fast cached presentation aligned with the active sort settings.
             host._memCachedApplist = sortAppsForHost(host, freshAppList);
           }
@@ -7027,68 +7042,81 @@ function showAppsWithCachedList(host) {
   });
 }
 
-// Reconcile a fresh /applist response with the currently visible Apps grid.
-// Identical lists do not touch the DOM, card nodes, or artwork cache.
-function reconcileVisibleAppGrid(host, freshAppList, keepInteractionLockedOnCompletion) {
-  if (!host || window.api !== host || !$('#game-grid').is(':visible') ||
-      !Array.isArray(freshAppList)) return;
+// Snapshot only the metadata that determines the visible app cards.
+// This is intentionally independent from _memCachedApplist, which is updated as
+// soon as a host response is received to keep the next Apps entry fast.
+function createRenderedAppListSnapshot(appList) {
+  return appList.map(function(app) {
+    return {id: app.id, title: String(app.title)};
+  });
+}
 
-  var previousList = Array.isArray(host._memCachedApplist) ? host._memCachedApplist : [];
+// Reconcile a fresh /applist response against the last app list actually rendered.
+// Identical list metadata and running state return before any DOM read or write.
+function reconcileVisibleAppGrid(host, freshAppList, keepInteractionLockedOnCompletion) {
+  if (!host || window.api !== host || !Array.isArray(freshAppList)) return;
+
+  var hasRenderedListSnapshot = Array.isArray(host._lastRenderedApplist);
+  var previousList = hasRenderedListSnapshot ? host._lastRenderedApplist : [];
   var previousById = Object.create(null);
   var nextById = Object.create(null);
   previousList.forEach(function(app) { previousById[String(app.id)] = app; });
   freshAppList.forEach(function(app) { nextById[String(app.id)] = app; });
 
   var changedIds = [];
-  var hasListChanges = false;
+  var hasListChanges = !hasRenderedListSnapshot;
   var previousCurrentGame = Number(host._lastRenderedCurrentGame) || 0;
   var currentGame = Number(host.currentGame) || 0;
   var runningGameChanged = previousCurrentGame !== currentGame;
 
-  // This confirmation compares host app-list metadata independently from the
-  // serverinfo currentGame state. The latter can change while /applist is identical.
-  previousList.forEach(function(app) {
-    var next = nextById[String(app.id)];
-    if (!next) {
-      hasListChanges = true;
-      changedIds.push(Number(app.id));
-    } else if (String(next.title) !== String(app.title)) {
-      hasListChanges = true;
-      changedIds.push(Number(app.id));
-    }
-  });
-  freshAppList.forEach(function(app) {
-    if (!previousById[String(app.id)]) {
-      hasListChanges = true;
-      changedIds.push(Number(app.id));
-    }
-  });
+  // An unknown rendered snapshot requires a full reconciliation, including an
+  // empty response that must remove any stale cards left by an earlier view.
+  if (!hasRenderedListSnapshot) {
+    freshAppList.forEach(function(app) { changedIds.push(Number(app.id)); });
+  } else {
+    previousList.forEach(function(app) {
+      var next = nextById[String(app.id)];
+      if (!next) {
+        hasListChanges = true;
+        changedIds.push(Number(app.id));
+      } else if (String(next.title) !== String(app.title)) {
+        hasListChanges = true;
+        changedIds.push(Number(app.id));
+      }
+    });
+    freshAppList.forEach(function(app) {
+      if (!previousById[String(app.id)]) {
+        hasListChanges = true;
+        changedIds.push(Number(app.id));
+      }
+    });
+  }
 
-  // A change in the running app affects at most two cards: the previously
-  // highlighted app and the newly highlighted app. Include both in a normal
-  // list reconciliation, or update only those cards when the list is identical.
+  // A running-app transition affects at most the previous and next app cards.
   if (runningGameChanged) {
     if (previousCurrentGame !== 0) changedIds.push(previousCurrentGame);
     if (currentGame !== 0) changedIds.push(currentGame);
   }
 
+  // The overwhelmingly common unchanged path is memory-only: no visibility
+  // query, DOM lookup, class/attribute write, node operation, or layout work.
+  if (!hasListChanges && !runningGameChanged) return Promise.resolve();
+
+  // The Apps view may have been left while the request was in flight. Check its
+  // in-memory lifecycle flag only after proving that a visual update is needed.
+  if (window.api !== host || window._appsGridActive !== true) return Promise.resolve();
+
   if (!hasListChanges) {
-    if (runningGameChanged) {
-      // Do not rebuild, lock, reorder, or repaint the grid for a status-only
-      // transition. stylizeBoxArts is idempotent and touches only these cards.
-      stylizeBoxArts(host, previousList, changedIds);
-      host._lastRenderedCurrentGame = currentGame;
-    }
-    // Identical app metadata and identical running state: absolutely no DOM work.
+    // Update only the two cards whose running state may have changed.
+    stylizeBoxArts(host, previousList, changedIds);
+    host._lastRenderedCurrentGame = currentGame;
     return Promise.resolve();
   }
 
-  // Commit the fresh list only after establishing that the selected view still
-  // belongs to this host. showApps() then reuses every unchanged card and image.
-  if (window.api !== host || !$('#game-grid').is(':visible')) return Promise.resolve();
-  host._memCachedApplist = freshAppList;
   lockAppListInteraction();
   return showApps(host, {
+    appListOverride: freshAppList,
+    forceRebuildAppGrid: !hasRenderedListSnapshot,
     suppressLoadingSnackbar: true,
     waitForArtworkCompletion: true,
     keepInteractionLocked: true,
