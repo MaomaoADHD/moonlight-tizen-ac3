@@ -98,6 +98,30 @@ function create(audioBackend, audioConfig, outputMode, options) {
   r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'UNKNOWN','null native fields are not evidence of compatibility');
 
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
+    avocAudioFormat:8,spdifOutFormat:3
+  }});
+  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'WRONG','effective SPDIF PCM overrides AVOC AUTO');
+
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
+    avocAudioFormat:8,spdifOutFormat:2
+  }});
+  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'OK','effective AC-3 output confirms multichannel output');
+
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
+    avocAudioFormat:7,passThroughAvailable:false,spdifOutFormat:5
+  }});
+  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'OK','effective DDPlus output overrides pass-through eligibility');
+
+  r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
+    avocAudioFormat:null,spdifOutFormat:5
+  }});
+  r.api.audioStarted('ESPLUSPLAYER'); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'OK','SPDIF evidence remains useful when AVOC is unavailable');
+
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:3}});
   assert.strictEqual(r.nativeCalls(),0,'native query waits for audio acceptance');
   r.api.audioStarted('ESPLUSPLAYER');
