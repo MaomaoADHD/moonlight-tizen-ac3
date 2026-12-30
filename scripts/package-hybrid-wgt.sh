@@ -809,7 +809,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         raise SystemExit("Final hybrid package identity/API floor changed")
     root_metadata = {
         "author": "Moonlight Tizen",
-        "description": "Native Moonlight Tizen services: WMP playback, process supervision and Ambilight.",
+        "description": "Native Moonlight Tizen services: WMP playback, process supervision, TV audio diagnostics and Ambilight.",
     }
     for tag, expected in root_metadata.items():
         node = manifest.find("{http://tizen.org/ns/packages}" + tag)
