@@ -359,10 +359,6 @@ static int start_connection(void) {
 }
 
 
-void ml_engine_reveal_video_window(void) {
-  esplus_reveal_window();
-}
-
 void ml_engine_raise_video_window(void) {
   esplus_raise_window();
 }
