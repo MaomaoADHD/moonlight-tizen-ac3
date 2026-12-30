@@ -489,7 +489,9 @@ assert.ok(lowerHelper.includes('if (__atomic_load_n(&s_video_window_priority_ena
   lowerHelper.includes('ecore_main_loop_thread_safe_call_sync(window_lower_before_first_video_main, NULL)') &&
   lowerHelper.includes('s_window_lower_before_video_state = 2') &&
   lowerHelper.includes('pthread_cond_broadcast(&s_state_cv)') &&
-  lowerHelper.includes('Wayland video window lowered and synchronized before first video packet'),
+  lowerHelper.includes('WINDOW_DIAG("before_first_video_window_lower")') &&
+  lowerHelper.includes('WINDOW_DIAG("after_first_video_window_lower")') &&
+  lowerHelper.includes('first-video lower unavailable; continuing with current stacking'),
   'default mode must synchronously lower the window once, with concurrent video submitters held behind the barrier');
 const windowCreateStart = esplusPlayer.indexOf('static void *win_create_main(void *arg)');
 const windowCreateEnd = esplusPlayer.indexOf('static void *win_destroy_main(void *arg)', windowCreateStart);
