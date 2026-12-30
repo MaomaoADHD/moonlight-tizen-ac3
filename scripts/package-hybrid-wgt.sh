@@ -83,6 +83,7 @@ workspace="$RUNNER_TEMP/tz-production-workspace"
 web_project="$workspace/MoonlightWeb"
 service_project="$workspace/AmbilightService/AmbilightService"
 wmp_service_project="$workspace/WmpService/WmpService"
+diagnostics_service_project="$workspace/TvAudioDiagnostics/TvAudioDiagnostics"
 mkdir -p "$workspace"
         
 package_base_web() {
@@ -181,7 +182,6 @@ cp wmp/dotnet-host/Program.cs \
    wmp/dotnet-host/SurroundUpmixFailureCoordinator.cs \
    wmp/dotnet-host/SurroundUpmixPendingRequestDispatcher.cs \
    wmp/dotnet-host/TvAudioNativeDiagnostics.cs \
-   wmp/dotnet-host/TvAudioDiagnosticsService.cs \
    tv-audio-diagnostics/TvAudioDiagnosticsNative.cs \
    wmp/dotnet-host/ManualLoader.cs \
    wmp/dotnet-host/WmpSupervisor.cs \
@@ -197,6 +197,23 @@ cp wmp/dotnet-host/tizen-manifest.xml "$wmp_service_project/tizen-manifest.xml"
 mkdir -p "$wmp_service_project/shared/res"
 cp res/icon.png "$wmp_service_project/shared/res/WmpService.png"
 test -s "$wmp_service_project/shared/res/WmpService.png"
+
+# Build the diagnostics bridge as a separate Tizen service application.
+run_tz "create-tv-audio-diagnostics-service" "$TIZEN_CORE_CLI" new -t TizenServiceApp -n TvAudioDiagnostics -T dotnet -p tv-samsung-6.0 -w "$workspace"
+mapfile -t diagnostics_project_metadata < <(find "$workspace/TvAudioDiagnostics" -type f -name tizen_dotnet_project.yaml -print)
+if (( ${#diagnostics_project_metadata[@]} != 1 )); then
+  echo "::error::Expected exactly one TV diagnostics Tizen Core project metadata file; found ${#diagnostics_project_metadata[@]}."
+  printf '%s\\n' "${diagnostics_project_metadata[@]}"
+  exit 1
+fi
+diagnostics_service_project="$(dirname "${diagnostics_project_metadata[0]}")"
+test -f "$diagnostics_service_project/tizen-manifest.xml"
+rm -f "$diagnostics_service_project/TvAudioDiagnostics_App.cs"
+cp tv-audio-diagnostics/service/Program.cs tv-audio-diagnostics/TvAudioDiagnosticsNative.cs "$diagnostics_service_project/"
+cp tv-audio-diagnostics/service/TvAudioDiagnostics.csproj "$diagnostics_service_project/TvAudioDiagnostics.csproj"
+cp tv-audio-diagnostics/service/tizen-manifest.xml "$diagnostics_service_project/tizen-manifest.xml"
+mkdir -p "$diagnostics_service_project/res/lib" "$diagnostics_service_project/shared/res"
+cp res/icon.png "$diagnostics_service_project/shared/res/TvAudioDiagnostics.png"
 
 # Stage the local-test media exactly once in the hybrid package's shared
 # resource directory. The web app and WMP service read this same package-level
@@ -242,6 +259,7 @@ bash tv-audio-diagnostics/native/build.sh
 test -s tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so
 mkdir -p "$wmp_service_project/res/lib"
 cp wmp/dotnet-host/lib/libmlengine_legacy.so wmp/dotnet-host/lib/libmlengine_tizen10.so tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so "$wmp_service_project/res/lib/"
+cp tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so "$diagnostics_service_project/res/lib/"
 cat > "$wmp_service_project/tizen_dotnet_project.yaml" <<YAML
 csproj_file: WmpService.csproj
 profile: tv-samsung
@@ -255,7 +273,6 @@ files:
   - HostLog.cs
   - HostProtocol.cs
   - TvAudioNativeDiagnostics.cs
-  - TvAudioDiagnosticsService.cs
   - TvAudioDiagnosticsNative.cs
   - SurroundUpmixFailureCoordinator.cs
   - SurroundUpmixPendingRequestDispatcher.cs
@@ -275,17 +292,35 @@ files:
 deps: []
 YAML
 
+cat > "$diagnostics_service_project/tizen_dotnet_project.yaml" <<YAML
+csproj_file: TvAudioDiagnostics.csproj
+profile: tv-samsung
+api_version: "5.0"
+build_type: $DOTNET_BUILD_CONFIGURATION
+signing_profile: Moonlight
+files:
+  - TvAudioDiagnostics.csproj
+  - Program.cs
+  - TvAudioDiagnosticsNative.cs
+  - tizen-manifest.xml
+  - res/lib/libmoonlight_tv_audio_diagnostics.so
+  - shared/res/TvAudioDiagnostics.png
+deps: []
+YAML
+
 run_tz "build-web-standalone" "$TIZEN_CORE_CLI" build -w "$web_project" -s Moonlight -b Release
 ambilight_dependency="$(realpath --relative-to="$web_project" "$service_project")"
 wmp_dependency="$(realpath --relative-to="$web_project" "$wmp_service_project")"
+diagnostics_dependency="$(realpath --relative-to="$web_project" "$diagnostics_service_project")"
 test -f "$service_project/tizen_dotnet_project.yaml"
 test -f "$wmp_service_project/tizen_dotnet_project.yaml"
-echo "Tizen Core dependencies: $ambilight_dependency,$wmp_dependency"
+test -f "$diagnostics_service_project/tizen_dotnet_project.yaml"
+echo "Tizen Core dependencies: $ambilight_dependency,$wmp_dependency,$diagnostics_dependency"
 
 # Capture both generated dependency projects immediately before add-deps.
 # This is diagnostic only: it does not modify either project.
 echo "::group::Tizen Core dependency project comparison"
-for project in "$service_project" "$wmp_service_project"; do
+for project in "$service_project" "$wmp_service_project" "$diagnostics_service_project"; do
   echo "===== PROJECT ROOT: $project ====="
   printf 'resolved='
   realpath "$project"
@@ -326,11 +361,15 @@ echo "::endgroup::"
 run_tz "build-ambilight-sdk-bootstrap" "$TIZEN_CORE_CLI" build -w "$service_project" -s Moonlight -b "$DOTNET_BUILD_CONFIGURATION"
 verify_tizen_api5_restore "$service_project" "Ambilight service"
 
-run_tz "add-service-dependencies" "$TIZEN_CORE_CLI" add-deps "$web_project" -d "$ambilight_dependency,$wmp_dependency"
+run_tz "add-service-dependencies" "$TIZEN_CORE_CLI" add-deps "$web_project" -d "$ambilight_dependency,$wmp_dependency,$diagnostics_dependency"
 run_tz "build-hybrid" "$TIZEN_CORE_CLI" build -w "$web_project" -s Moonlight -b Release
 
 # The hybrid Web build uses Release for its own configuration. Tizen Core may
 # consequently build WMP in Release despite the service project's build_type.
+# Build the standalone TV diagnostics service independently of the WMP project.
+run_tz "build-tv-audio-diagnostics-service" "$TIZEN_CORE_CLI" build -w "$diagnostics_service_project" -s Moonlight -b "$DOTNET_BUILD_CONFIGURATION"
+verify_tizen_api5_restore "$diagnostics_service_project" "TV audio diagnostics service"
+
 # Build WMP explicitly afterwards in the requested .NET configuration so the
 # TPK collected below always matches DOTNET_BUILD_CONFIGURATION.
 run_tz "build-wmp-service" "$TIZEN_CORE_CLI" build -w "$wmp_service_project" -s Moonlight -b "$DOTNET_BUILD_CONFIGURATION"
@@ -383,12 +422,12 @@ with zipfile.ZipFile(sys.argv[1]) as package:
     manifest = ET.fromstring(package.read("tizen-manifest.xml"))
     apps = [n for n in manifest.iter() if n.tag.endswith("service-application")]
     app_by_id = {app.get("appid"): app for app in apps}
-    expected_ids = {"MoonLightS.WmpService", "MoonLightS.WmpSupervisor", "MoonLightS.TvAudioDiagnostics"}
+    expected_ids = {"MoonLightS.WmpService", "MoonLightS.WmpSupervisor"}
     if manifest.get("package") != "MoonLightS" or manifest.get("api-version") != "5.0":
         raise SystemExit("WMP TPK must target Tizen 5.0 / API 5")
-    if len(apps) != 3 or set(app_by_id) != expected_ids:
+    if len(apps) != 2 or set(app_by_id) != expected_ids:
         raise SystemExit(
-            "WMP TPK must contain exactly WMP, its supervisor and the independent TV diagnostics service; "
+            "WMP TPK must contain exactly the WMP service and its independent supervisor; "
             f"found {sorted(app_by_id)!r}"
         )
     for app_id, app in app_by_id.items():
