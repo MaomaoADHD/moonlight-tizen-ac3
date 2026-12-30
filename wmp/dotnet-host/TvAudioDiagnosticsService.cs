@@ -57,7 +57,7 @@ namespace MoonlightWmpHost
             if (!Int32.TryParse(Item(request, "expectedChannels"), out channels) ||
                 (channels != 6 && channels != 8)) channels = 0;
             string remotePort = e.Remote.PortName;
-            ThreadPool.QueueUserWorkItem(delegate
+            ThreadPool.QueueUserWorkItem(delegate(object state)
             {
                 string payload = TvAudioDiagnosticsNative.QueryJson(channels);
                 try
