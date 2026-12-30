@@ -633,7 +633,7 @@ PY
   test -s "$project/bin/MoonlightTvAudioDiagnostics.dll"
 
   # 3. Keep the Web installation floor at Tizen 5.0 and explicitly
-  #    merge all three service-application declarations into the outer manifest.
+  #    merge all four service-application declarations into the outer manifest.
   #    Tizen Core embeds the referenced TPK payloads, but does not merge
   #    every referenced service application into this manifest.
   python3 scripts/normalize-hybrid-manifest.py "$project/tizen-manifest.xml" "$service_tpk" "$wmp_tpk" "$diagnostics_tpk"
@@ -797,10 +797,12 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         "MoonLightS.MoonlightAmbilight",
         "MoonLightS.WmpService",
         "MoonLightS.WmpSupervisor",
+        "MoonLightS.TvAudioDiagnostics",
     }
-    if len(service_app_nodes) != 3 or set(service_app_ids) != expected_service_ids:
+    if len(service_app_nodes) != 4 or set(service_app_ids) != expected_service_ids:
         raise SystemExit(
-            "Final hybrid manifest must declare Ambilight, WMP and its independent supervisor; "
+            "Final hybrid manifest must declare Ambilight, WMP, its independent supervisor "
+            "and the independent TV audio diagnostics service; "
             f"found {service_app_ids!r}"
         )
     if manifest.get("package") != "MoonLightS" or manifest.get("api-version") != "5.0":
@@ -947,7 +949,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
 
 
     print("Final signed hybrid WGT verified:")
-    print(f"  Expanded Ambilight and WMP .NET TPK payloads byte-for-byte preserved: {embedded_service_count} files.")
+    print(f"  Expanded Ambilight, WMP and TV audio diagnostics TPK payloads byte-for-byte preserved: {embedded_service_count} files.")
     print("  Author and distributor XML signatures are present and structurally valid.")
     print("  Moonlight Web payload and manifest are preserved; obsolete native splash assets are absent.")
 PY
