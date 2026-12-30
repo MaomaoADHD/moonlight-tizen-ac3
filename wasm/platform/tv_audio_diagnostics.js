@@ -12,6 +12,9 @@
   var nativeQueryPromise = null;
   var nativeDiagnostics = null;
   var sessionToken = 0;
+  var nativeSessionId = null;
+  var pendingAudioStartedSessionId = null;
+  var retiredNativeSessionIds = Object.create(null);
 
   function refreshPresentation() {
     try {
@@ -129,21 +132,67 @@
        (sessionEngine === 'EMSS' &&
         ['Normal', 'Back', '7_1', 'Discrete'].indexOf(sessionSpeakerLayout) !== -1));
     queryStarted = false;
+    if (nativeSessionId !== null)
+      retiredNativeSessionIds[String(nativeSessionId)] = true;
+    if (pendingAudioStartedSessionId !== null)
+      retiredNativeSessionIds[String(pendingAudioStartedSessionId)] = true;
     nativeQueryPromise = null;
     nativeDiagnostics = null;
+    nativeSessionId = null;
+    pendingAudioStartedSessionId = null;
     if (eligible) compatibilityState = 'PENDING';
     publishState();
     return compatibilityState;
   }
-  function audioStarted(engine) {
+  function startEmssDiagnosticsForSession(sessionId) {
+    if (sessionEngine !== 'EMSS' || sessionId !== nativeSessionId ||
+        !eligible || finalized || queryStarted || compatibilityState !== 'PENDING')
+      return false;
+    runEmssDiagnostics(sessionToken);
+    return true;
+  }
+  function setNativeSession(engine, sessionId) {
+    if (engine !== 'EMSS' || sessionEngine !== 'EMSS' || finalized) return false;
+    var id = Number(sessionId);
+    if (!isFinite(id) || Math.floor(id) !== id || id <= 0 ||
+        retiredNativeSessionIds[String(id)]) return false;
+    nativeSessionId = id;
+    if (pendingAudioStartedSessionId !== null) {
+      if (pendingAudioStartedSessionId === nativeSessionId) {
+        startEmssDiagnosticsForSession(nativeSessionId);
+      } else {
+        retiredNativeSessionIds[String(pendingAudioStartedSessionId)] = true;
+      }
+      pendingAudioStartedSessionId = null;
+    }
+    return true;
+  }
+  function audioStarted(engine, sessionId) {
     if (!eligible || finalized || queryStarted || engine !== sessionEngine ||
         compatibilityState !== 'PENDING') return false;
     var token = sessionToken;
-    if (sessionEngine === 'ESPLUSPLAYER') runNativeDiagnostics(token);
-    else if (sessionEngine === 'EMSS') runEmssDiagnostics(token);
-    return true;
+    if (sessionEngine === 'ESPLUSPLAYER') {
+      runNativeDiagnostics(token);
+      return true;
+    }
+    if (sessionEngine === 'EMSS') {
+      var id = Number(sessionId);
+      if (!isFinite(id) || Math.floor(id) !== id || id <= 0 ||
+          retiredNativeSessionIds[String(id)]) return false;
+      if (nativeSessionId === null) {
+        pendingAudioStartedSessionId = id;
+        return true;
+      }
+      if (id !== nativeSessionId) return false;
+      return startEmssDiagnosticsForSession(id);
+    }
+    return false;
   }
   function finalize() {
+    if (nativeSessionId !== null)
+      retiredNativeSessionIds[String(nativeSessionId)] = true;
+    if (pendingAudioStartedSessionId !== null)
+      retiredNativeSessionIds[String(pendingAudioStartedSessionId)] = true;
     finalized = true;
     if (compatibilityState === 'PENDING') compatibilityState = 'UNKNOWN';
     publishState();
@@ -158,6 +207,7 @@
   global.MoonlightTvAudioDiagnostics = {
     beginSession: beginSession,
     audioStarted: audioStarted,
+    setNativeSession: setNativeSession,
     finalize: finalize,
     getState: getState
   };

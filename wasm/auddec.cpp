@@ -313,7 +313,7 @@ static void NotifyAudioDiagnosticsStarted(uint64_t sessionId) {
   MAIN_THREAD_ASYNC_EM_ASM({
     if (window.MoonlightTvAudioDiagnostics &&
         typeof window.MoonlightTvAudioDiagnostics.audioStarted === 'function') {
-      window.MoonlightTvAudioDiagnostics.audioStarted('EMSS');
+      window.MoonlightTvAudioDiagnostics.audioStarted('EMSS', static_cast<int32_t>(sessionId));
     }
   });
 }

@@ -47,6 +47,15 @@ static constexpr TimeStamp kPacingSpinTime = 1ms;
 static constexpr TimeStamp kTimeWindow = 1s;
 static constexpr uint32_t kSampleRate = 48000;
 
+static void NotifyTvAudioNativeSession(samsung::wasm::SessionId sessionId) {
+  MAIN_THREAD_ASYNC_EM_ASM({
+    if (window.MoonlightTvAudioDiagnostics &&
+        typeof window.MoonlightTvAudioDiagnostics.setNativeSession === 'function') {
+      window.MoonlightTvAudioDiagnostics.setNativeSession('EMSS', $0);
+    }
+  }, static_cast<int32_t>(sessionId));
+}
+
 // Codec identifiers describe the ElementaryAudioTrack successfully registered with EMSS.
 static constexpr int kAudioTrackCodecUnknown = 0;
 static constexpr int kAudioTrackCodecPcm = 1;
@@ -536,6 +545,7 @@ void MoonlightInstance::AudioTrackListener::OnTrackOpen() {
       std::lock_guard<std::mutex> lock(m_Instance->m_Mutex);
       m_Instance->m_AudioSessionId.store(*sessionId, std::memory_order_release);
       m_Instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
+      NotifyTvAudioNativeSession(*sessionId);
     } else {
       ClLogMessage("Unable to read EMSS audio SessionId on track open (OperationResult=%d)\n",
         static_cast<int>(sessionId.operation_result));
@@ -614,6 +624,7 @@ void MoonlightInstance::AudioTrackListener::OnSessionIdChanged(samsung::wasm::Se
     m_Instance->m_AudioSessionId.store(new_session_id);
     m_Instance->m_AudioSessionIdKnown.store(true, std::memory_order_release);
   }
+  NotifyTvAudioNativeSession(new_session_id);
   if (m_Instance->m_AudioStarted.load(std::memory_order_acquire)) {
     m_Instance->RefreshAudioTrackContext();
   }
@@ -1420,6 +1431,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
           ClLogMessage("Unable to read initial EMSS audio SessionId (OperationResult=%d); awaiting OnSessionIdChanged\n",
             static_cast<int>(initialSessionId.operation_result));
         }
+      }
+      if (initialSessionId) {
+        NotifyTvAudioNativeSession(*initialSessionId);
       }
       const auto listenerResult = resources->track.SetListener(&resources->listener);
       if (!listenerResult) {
