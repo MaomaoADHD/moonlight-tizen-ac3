@@ -445,6 +445,19 @@ assert.ok(settingsJs.includes('videoWindowPriority: false') &&
     Object.prototype.hasOwnProperty.call(locale, 'Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.')
   ),
   'video-window priority must persist, reach the native startup configuration, suppress the delayed lower, and be exposed consistently in every locale');
+assert.ok(settingsJs.includes('function isVideoWindowPrioritySessionActive()') &&
+  settingsJs.includes("window._activeStreamingEngine === 'ESPLUSPLAYER' && enabled") &&
+  settingsJs.includes('return isInGame && window._activeStreamingEngine') &&
+  settingsJs.includes('window.moonlightVideoWindowOverlay.acquire') &&
+  settingsJs.includes("release('stream-menu')") &&
+  settingsJs.includes("acquire('stream-menu')") &&
+  settingsJs.includes("acquire('snackbar')") &&
+  settingsJs.includes('beginSnackbarVideoWindowTracking') &&
+  settingsJs.includes("release('snackbar')") &&
+  messagesJs.includes("acquire('stats')") &&
+  messagesJs.includes("release('stats')") &&
+  messagesJs.includes('performanceStatsStreamTerminated || !performanceStatsOverlayVisible'),
+  'video-window stacking messages must be gated by an active WMP stream with the persisted preference and held independently for the menu, statistics and snackbar visibility lifecycles');
 assert.ok(messagesJs.includes("audioSync: args[21] === true || args[21] === 1 || args[21] === 'true'") &&
   messagesJs.includes('videoSync: args[39] !== false') &&
   settingsJs.includes("(backend === 'EMSS' || streamingEngine === 'ESPLUSPLAYER') &&") &&
