@@ -113,6 +113,7 @@ function startESPlusPlayerSession(args, sessionId) {
     audioSync: args[21] === true || args[21] === 1 || args[21] === 'true',
     videoSync: args[39] !== false && args[39] !== 0 && args[39] !== 'false',
     legacyMode: args[40] === true || args[40] === 1 || args[40] === 'true',
+    videoWindowPriority: args[41] === true || args[41] === 1 || args[41] === 'true',
     audioPlaybackMode: args[35] || 'WMP_DIRECT',
     videoCodec: args[25],
     hdr: args[26],
