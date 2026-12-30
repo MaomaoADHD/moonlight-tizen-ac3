@@ -211,6 +211,12 @@
     return false;
   }
   function finalize() {
+    if (compatibilityState === 'PENDING' && queryStarted && pendingReads > 0) {
+      debugLog('session finalized while diagnostic reads were pending', {
+        sessionToken:sessionToken, engine:sessionEngine, pendingReads:pendingReads,
+        nativeRequestPending:!!nativeQueryPromise
+      });
+    }
     finalized = true;
     if (compatibilityState === 'PENDING') compatibilityState = 'OK';
     publishState();
