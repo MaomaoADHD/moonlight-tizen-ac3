@@ -537,7 +537,7 @@ NvHTTP.prototype = {
         if (this._pollCount === 0) updateMacAddress(this);
 
         // Refresh the selected host's app list periodically only while the Apps
-        // grid is actually visible. Host polling must not enumerate apps in Hosts mode.
+        // view is active. Host polling must not enumerate apps in Hosts mode.
         if (this._pollCount++ % 10 === 1 &&
             window.api === this && window._appsGridActive === true &&
             !this._backgroundAppListRefreshInProgress) {
