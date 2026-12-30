@@ -135,11 +135,18 @@ namespace MoonlightTvAudioDiagnosticsService
             string sessionId = Item(request, "sessionId");
             if (Item(request, "protocol") != Protocol ||
                 Item(request, "command") != "query" ||
-                String.IsNullOrEmpty(id) || String.IsNullOrEmpty(sessionId))
+                String.IsNullOrEmpty(id))
             {
-                DebugLog("message rejected: invalid protocol/command/request/session id=" + (id ?? "<null>"));
+                DebugLog("message rejected: invalid protocol/command/request id=" + (id ?? "<null>"));
                 return;
             }
+#if DEBUG
+            if (String.IsNullOrEmpty(sessionId))
+            {
+                DebugLog("message rejected: missing debug session id request=" + id);
+                return;
+            }
+#endif
 
             int channels;
             if (!Int32.TryParse(Item(request, "expectedChannels"), out channels) ||
