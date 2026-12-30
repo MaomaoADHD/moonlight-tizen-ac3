@@ -68,9 +68,12 @@ public:
     int append_error_code() const {
         return append_error_.load(std::memory_order_acquire);
     }
-    bool tracks_ready() const {
-        return source_is_open() && track_is_open(false) && track_is_open(true) &&
+    bool tracks_accept_packets() const {
+        return track_is_open(false) && track_is_open(true) &&
             session_is_ready(false) && session_is_ready(true);
+    }
+    bool tracks_ready() const {
+        return source_is_open() && tracks_accept_packets();
     }
 
 private:
