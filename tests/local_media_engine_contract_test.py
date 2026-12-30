@@ -82,9 +82,9 @@ require(emss_start.find("m_source->Open(") < emss_start.find("m_media->Play(") a
 require("return m_events.tracks_accept_packets()" in emss_worker and
         emss_worker.find("openAndPlay()") < emss_worker.find("return m_events.tracks_accept_packets()") <
         emss_worker.find("ml_local_test_feeder_start(&m_feeder, &config)"),
-        "EMSS feeder must start only after OnTrackOpen/source readiness, not after Play callback completion")
+        "EMSS feeder must start on OnTrackOpen readiness, not after Play callback completion")
 require("setError(\"media_play_failed\"" in emss and
-        "ml_local_test_feeder_stop(&m_feeder)" in body(emss, "auto playRequest = m_media->Play(", "if (!playRequest)"),
+        "stopFeederIfInitialized()" in body(emss, "auto playRequest = m_media->Play(", "if (!playRequest)"),
         "EMSS Play callback errors must be reported and interrupt an active feeder")
 require("pthread_create(&m_worker, nullptr, workerEntry, this)" in emss,
         "EMSS local test must create its own worker")
@@ -125,7 +125,7 @@ require("m_feeder.submit_result" in emss and
         "audio_packet_append_failed" in emss,
         "EMSS must report the original AppendPacketAsync result and identify its failing track")
 append_error = body(emss, "void setAppendError(", "bool waitFor(")
-require("ml_local_test_feeder_stop(&m_feeder)" in append_error,
+require("stopFeederIfInitialized()" in append_error,
         "asynchronous EMSS append errors must interrupt pending feeder waits")
 for forbidden in ("StartStream(", "StartSessionV2(", "LiStartConnection("):
     require(forbidden not in emss,
@@ -293,7 +293,7 @@ require(emss_poll.find("!self->m_events.source_is_closed()") <
         emss_poll.find("pthread_join(self->m_worker, nullptr)") <
         emss_poll.find("self->resetObjectsOnMainThread()"),
         "EMSS teardown must wait for source close, join worker, then release objects")
-require("ml_local_test_feeder_stop(&m_feeder)" in
+require("stopFeederIfInitialized()" in
         body(emss, "void setAppendError(", "bool waitFor("),
         "EMSS asynchronous append failure must stop the feeder")
 
