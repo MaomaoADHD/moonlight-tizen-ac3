@@ -89,6 +89,9 @@ void ml_engine_set_connection_warnings_enabled(int enabled);
 void ml_engine_set_dolby_passthrough_enabled(int enabled);
 /* Reveal the ESPlus Wayland video window after the startup transition is hidden. */
 void ml_engine_reveal_video_window(void);
+/* Raise/lower the ESPlus Wayland video window without changing its visibility. */
+void ml_engine_raise_video_window(void);
+void ml_engine_lower_video_window(void);
 /* Enable/disable the live performance-statistics sampling path. */
 void ml_engine_set_performance_stats_enabled(int enabled);
 
