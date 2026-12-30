@@ -10,10 +10,10 @@
 #define MAX_RTSP_RESPONSE_SIZE (1024 * 1024)
 
 #if defined(LC_DEBUG)
-#define WMP_NET_DIAG(format, ...) \
-    Limelog("[wmp-net-diag] " format "\n", ##__VA_ARGS__)
+#define NETWORK_DIAG(format, ...) \
+    Limelog("[network-diag] " format "\n", ##__VA_ARGS__)
 #else
-#define WMP_NET_DIAG(...) ((void)0)
+#define NETWORK_DIAG(...) ((void)0)
 #endif
 
 static int currentSeqNumber;
@@ -1467,7 +1467,7 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
         }
         pingPayloadHex[sizeof(VideoPingPayload.payload) * 2] = '\0';
         addrToUrlSafeString(&RemoteAddr, remoteIp, sizeof(remoteIp));
-        WMP_NET_DIAG("RTSP video SETUP accepted status=%d remote=%s rtsp_port=%u transport=%s server_port_parsed=%d video_port=%u ping_payload_present=%d ping_payload_len=%u ping_payload_hex=%s",
+        NETWORK_DIAG("RTSP video SETUP accepted status=%d remote=%s rtsp_port=%u transport=%s server_port_parsed=%d video_port=%u ping_payload_present=%d ping_payload_len=%u ping_payload_hex=%s",
                      response.message.response.statusCode,
                      remoteIp, (unsigned int)RtspPortNumber,
                      transportHeader != NULL ? transportHeader : "(missing)",
@@ -1564,7 +1564,7 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
             goto Exit;
         }
 
-        WMP_NET_DIAG("RTSP ANNOUNCE accepted status=%d",
+        NETWORK_DIAG("RTSP ANNOUNCE accepted status=%d",
                      response.message.response.statusCode);
 
         // The codec is active only when the server explicitly confirms the exact selection.
@@ -1637,7 +1637,7 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
             goto Exit;
         }
 
-        WMP_NET_DIAG("RTSP PLAY accepted status=%d target=/ video_port=%u",
+        NETWORK_DIAG("RTSP PLAY accepted status=%d target=/ video_port=%u",
                      response.message.response.statusCode,
                      (unsigned int)VideoPortNumber);
         freeMessage(&response);
