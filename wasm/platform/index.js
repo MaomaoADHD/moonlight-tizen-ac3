@@ -8677,7 +8677,7 @@ function startGame(host, appID, appDetails, startupContext) {
             streamSettings.audioPlaybackMode || 'EMSS_OPUS_HARDWARE',
             hostUsageStats,
             streamSettings.leftStickDeadzone, streamSettings.rightStickDeadzone, videoSync,
-            streamSettings.legacyMode
+            streamSettings.legacyMode, streamSettings.videoWindowPriority
           ]);
         }, async function(failedResumeApp) {
           await abortPreparedNativeService();
@@ -8761,7 +8761,7 @@ function startGame(host, appID, appDetails, startupContext) {
           streamSettings.audioPlaybackMode || 'EMSS_OPUS_HARDWARE',
           hostUsageStats,
           streamSettings.leftStickDeadzone, streamSettings.rightStickDeadzone, videoSync,
-          streamSettings.legacyMode
+          streamSettings.legacyMode, streamSettings.videoWindowPriority
         ]);
       }, async function(failedLaunchApp) {
         await abortPreparedNativeService();
