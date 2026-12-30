@@ -3017,13 +3017,22 @@ vm.runInNewContext(source, transportContext);
 
 
 
+
+
 // Background app-list reads must not touch the DOM when the rendered state is unchanged.
 (async function testAppListReconciliationFastPath() {
   const reconcileSource = extractSourceRange(
     wasmIndexJs,
     'function createRenderedAppListSnapshot(appList) {',
-    '\\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;',
+    '\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;',
     'app-list reconciliation implementation');
+  const pollStart = utilsJs.indexOf('pollServer: function(onComplete) {');
+  const pollEnd = utilsJs.indexOf('\n  },', pollStart);
+  const pollSource = sliceRequired(utilsJs, pollStart, pollEnd, 'pollServer implementation');
+  const cachedStart = wasmIndexJs.indexOf('function showAppsWithCachedList(host) {');
+  const cachedEnd = wasmIndexJs.indexOf('\n// Snapshot only the metadata', cachedStart);
+  const cachedConfirmationSource = sliceRequired(wasmIndexJs, cachedStart, cachedEnd, 'cached app-list confirmation');
+
   const host = {
     currentGame: 0,
     _lastRenderedCurrentGame: 0,
@@ -3031,8 +3040,9 @@ vm.runInNewContext(source, transportContext);
   };
   let domAccesses = 0;
   let locked = false;
+  let context;
   const testWindow = {api: host, _appsGridActive: true};
-  const context = {
+  context = {
     window: testWindow,
     Promise: Promise,
     Object: Object,
@@ -3043,11 +3053,11 @@ vm.runInNewContext(source, transportContext);
     appListInteractionLocked: false,
     $: function() { domAccesses++; throw new Error('unchanged reconciliation must not access the DOM'); },
     stylizeBoxArts: function() { throw new Error('unchanged reconciliation must not stylize cards'); },
-    lockAppListInteraction: function() { locked = true; },
-    unlockAppListInteraction: function() { locked = false; },
+    lockAppListInteraction: function() { locked = true; context.appListInteractionLocked = true; },
+    unlockAppListInteraction: function() { locked = false; context.appListInteractionLocked = false; },
     showApps: function() { throw new Error('unchanged reconciliation must not rebuild the grid'); }
   };
-  vm.runInNewContext(reconcileSource + '\\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;', context);
+  vm.runInNewContext(reconcileSource + '\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;', context);
   await testWindow.reconcileVisibleAppGrid(host, [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta'}]);
   assert.strictEqual(domAccesses, 0,
     'identical app-list and running state must not read or write the DOM');
@@ -3064,7 +3074,6 @@ vm.runInNewContext(source, transportContext);
     'the running-app snapshot must advance after the targeted card update');
 
   let renderedOptions = null;
-  context.lockAppListInteraction = function() { locked = true; };
   context.showApps = function(currentHost, options) {
     renderedOptions = options;
     currentHost._memCachedApplist = options.appListOverride.slice();
@@ -3084,11 +3093,11 @@ vm.runInNewContext(source, transportContext);
   assert.ok(!pollSource.includes("$('#game-grid').is(':visible')") &&
     pollSource.includes('window._appsGridActive === true'),
     'background app-list polling must use the in-memory Apps-view state instead of querying DOM visibility');
-  assert.ok(!cachedConfirmationSource.includes('
-  lockAppListInteraction();') &&
+  assert.ok(!cachedConfirmationSource.includes('\n  lockAppListInteraction();') &&
     !cachedConfirmationSource.includes('snackbarLogPersistent') &&
-    !cachedConfirmationSource.includes('sortAppsForHost'),
-    'cached confirmation must not lock, show a snackbar, or read sort controls when the host list is unchanged');
+    !cachedConfirmationSource.includes('sortAppsForHost') &&
+    !cachedConfirmationSource.includes("$('#game-grid').is(':visible')"),
+    'cached confirmation must not lock, show a snackbar, sort via DOM controls, or query DOM visibility');
 
   console.log('App-list reconciliation fast-path tests passed.');
 })().catch(error => {
