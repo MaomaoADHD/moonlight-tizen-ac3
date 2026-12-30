@@ -401,6 +401,7 @@ int ml_engine_get_audio_processing_route(void) {
 
 static ml_engine_surround_upmix_callback g_surround_upmix_callback;
 static ml_engine_surround_upmix_status_callback g_surround_upmix_status_callback;
+static ml_engine_audio_started_callback g_audio_started_callback;
 
 void ml_engine_set_surround_upmix_callback(ml_engine_surround_upmix_callback callback) {
   __atomic_store_n(&g_surround_upmix_callback, callback, __ATOMIC_RELEASE);
@@ -408,6 +409,16 @@ void ml_engine_set_surround_upmix_callback(ml_engine_surround_upmix_callback cal
 
 void ml_engine_set_surround_upmix_status_callback(ml_engine_surround_upmix_status_callback callback) {
   __atomic_store_n(&g_surround_upmix_status_callback, callback, __ATOMIC_RELEASE);
+}
+
+void ml_engine_set_audio_started_callback(ml_engine_audio_started_callback callback) {
+  __atomic_store_n(&g_audio_started_callback, callback, __ATOMIC_RELEASE);
+}
+
+void ml_engine_notify_audio_started(void) {
+  ml_engine_audio_started_callback callback =
+      __atomic_load_n(&g_audio_started_callback, __ATOMIC_ACQUIRE);
+  if (callback) callback();
 }
 
 void ml_engine_notify_surround_upmix_status(int status) {

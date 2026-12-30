@@ -257,6 +257,12 @@ namespace MoonlightWmpHost
         internal delegate void SetSurroundUpmixStatusCallbackFn(SurroundUpmixStatusCallbackFn callback);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate void AudioStartedCallbackFn();
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate void SetAudioStartedCallbackFn(AudioStartedCallbackFn callback);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int AudioQualityFn();
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -400,6 +406,9 @@ namespace MoonlightWmpHost
         private static readonly SurroundUpmixCallbackFn NativeSurroundUpmixCallback = HostProtocol.NativeSurroundUpmixCompleted;
         private static readonly SurroundUpmixStatusCallbackFn NativeSurroundUpmixStatusCallback =
             HostProtocol.NativeSurroundUpmixStatusChanged;
+        private static readonly AudioStartedCallbackFn NativeAudioStartedCallback =
+            HostProtocol.NativeAudioPlaybackStarted;
+        private readonly SetAudioStartedCallbackFn _setAudioStartedCallback;
         private readonly SetSurroundUpmixCallbackFn _setSurroundUpmixCallback;
         private readonly SetSurroundUpmixStatusCallbackFn _setSurroundUpmixStatusCallback;
         private readonly SetStageCallbackFn _setStageCallback;
@@ -415,6 +424,7 @@ namespace MoonlightWmpHost
             _setDiagnosticCallback(NativeDiagnosticCallback);
             _setSurroundUpmixCallback(NativeSurroundUpmixCallback);
             _setSurroundUpmixStatusCallback(NativeSurroundUpmixStatusCallback);
+            _setAudioStartedCallback(NativeAudioStartedCallback);
         }
 
         internal readonly RunningFn Running;
@@ -526,6 +536,8 @@ namespace MoonlightWmpHost
                 resolve, "ml_engine_set_surround_upmix_callback");
             _setSurroundUpmixStatusCallback = Bind<SetSurroundUpmixStatusCallbackFn>(
                 resolve, "ml_engine_set_surround_upmix_status_callback");
+            _setAudioStartedCallback = Bind<SetAudioStartedCallbackFn>(
+                resolve, "ml_engine_set_audio_started_callback");
             GetRequestedAudioQuality = Bind<AudioQualityFn>(
                 resolve, "ml_engine_get_requested_audio_quality");
             GetHostReportedAudioQuality = Bind<AudioQualityFn>(

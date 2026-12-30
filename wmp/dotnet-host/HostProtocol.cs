@@ -167,6 +167,36 @@ namespace MoonlightWmpHost
         private static readonly EngineApi.NetworkTestProgressFn NetworkTestProgressCallback =
             OnNetworkTestProgress;
 
+        internal static void NativeAudioPlaybackStarted()
+        {
+            // Invoked on the native audio-submit thread. Capture session identity and
+            // queue MessagePort delivery; no diagnostic query or UI work runs here.
+            string appId = _activeSessionAppId;
+            string remotePort = _activeSessionRemotePort;
+            uint sessionId = _activeSessionId;
+            if (String.IsNullOrEmpty(appId) || String.IsNullOrEmpty(remotePort) || sessionId == 0)
+                return;
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    lock (Gate)
+                    {
+                        if (_activeSessionId != sessionId ||
+                            _activeSessionAppId != appId ||
+                            _activeSessionRemotePort != remotePort)
+                            return;
+                    }
+                    Event(appId, remotePort, "tvAudioPlaybackStarted", null);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("WMP audio-start notification dispatch failed: " + ex.Message);
+                }
+            });
+        }
+
         internal static void NativeSurroundUpmixStatusChanged(int status)
         {
             // This native callback runs on the audio thread. Capture the volatile

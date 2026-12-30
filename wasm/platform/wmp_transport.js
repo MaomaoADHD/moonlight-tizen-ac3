@@ -868,6 +868,13 @@
     }
 
     if (message.type === 'event') {
+      if (message.event === 'tvAudioPlaybackStarted') {
+        if (typeof global.MoonlightTvAudioDiagnostics !== 'undefined' &&
+            typeof global.MoonlightTvAudioDiagnostics.audioStarted === 'function') {
+          global.MoonlightTvAudioDiagnostics.audioStarted('ESPLUSPLAYER');
+        }
+        return;
+      }
       if (String(message.event || '').indexOf('networkTestProgress:') === 0) {
         var networkTestToken = String(message.event).substring('networkTestProgress:'.length);
         if (typeof global.handleNetworkTestProgress === 'function')

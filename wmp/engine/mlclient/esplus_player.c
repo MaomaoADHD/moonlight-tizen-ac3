@@ -27,6 +27,8 @@
 
 #include "esplus_player.h"
 #include "esplus_idr_gate.h"
+
+extern void ml_engine_notify_audio_started(void);
 #include "Limelight.h"
 #include "esplus_stats.h"
 #include "mldiag.h"
@@ -419,6 +421,7 @@ static int s_prepare_failed, s_start_failed;
 static int s_start_tried, s_player_closing;
 static int s_start_submit_inflight;
 static int s_first_video_submit_logged, s_first_audio_submit_logged;
+static volatile int s_audio_started_diagnostic_notified;
 static int s_first_video_prestart_logged, s_first_audio_prestart_logged;
 static volatile int s_player_error;
 static int s_audio_enabled = 1;
@@ -2768,6 +2771,7 @@ int esplus_prepare(void)
         s_start_submit_inflight = 0;
         s_first_video_submit_logged = 0;
         s_first_audio_submit_logged = 0;
+        __atomic_store_n(&s_audio_started_diagnostic_notified, 0, __ATOMIC_RELEASE);
         s_first_video_prestart_logged = 0;
         s_first_audio_prestart_logged = 0;
         s_prepare_requested = 1;
@@ -3098,6 +3102,14 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
         }
     }
     pthread_mutex_unlock(&s_lock);
+
+    if (packet->type == WMP_ESPLUS_STREAM_AUDIO &&
+        result.status == WMP_ESPLUS_SUBMIT_SUCCESS &&
+        __atomic_load_n(&s_started, __ATOMIC_ACQUIRE) &&
+        !__atomic_exchange_n(&s_audio_started_diagnostic_notified, 1, __ATOMIC_ACQ_REL)) {
+        /* The host callback only queues notification work; never query diagnostics here. */
+        ml_engine_notify_audio_started();
+    }
 
     if (log_start_video_accepted)
         MLT_DIAG("ESPlus first video packet accepted; audio submission gate released pts_ns=%llu",
