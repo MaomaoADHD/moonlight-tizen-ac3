@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns="http://tizen.org/ns/packages" api-version="5.0"
+          package="MoonLightS" version="0.1.0">
+    <profile name="tv"/>
+    <service-application appid="MoonLightS.TvAudioDiagnostics"
+                        exec="MoonlightTvAudioDiagnostics.dll"
+                        type="dotnet" api-version="5" multiple="false"
+                        nodisplay="true" taskmanage="false"
+                        on-boot="false" auto-restart="false">
+        <label>Moonlight TV audio diagnostics</label>
+        <metadata key="http://samsung.com/tv/metadata/background.execution.support" value="true"/>
+        <background-category value="background-network"/>
+    </service-application>
+    <privileges>
+        <privilege>http://tizen.org/privilege/appmanager.launch</privilege>
+    </privileges>
+</manifest>
