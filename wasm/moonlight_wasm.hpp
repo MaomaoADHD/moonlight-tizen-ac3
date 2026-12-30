@@ -274,13 +274,12 @@ class MoonlightInstance {
   class AudioTrackListener
     : public samsung::wasm::ElementaryMediaTrackListener {
   public:
-    AudioTrackListener(MoonlightInstance* instance, uint32_t diagnosticSessionToken);
+    AudioTrackListener(MoonlightInstance* instance);
     void OnTrackOpen() override;
     void OnTrackClosed(EmssTrackCloseReason reason) override;
     void OnSessionIdChanged(samsung::wasm::SessionId new_session_id) override;
   private:
     MoonlightInstance* m_Instance;
-    const uint32_t m_DiagnosticSessionToken;
   };
   class VideoTrackListener
     : public samsung::wasm::ElementaryMediaTrackListener {
@@ -455,7 +454,7 @@ class MoonlightInstance {
         std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> sourceValue,
         uint32_t diagnosticSessionTokenValue)
       : source(std::move(sourceValue)),
-        listener(instance, diagnosticSessionTokenValue),
+        listener(instance),
         diagnosticSessionToken(diagnosticSessionTokenValue) {}
     // Destruction order is track, listener, then source.
     std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> source;
