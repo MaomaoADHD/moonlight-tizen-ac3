@@ -368,7 +368,7 @@ static bool AppendAudioPacket(
         : std::shared_ptr<AudioEmssTrackContext>{};
     if (oldest.owner.get() != owner.get() || oldest.track != track ||
         oldest.packet.session_id != packet.session_id ||
-        oldest.generation != lease.Generation() ||
+        oldest.diagnosticsIdentity.generation != lease.Generation() ||
         !oldestContext || oldestContext != context || !oldestContext->IsValid()) {
       ClearAudioRetryQueueLocked();
     }
