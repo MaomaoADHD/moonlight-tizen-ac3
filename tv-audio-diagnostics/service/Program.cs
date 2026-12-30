@@ -29,7 +29,7 @@ namespace MoonlightTvAudioDiagnosticsService
         private static void DebugError(string message)
         {
 #if DEBUG
-            Log.Error(message);
+            Tizen.Log.Error("TV_AUDIO_DIAGNOSTICS", message);
 #endif
         }
 
@@ -265,7 +265,6 @@ namespace MoonlightTvAudioDiagnosticsService
 
         private static void Main(string[] args)
         {
-            DebugLog("service Main entered");
             var app = new App();
             try
             {
