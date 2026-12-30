@@ -74,7 +74,7 @@ require("return m_events.source_is_closed();" in emss_worker and
         'setError("source_attach_timeout")' in emss_worker,
         "EMSS must wait for the initial SetSrc kClosed callback before registering tracks")
 
-const emss_start = body(emss, "bool openAndPlay() {", "static int submitPacket(")
+emss_start = body(emss, "bool openAndPlay() {", "static int submitPacket(")
 require(emss_start.find("m_source->Open(") < emss_start.find("m_media->Play(") and
         "waitFor(" not in emss_start and
         "media_play_timeout" not in emss_start,
@@ -139,7 +139,8 @@ require("AudioPacketDuration = 5;" in sdp_generator and
         "AudioPacketDuration = 10;" in sdp_generator,
         "SDP negotiation must document 5 ms default and conditional 10 ms Opus packets")
 generator_source = (ROOT / "scripts/generate-local-test-media.py").read_text()
-require('"-frame_duration", "5"' in generator_source,
+require('" -frame_duration", "5"' not in generator_source and
+        '"-frame_duration", "5"' in generator_source,
         "Opus fixture must use 5 ms packets like the ESPlus negotiation")
 require('#include "../../../common/audio_route_policy.h"' in (ROOT / "wmp/engine/mlclient/local_test_esplus.h").read_text() and
         "ml_audio_resolve_route(&routeRequest, &routeCapabilities" in esplus and
@@ -213,7 +214,8 @@ spec = importlib.util.spec_from_file_location(
 generator_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(generator_module)
 generator_source = (ROOT / "scripts/generate-local-test-media.py").read_text()
-require('"-fps_mode", "passthrough"' in generator_source and
+require('" -fps_mode", "passthrough"' not in generator_source and
+        '"-fps_mode", "passthrough"' in generator_source and
         '"frame_rate_conversion": "none"' in generator_source and
         '"negate"' not in generator_source and
         '"frame_rate": str(frame_rate)' in generator_source,
@@ -262,8 +264,6 @@ require("pthread_cond_timedwait(" in feeder and
         "feeder stop must interrupt timestamp waits")
 require("pthread_equal(pthread_self(), thread)" in feeder,
         "feeder must reject self-join")
-
-
 
 # Callback-driven lifecycle and failure-path coverage. These are deliberately
 # source-contract checks: the Samsung EMSS SDK is not part of this repository,
@@ -319,7 +319,6 @@ require("WMP_ESPLUS_SUBMIT_BACKPRESSURE" in esplus and
 require("native_packet.pts_ns" in esplus and
         "native_packet.duration_ns" in esplus,
         "ESPlus must preserve packet PTS and duration in its native packet ABI")
-
 
 # The production EMSS listeners and the mock harness share this event state.
 emss_events = (ROOT / "wasm/local_test_emss_lifecycle.h").read_text()
@@ -390,7 +389,6 @@ require('src="platform/local_test_assets.js"' in html,
         "the shared local-test loader must be loaded by the WebApp")
 require("res/wgt/static/res/LFE-SBR-" not in asset_bridge,
         "the local-test loader must not use a private duplicate of shared assets")
-
 
 # The ESPlus local-test shell must be sized to the mapped video destination,
 # not the physical Wayland output. Its origin stays at (0,0), and the
