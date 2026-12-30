@@ -2,7 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARM_CC="${ARM_CC:-/opt/wmp-tizen-deps/toolchain/data/tools/arm-linux-gnueabi-gcc-6.2/bin/arm-linux-gnueabi-gcc}"
-SYSROOT="${SYSROOT:-/opt/wmp-tizen-deps/sysroot}"
+SYSROOT="${SYSROOT:-${WMP_DEPS:-/opt/wmp-tizen50-deps}/sysroot}"
 test -x "$ARM_CC"
 test -d "$SYSROOT"
 OUTPUT="${OUTPUT:-$ROOT/tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so}"
