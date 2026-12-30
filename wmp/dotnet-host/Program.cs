@@ -364,6 +364,7 @@ namespace MoonlightWmpHost
 
         private static void Main(string[] args)
         {
+            _instance = new App();
             try
             {
                 string applicationId = Application.Current.ApplicationInfo.ApplicationId;
@@ -395,7 +396,6 @@ namespace MoonlightWmpHost
                 }
             };
 
-            _instance = new App();
             Lifecycle("run_enter", "ServiceApplication.Run");
             try
             {
