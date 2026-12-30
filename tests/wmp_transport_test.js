@@ -829,6 +829,21 @@ assert.ok(statsTransitionHandler.includes('window.setTimeout(function()') &&
   !statsTransitionHandler.includes('performanceStatsRequestTimer') &&
   !statsTransitionHandler.includes('performanceStatsRevealNotBefore'),
   'automatic statistics collection must be requested one second after the transition is hidden');
+const startupTransitionHandler = sliceRequired(wasmIndexJs,
+  wasmIndexJs.indexOf('function scheduleStreamTransitionHideAfterVideoReady()'),
+  wasmIndexJs.indexOf('function resetStreamEncryptionStatus()'),
+  "startup transition handler");
+assert.ok(startupTransitionHandler.includes('window._streamTransitionHiddenForSession = true;') &&
+  !startupTransitionHandler.includes('MoonlightTvAudioDiagnostics.finalize') &&
+  startupTransitionHandler.includes('onPerformanceStatsStreamTransitionHidden()') &&
+  startupTransitionHandler.includes('restoreEmssVideoFocus();'),
+  'hiding the startup transition must preserve its UI synchronization without finalizing asynchronous TV audio diagnostics');
+const streamTerminationHelper = sliceRequired(messagesJs,
+  messagesJs.indexOf('function hidePerformanceStatsForStreamTermination()'),
+  messagesJs.indexOf('function revealPerformanceStatsOverlayWhenReady()'),
+  "stream termination helper");
+assert.ok(streamTerminationHelper.includes('MoonlightTvAudioDiagnostics.finalize()'),
+  'TV audio diagnostics must still be finalized when actual stream termination begins');
 const statsLayoutInitializer = sliceRequired(messagesJs, messagesJs.indexOf('function initializePerformanceStatsLayout()'), messagesJs.indexOf('function renderPerformanceStatsText('), "statistics layout initializer");
 const statsLayoutHandler = sliceRequired(messagesJs, messagesJs.indexOf("msg.indexOf('StatsLayoutMsg: ') === 0"), messagesJs.indexOf("msg.indexOf('StatsSessionInfoMsg: ') === 0"), "statistics layout message handler");
 assert.ok(statsLayoutInitializer.includes('ensurePerformanceStatsOverlayElements()') &&
