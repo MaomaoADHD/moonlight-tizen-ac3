@@ -447,7 +447,7 @@ assert.ok(settingsJs.includes('videoWindowPriority: false') &&
   'video-window priority must persist, reach the native startup configuration, suppress the delayed lower, and be exposed consistently in every locale');
 assert.ok(settingsJs.includes('function isVideoWindowPrioritySessionActive()') &&
   settingsJs.includes("window._activeStreamingEngine === 'ESPLUSPLAYER' && enabled") &&
-  settingsJs.includes('return isInGame && window._activeStreamingEngine') &&
+  settingsJs.includes('return isInGame && window._streamConnectionEstablished === true &&') &&
   settingsJs.includes('window.moonlightVideoWindowOverlay.acquire') &&
   settingsJs.includes("release('stream-menu')") &&
   settingsJs.includes("acquire('stream-menu')") &&
