@@ -2163,30 +2163,6 @@ namespace MoonlightWmpHost
             }
         }
 
-        private static void RevealVideoWindow(string appId, string remotePort, string id)
-        {
-            EngineApi engine = _engine;
-            if (engine == null)
-            {
-                Respond(appId, remotePort, id, "error",
-                    "{\"error\":\"native_engine_unavailable\"}");
-                return;
-            }
-
-            try
-            {
-                engine.RevealVideoWindow();
-                Respond(appId, remotePort, id, "ok", "{\"scheduled\":true}");
-            }
-            catch (Exception ex)
-            {
-                Log.Error("WMP video-window reveal failed: " + ex.Message);
-                Respond(appId, remotePort, id, "error",
-                    "{\"error\":\"video_window_reveal_failed\",\"message\":" +
-                    JsonQuote(ex.Message) + "}");
-            }
-        }
-
         private static void ChangeVideoWindowStack(string appId, string remotePort, string id, bool raise)
         {
             EngineApi engine = _engine;
