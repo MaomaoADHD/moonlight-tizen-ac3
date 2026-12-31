@@ -223,23 +223,95 @@ try {
         });
         document.getElementById('restoreDefaultsBtn').style.display = '';
         document.getElementById('goBackBtn').style.display = '';
+
+        // Keep Original applied (and checked), but place navigation focus on
+        // Black & Orange without changing the active theme.
+        if (typeof window.applyColorTheme === 'function') {
+          window.applyColorTheme('original');
+        }
+        const themeSelector = document.getElementById('themeSelector');
+        if (themeSelector) {
+          if (typeof window.focusElement === 'function') {
+            window.focusElement(themeSelector);
+          } else {
+            themeSelector.focus();
+          }
+          if (typeof window.setFocusedColorTheme === 'function') {
+            window.setFocusedColorTheme('black-orange');
+          }
+        }
       });
     }
 
     if (name === 'gamepad') {
-      await page.evaluate(() => {
+      const gamepadDiagnostics = await page.evaluate(() => {
         document.getElementById('settings-list').style.display = 'none';
         document.getElementById('game-grid').style.display = 'none';
         const gamepadButton = document.getElementById('gamepadTestBtn');
-        gamepadButton.hidden = false;
-        gamepadButton.style.display = '';
-        gamepadButton.click();
-      });
-      await page.waitForFunction(() => {
+        if (gamepadButton) {
+          gamepadButton.hidden = false;
+          gamepadButton.style.display = '';
+          gamepadButton.click();
+        }
+
+        let gamepads = [];
+        let gamepadReadError = null;
+        try {
+          gamepads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+        } catch (error) {
+          gamepadReadError = String(error && error.message ? error.message : error);
+        }
         const dialog = document.getElementById('gamepadTestDialog');
-        const arrow = document.getElementById('gamepadTestLeftStickArrow');
-        return !!dialog && dialog.open && !!arrow && arrow.getAttribute('opacity') === '1';
+        const svg = dialog && dialog.querySelector('#gamepadTestSvg');
+        const arrow = dialog && dialog.querySelector('#gamepadTestLeftStickArrow');
+        const activeButton = dialog && dialog.querySelector('#gamepadTestA.gamepad-test-active');
+        const state = window.gamepadTestDialogState;
+        const arrowPath = arrow ? arrow.getAttribute('d') || '' : '';
+        return {
+          gamepadApi: typeof navigator.getGamepads,
+          gamepadReadError,
+          gamepads: gamepads.map((pad) => pad && ({
+            id: pad.id,
+            index: pad.index,
+            connected: pad.connected,
+            axes: Array.from(pad.axes || []),
+            buttonCount: (pad.buttons || []).length,
+            firstButtonPressed: !!(pad.buttons && pad.buttons[0] && pad.buttons[0].pressed)
+          })),
+          testButtonExists: !!gamepadButton,
+          testButtonHidden: !!(gamepadButton && gamepadButton.hidden),
+          dialogExists: !!dialog,
+          dialogOpen: !!(dialog && dialog.open),
+          dialogVisible: !!(dialog && getComputedStyle(dialog).display !== 'none' &&
+            getComputedStyle(dialog).visibility !== 'hidden'),
+          svgExists: !!svg,
+          svgLabel: svg ? svg.getAttribute('aria-label') : null,
+          svgNamespace: svg ? svg.namespaceURI : null,
+          activeFaceButton: !!activeButton,
+          arrowExists: !!arrow,
+          arrowOpacity: arrow ? arrow.getAttribute('opacity') : null,
+          arrowPath,
+          arrowPathHasLine: /L\\s+\\d/.test(arrowPath),
+          state: state ? {
+            controllerType: state.controllerType,
+            gamepadIndex: state.gamepadIndex,
+            axes: Array.from(state.axes || [])
+          } : null
+        };
       });
+
+      const gamepadReady = gamepadDiagnostics.dialogOpen &&
+        gamepadDiagnostics.svgExists &&
+        /PlayStation/.test(gamepadDiagnostics.svgLabel || '') &&
+        gamepadDiagnostics.activeFaceButton &&
+        gamepadDiagnostics.arrowOpacity === '1' &&
+        gamepadDiagnostics.arrowPathHasLine;
+      if (!gamepadReady) {
+        throw new Error(
+          'Gamepad screenshot setup failed; runtime diagnostics: ' +
+          JSON.stringify(gamepadDiagnostics)
+        );
+      }
     }
 
     if (name === 'hosts') {
@@ -1102,11 +1174,13 @@ try {
       if (name === 'audio') {
         const dialog = document.getElementById('localAudioTestDialog');
         const playButton = document.getElementById('localAudioTestPlay');
-        const playFocused = !!playButton && playButton.classList.contains('hovered') &&
-          document.activeElement === playButton;
+        const playHighlighted = !!playButton && playButton.classList.contains('hovered');
+        const playHasDomFocus = !!playButton && document.activeElement === playButton;
+        const playFocused = playHighlighted && playHasDomFocus;
         return { ok: !!dialog && dialog.open && visible(dialog) && playFocused,
-          detail: 'local sound test dialog open; Play focused and highlighted ' +
-            (playFocused ? 'yes' : 'no') };
+          detail: 'local sound test dialog open; Play DOM focus ' +
+            (playHasDomFocus ? 'yes' : 'no') + '; highlighted ' +
+            (playHighlighted ? 'yes' : 'no') };
       }
       if (name === 'gamepad') {
         const dialog = document.getElementById('gamepadTestDialog');
