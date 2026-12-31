@@ -866,11 +866,11 @@ try {
           clipRect.right <= viewportRect.right;
         // Only the first carousel page must be inside the clip. Later cards
         // intentionally extend beyond it and are revealed by carousel paging.
-        const firstPageCards = cards.filter((card) => {
+        const firstPageCards = clipRect ? cards.filter((card) => {
           const rect = card.getBoundingClientRect();
           return rect.width > 0 && rect.left >= clipRect.left - 1 &&
             rect.right <= clipRect.right + 1;
-        });
+        }) : [];
         const viewportStyle = viewport && getComputedStyle(viewport);
         const horizontalPadding = viewportStyle
           ? (parseFloat(viewportStyle.paddingLeft) || 0) +
