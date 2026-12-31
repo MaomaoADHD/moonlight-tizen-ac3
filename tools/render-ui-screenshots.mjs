@@ -1075,6 +1075,9 @@ try {
           dialog.querySelectorAll('button.stream-menu-option').length >= 10;
       });
 
+      // Let the production Navigation.enter() focus timer finish before
+      // moving the screenshot's selected item to the stats option.
+      await page.waitForTimeout(150);
       await page.evaluate(() => {
         const dialog = document.getElementById('streamMenuDialog');
         const target = document.getElementById('streamMenuToggleStats');
