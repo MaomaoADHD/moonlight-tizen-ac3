@@ -40,42 +40,54 @@ if (!['original', 'black-orange', 'graphite-red', 'forest', 'midnight-violet'].i
   throw new Error('Unknown theme: ' + theme);
 }
 
-const games = [
-  ['Cyberpunk 2077', 1091500],
-  ['The Witcher 3: Wild Hunt', 292030],
-  ['Forza Horizon 5', 1551360],
-  ['Red Dead Redemption 2', 1174180],
-  ['Baldur’s Gate 3', 1086940],
-  ['Elden Ring', 1245620],
-  ['Grand Theft Auto V', 271590],
-  ['Sekiro: Shadows Die Twice', 814380],
-  ['Hogwarts Legacy', 990080],
-  ['Resident Evil 4', 2050650],
-  ['God of War', 1593500],
-  ['Horizon Zero Dawn', 1151640],
-  ['Marvel’s Spider-Man Remastered', 1817070],
-  ['Starfield', 1716740],
-  ['Apex Legends', 1172470],
-  ['Destiny 2', 1085660],
-  ['Rust', 252490],
-  ['Dota 2', 570],
-  ['Lethal Company', 1966720],
-  ['No Man’s Sky', 275850],
-  ['Death Stranding', 1190460],
-  ['Control Ultimate Edition', 870780],
-  ['DOOM Eternal', 782330],
-  ['Hades', 1145360],
-  ['Hollow Knight', 367520],
-  ['Metro Exodus', 412020],
-  ['Assassin’s Creed Valhalla', 2208920],
-  ['The Last of Us Part I', 1888930],
-  ['Final Fantasy VII Remake', 1462040],
-  ['Bioshock Infinite', 8870]
-].map(([title, appId]) => ({
+const steamGame = (title, appId) => ({
   title,
   image: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/' +
     appId + '/library_600x900_2x.jpg'
-}));
+});
+const games = [
+  {
+    title: 'Desktop',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Ubuntu_24.04_LTS_default_desktop_-_English.png'
+  },
+  steamGame('The Witcher 3: Wild Hunt', 292030),
+  steamGame('Forza Horizon 5', 1551360),
+  {
+    title: 'Retrobat',
+    image: 'https://www.retrobat.org/wp-content/uploads/2026/04/retrobat_wizard.webp'
+  },
+  steamGame('Red Dead Redemption 2', 1174180),
+  steamGame('Baldur’s Gate 3', 1086940),
+  steamGame('Elden Ring', 1245620),
+  steamGame('Grand Theft Auto V', 271590),
+  steamGame('Sekiro: Shadows Die Twice', 814380),
+  steamGame('Hogwarts Legacy', 990080),
+  steamGame('Resident Evil 4', 2050650),
+  steamGame('God of War', 1593500),
+  steamGame('Horizon Zero Dawn', 1151640),
+  steamGame('Marvel’s Spider-Man Remastered', 1817070),
+  steamGame('Starfield', 1716740),
+  steamGame('Apex Legends', 1172470),
+  steamGame('Destiny 2', 1085660),
+  steamGame('Rust', 252490),
+  steamGame('Dota 2', 570),
+  steamGame('Lethal Company', 1966720),
+  steamGame('No Man’s Sky', 275850),
+  steamGame('Death Stranding', 1190460),
+  steamGame('Control Ultimate Edition', 870780),
+  steamGame('DOOM Eternal', 782330),
+  steamGame('Hades', 1145360),
+  steamGame('Hollow Knight', 367520),
+  steamGame('Metro Exodus', 412020),
+  steamGame('Assassin’s Creed Valhalla', 2208920),
+  steamGame('The Last of Us Part I', 1888930),
+  steamGame('Final Fantasy VII Remake', 1462040),
+  steamGame('Bioshock Infinite', 8870),
+  steamGame('Castlevania - Lords of Shadow UE', 234080),
+  steamGame('Prince of Persia The Forgotten Sands', 33320),
+  steamGame('Rise of the Tomb Raider', 391220),
+  steamGame('Sine Mora EX', 606730)
+];
 
 const gameplayImage =
   'https://cdn.mos.cms.futurecdn.net/svbGAeLJbFtivVbjYfXqrK.jpg';
@@ -220,6 +232,7 @@ try {
           card.setAttribute('role', 'link');
           card.setAttribute('tabindex', '0');
           card.setAttribute('aria-label', host.name);
+          if (host.uid === 'demo-online') card.classList.add('hovered');
 
           const cell = document.createElement('div');
           cell.id = 'host-' + host.uid;
@@ -307,8 +320,6 @@ try {
           card.setAttribute('role', 'link');
           card.setAttribute('tabindex', '0');
           card.setAttribute('aria-label', game.title);
-          if (index === 0) card.classList.add('current-game-active', 'hovered');
-
           const cell = document.createElement('div');
           cell.id = 'game-' + (index + 1);
           cell.className = 'mdl-card__title mdl-card--expand';
@@ -329,6 +340,18 @@ try {
           card.appendChild(image);
           grid.appendChild(card);
         });
+
+        // Select the third card in the second rendered row, independent of
+        // the number of columns produced by the production flex layout.
+        const cards = Array.from(grid.querySelectorAll(':scope > .game-container'));
+        const rowOffsets = Array.from(new Set(cards.map((card) => card.offsetTop))).sort((a, b) => a - b);
+        const secondRowCards = rowOffsets.length >= 2
+          ? cards.filter((card) => card.offsetTop === rowOffsets[1])
+          : [];
+        const selectedRunningCard = secondRowCards[2];
+        if (selectedRunningCard) {
+          selectedRunningCard.classList.add('current-game-active', 'hovered');
+        }
 
         document.getElementById('header-title').textContent = 'Apps in Gaming PC · Living Room';
         document.getElementById('main-header').style.display = '';
@@ -967,11 +990,26 @@ try {
         const dimensionsValid = cards.length >= 25 && cards.every((card) =>
           Math.abs(card.offsetWidth - 215) <= 2 &&
           Math.abs(card.offsetHeight - 275) <= 1);
-        const active = cards.some((card) => card.classList.contains('current-game-active') &&
-          card.classList.contains('hovered'));
-        return { ok: dimensionsValid && visibleCards.length >= 12 && active,
+        const rowOffsets = Array.from(new Set(cards.map((card) => card.offsetTop))).sort((a, b) => a - b);
+        const secondRowCards = rowOffsets.length >= 2
+          ? cards.filter((card) => card.offsetTop === rowOffsets[1])
+          : [];
+        const selectedRunningCard = secondRowCards[2];
+        const active = !!selectedRunningCard &&
+          selectedRunningCard.classList.contains('current-game-active') &&
+          selectedRunningCard.classList.contains('hovered') &&
+          selectedRunningCard.classList.contains('game-container');
+        const firstTitle = cards[0]?.querySelector('.game-title')?.textContent.trim();
+        const fourthTitle = cards[3]?.querySelector('.game-title')?.textContent.trim();
+        const titles = cards.map((card) => card.querySelector('.game-title')?.textContent.trim());
+        const catalogueValid = firstTitle === 'Desktop' && fourthTitle === 'Retrobat' &&
+          !titles.includes('Cyberpunk 2077') &&
+          ['Castlevania - Lords of Shadow UE', 'Prince of Persia The Forgotten Sands',
+            'Rise of the Tomb Raider', 'Sine Mora EX'].every((title) => titles.includes(title));
+        return { ok: dimensionsValid && visibleCards.length >= 12 && active && catalogueValid,
           detail: cards.length + ' cards at production dimensions (215x275); ' +
-            visibleCards.length + ' fully visible in the 1080p viewport; selected/running marker ' +
+            visibleCards.length + ' fully visible in the 1080p viewport; Desktop/Retrobat and requested catalogue ' +
+            (catalogueValid ? 'valid' : 'invalid') + '; third card of second row selected/running ' +
             (active ? 'present' : 'missing') };
       }
       if (name === 'audio') {
@@ -1009,7 +1047,7 @@ try {
     if (name === 'apps') {
       const count = await page.locator('#game-grid > .game-container').count();
       if (count < 25) throw new Error('Apps screenshot fixture has only ' + count + ' cards.');
-      console.log('Apps fixture: ' + count + ' cards at production CSS dimensions; first card is selected and marked as running.');
+      console.log('Apps fixture: ' + count + ' cards at production CSS dimensions; third card of the second row is selected and marked as running.');
     }
     await page.close();
   }
