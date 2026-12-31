@@ -104,28 +104,27 @@ const games = [
   steamGame('Bioshock Infinite', 8870),
 ];
 
-const audioCatalogueTitles = [
-  'Sine Mora EX',
-  'Rise of the Tomb Raider',
-  'Rust',
-  'Dota 2',
-  'Lethal Company',
-  'No Man’s Sky',
-  'Death Stranding',
-  'Control Ultimate Edition',
-  'DOOM Eternal',
-  'Hades',
-  'Hollow Knight',
-  'Metro Exodus',
-  'Assassin’s Creed Valhalla',
-  'The Last of Us Part I',
-  'Bioshock Infinite'
+const audioGames = [
+  steamGame('Portal 2', 620),
+  steamGame('Left 4 Dead 2', 550),
+  steamGame('Terraria', 105600),
+  steamGame('Stardew Valley', 413150),
+  steamGame('Elden Ring', 1245620),
+  steamGame('Baldur’s Gate 3', 1086940),
+  steamGame('The Elder Scrolls V: Skyrim Special Edition', 489830),
+  steamGame('Dark Souls III', 374320),
+  steamGame('Borderlands 3', 397540),
+  steamGame('Mass Effect Legendary Edition', 1328670),
+  steamGame('Ori and the Will of the Wisps', 1057090),
+  steamGame('Celeste', 504230),
+  steamGame('Cuphead', 268910),
+  steamGame('Slay the Spire', 646570),
+  steamGame('Subnautica', 264710)
 ];
-const audioGames = audioCatalogueTitles.map((title) => {
-  const game = games.find((item) => item.title === title);
-  if (!game) throw new Error('Missing audio screenshot artwork for "' + title + '".');
-  return game;
-});
+if (audioGames.length !== 15 ||
+    audioGames.some((game) => games.some((app) => app.title === game.title))) {
+  throw new Error('The audio screenshot catalogue must contain 15 titles not used by the Apps catalogue.');
+}
 // A seeded Fisher-Yates shuffle keeps the audio backdrop distinct and stable
 // between runs, while leaving the general Apps catalogue in its original order.
 let audioShuffleState = 0x6d6f6f6;
@@ -1355,8 +1354,12 @@ try {
         const playHighlighted = !!playButton && playButton.classList.contains('hovered');
         const playHasDomFocus = !!playButton && document.activeElement === playButton;
         const playFocused = playHighlighted && playHasDomFocus;
-        return { ok: !!dialog && dialog.open && visible(dialog) && playFocused,
-          detail: 'local sound test dialog open; Play DOM focus ' +
+        const cards = Array.from(document.querySelectorAll('#game-grid > .game-container'));
+        const titles = cards.map((card) => card.querySelector('.game-title')?.textContent.trim());
+        const catalogueValid = cards.length === 15 && new Set(titles).size === 15;
+        return { ok: !!dialog && dialog.open && visible(dialog) && playFocused && catalogueValid,
+          detail: 'local sound test dialog open; 15 unique audio-only cards ' +
+            (catalogueValid ? 'present' : 'invalid') + '; Play DOM focus ' +
             (playHasDomFocus ? 'yes' : 'no') + '; highlighted ' +
             (playHighlighted ? 'yes' : 'no') };
       }
