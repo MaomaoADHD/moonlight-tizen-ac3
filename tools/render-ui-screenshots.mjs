@@ -247,6 +247,15 @@ try {
       const gamepadDiagnostics = await page.evaluate(() => {
         document.getElementById('settings-list').style.display = 'none';
         document.getElementById('game-grid').style.display = 'none';
+        // The screenshot harness removes the launch splash before its
+        // completion callback runs. That callback normally calls
+        // common.domContentLoaded(), which installs the page's UI handlers.
+        // Complete that one-time listener setup explicitly before clicking
+        // the real gamepad-test entry point; attachListeners() is idempotent.
+        if (typeof window.attachListeners === 'function') {
+          window.attachListeners();
+        }
+
         const gamepadButton = document.getElementById('gamepadTestBtn');
         if (gamepadButton) {
           gamepadButton.hidden = false;
@@ -280,6 +289,8 @@ try {
           })),
           testButtonExists: !!gamepadButton,
           testButtonHidden: !!(gamepadButton && gamepadButton.hidden),
+          attachListenersAvailable: typeof window.attachListeners === 'function',
+          mainUiListenersAttached: window.mainUiListenersAttached === true,
           dialogExists: !!dialog,
           dialogOpen: !!(dialog && dialog.open),
           dialogVisible: !!(dialog && getComputedStyle(dialog).display !== 'none' &&
