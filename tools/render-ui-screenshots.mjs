@@ -686,9 +686,10 @@ try {
         const bar = document.getElementById('configSummaryBar');
         if (!bar) throw new Error('The production configuration-summary bar was not created.');
         bar.classList.add('config-summary-bottom');
-        // Gamepad Test is a dialog over the Hosts view, but the strip must
-        // remain visible there too; the other scenarios follow production
-        // Hosts/Apps visibility rules.
+        // Keep the production strip visible above the popup layer's dimming
+        // backdrop in the Gamepad and Audio dialog screenshots.
+        document.body.appendChild(bar);
+        bar.style.zIndex = '41';
         bar.style.display = 'flex';
         return {
           exists: true,
