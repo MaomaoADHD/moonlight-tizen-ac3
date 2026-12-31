@@ -495,11 +495,16 @@ try {
 
         document.getElementById('header-title').textContent = 'Hosts';
         document.getElementById('main-header').style.display = '';
-        ['settingsBtn', 'refreshHostsBtn', 'supportBtn', 'restoreDefaultsBtn'].forEach((id) => {
-          document.getElementById(id).style.display = '';
+        ['settingsBtn', 'refreshHostsBtn', 'gamepadTestBtn',
+          'localAudioTestBtn', 'supportBtn'].forEach((id) => {
+          const button = document.getElementById(id);
+          button.hidden = false;
+          button.style.display = '';
         });
-        ['regenerateAppImagesBtn', 'gamepadTestBtn', 'localAudioTestBtn'].forEach((id) => {
-          document.getElementById(id).style.display = 'none';
+        ['regenerateAppImagesBtn', 'restoreDefaultsBtn'].forEach((id) => {
+          const button = document.getElementById(id);
+          button.hidden = id === 'regenerateAppImagesBtn';
+          button.style.display = 'none';
         });
       });
     }
@@ -1368,12 +1373,29 @@ try {
           focusedHost.classList.contains('hovered') &&
           !!focusedHostRect && focusedHostRect.width >= focusedHost.offsetWidth * 1.19 &&
           getComputedStyle(focusedHost).boxShadow !== 'none';
-        return { ok: dimensionsValid && statesValid && focusedHostValid,
+        const expectedVisibleButtons = [
+          'settingsBtn', 'refreshHostsBtn', 'gamepadTestBtn',
+          'localAudioTestBtn', 'supportBtn'
+        ];
+        const expectedHiddenButtons = ['regenerateAppImagesBtn', 'restoreDefaultsBtn'];
+        const visibleButtonsValid = expectedVisibleButtons.every((id) => {
+          const button = document.getElementById(id);
+          return !!button && !button.hidden && visible(button);
+        });
+        const hiddenButtonsValid = expectedHiddenButtons.every((id) => {
+          const button = document.getElementById(id);
+          return !!button && !visible(button);
+        });
+        const headerButtonsValid = visibleButtonsValid && hiddenButtonsValid;
+        return { ok: dimensionsValid && statesValid && focusedHostValid && headerButtonsValid,
           detail: cards.length + ' host cards including the first Add Host card; ' +
             '285x235 dimensions ' + (cardDimensionsValid ? 'valid' : 'invalid') +
             '; carousel clip ' + (clipGeometryValid ? 'valid' : 'invalid') +
             '; first page ' + firstPageCards.length + '/' + expectedFirstPageCount +
             ' cards visible; requested states ' + (statesValid ? 'present' : 'missing') +
+            '; header buttons Settings/Rescan/Gamepad Test/Local Sound Test/Support ' +
+            (visibleButtonsValid ? 'visible' : 'incorrect') +
+            '; Regenerate Images/Restore Defaults ' + (hiddenButtonsValid ? 'hidden' : 'incorrect') +
             '; Gaming PC focused and enlarged ' + (focusedHostValid ? 'yes' : 'no') };
       }
       if (name === 'apps') {
