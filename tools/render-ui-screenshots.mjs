@@ -508,10 +508,21 @@ try {
       }
       if (name === 'hosts') {
         const cards = Array.from(document.querySelectorAll('#host-grid > .host-container'));
+        const clip = document.getElementById('hosts-carousel-clip');
+        const dimensionsValid = !!clip && clip.getBoundingClientRect().width > 0 &&
+          cards.length === 4 && cards.every((card) => {
+            const rect = card.getBoundingClientRect();
+            return rect.width >= 280 && rect.height >= 230 &&
+              rect.left >= 0 && rect.right <= innerWidth;
+          });
         const statuses = ['host-center-icon--connected', 'host-center-icon--unpaired',
           'host-center-icon--disconnected'];
-        return { ok: cards.length === 4 && statuses.every((cls) =>
-          cards.some((card) => card.querySelector('.' + cls))), detail: cards.length + ' host cards with all requested states' };
+        const statesValid = statuses.every((cls) =>
+          cards.some((card) => card.querySelector('.' + cls)));
+        return { ok: dimensionsValid && statesValid,
+          detail: cards.length + ' host cards; carousel clip and card dimensions ' +
+            (dimensionsValid ? 'valid' : 'invalid') + '; requested states ' +
+            (statesValid ? 'present' : 'missing') };
       }
       if (name === 'apps') {
         const cards = Array.from(document.querySelectorAll('#game-grid > .game-container'));
