@@ -530,7 +530,7 @@ try {
           ['frameRates', 'Frame rates:', '60.00 Recv | 60.00 Dec | 60.00 Accepted', 'other'],
           ['incomingBitrate', 'Incoming bitrate from network:', '48.00 Mbps', 'other'],
           ['framesMissing', 'Frames missing from stream:', '0.00%', 'other'],
-          ['networkLatency', 'Average network latency:', '5 ms (variance: 2 ms)', 'other'],
+          ['networkLatency', 'Average network latency:', '3 ms (variance: 2 ms)', 'other'],
           ['decodingTime', 'Average processing time:', '2.10 ms', 'other'],
           ['frameQueueDelay', 'Average frame queue delay:', '1.40 ms', 'other'],
           ['rendererSubmitTime', 'Average renderer submit time:', '0.60 ms', 'other'],
@@ -663,8 +663,12 @@ try {
             });
 
             const samples = Array.from({ length: 60 }, (_, index) => {
-              const value = 4 + Math.abs(Math.sin(index * 0.37)) * 4 +
-                (index % 17 === 0 ? 13 : 0) + (index % 29 === 0 ? 8 : 0);
+              // Mostly sub-5 ms RTT, with a handful of moderate spikes and two severe peaks.
+              const amberSamples = [7, 15, 24, 32, 41, 50, 56, 58];
+              const redSamples = [18, 47];
+              const value = redSamples.includes(index) ? (index === 18 ? 23 : 26) :
+                amberSamples.includes(index) ? 5.8 + (index % 3) * 1.1 :
+                1.2 + Math.abs(Math.sin(index * 0.37)) * 2.7;
               return {
                 rtt: Math.min(29, value),
                 droppedFrames: index % 23 === 0 ? 1 : 0,
@@ -840,7 +844,7 @@ try {
         hardware.className = 'performance-stats-hardware-metrics';
         const hardwareTitle = document.createElement('div');
         hardwareTitle.className = 'performance-stats-hardware-metrics-title';
-        hardwareTitle.textContent = 'Current host usage status - NVIDIA GeForce RTX 4080 (67º)';
+        hardwareTitle.textContent = 'Current host usage status - AMD Radeon RX 9070 XT (67º)';
         const gauges = document.createElement('div');
         gauges.className = 'performance-stats-hardware-gauges';
         gauges.append(
