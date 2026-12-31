@@ -677,7 +677,7 @@ try {
           optimizeBitrate: false,
           hdrMode: true,
           videoCodec: 'AV1',
-          ac3AudioMode: false,
+          ac3AudioMode: true,
           gameMode: true
         };
         const snapshot = {
@@ -706,6 +706,15 @@ try {
         // Keep the production strip visible above the popup layer's dimming
         // backdrop in the Gamepad and Audio dialog screenshots.
         document.body.appendChild(bar);
+        // Anchor the strip to the actual viewport edge, independently of the
+        // surrounding page layout and the popup layer used by modal scenarios.
+        bar.style.position = 'fixed';
+        bar.style.top = 'auto';
+        bar.style.right = '0';
+        bar.style.bottom = '0';
+        bar.style.left = '0';
+        bar.style.width = '100%';
+        bar.style.margin = '0';
         bar.style.zIndex = '41';
         bar.style.display = 'flex';
         return {
@@ -1352,24 +1361,33 @@ try {
         hdr: document.getElementById('summaryHdr')?.textContent.trim(),
         codec: document.getElementById('summaryCodec')?.textContent.trim(),
         audio: document.getElementById('summaryAudio')?.textContent.trim(),
-        gameMode: document.getElementById('summaryGameMode')?.textContent.trim()
+        dolby: document.getElementById('summaryDolby')?.textContent.trim(),
+        gameMode: document.getElementById('summaryGameMode')?.textContent.trim(),
+        gameModeLabel: document.querySelector('[data-summary-id="summaryGameMode"] .config-summary-label')?.textContent.trim(),
+        gameModeLabelKey: document.querySelector('[data-summary-id="summaryGameMode"] .config-summary-label')?.getAttribute('data-i18n')
       };
       const summaryBarValid = !summaryRequired || (
         !!summaryBar && getComputedStyle(summaryBar).display === 'flex' &&
         summaryBar.classList.contains('config-summary-bottom') &&
         !!summaryRect && summaryRect.height > 0 &&
-        summaryRect.bottom >= innerHeight - 2 &&
+        getComputedStyle(summaryBar).position === 'fixed' &&
+        Math.abs(summaryRect.bottom - innerHeight) <= 0.5 &&
+        Math.abs(summaryRect.left) <= 0.5 &&
+        Math.abs(summaryRect.right - innerWidth) <= 0.5 &&
         summaryValues.engine === 'EMSS' &&
         summaryValues.resolution === '2560x1440 (QHD)' &&
         summaryValues.bitrate === '25 Mbps' &&
         summaryValues.hdr === 'on' &&
         summaryValues.codec === 'AV1' &&
         summaryValues.audio === '5.1' &&
-        summaryValues.gameMode === 'on'
+        summaryValues.dolby === 'on' &&
+        summaryValues.gameMode === 'on' &&
+        summaryValues.gameModeLabelKey === 'Game mode' &&
+        summaryValues.gameModeLabel !== 'Game mode summary'
       );
       const summaryDetail = summaryRequired
         ? '; bottom configuration summary ' + (summaryBarValid
-          ? 'visible with 2K/HDR/Game Mode/5.1/AV1/EMSS/25 Mbps'
+          ? 'edge-aligned with 2K/HDR/Dolby/Game Mode/5.1/AV1/EMSS/25 Mbps'
           : 'missing or incorrect (' + JSON.stringify(summaryValues) + ')')
         : '';
       const visible = (element) => {
