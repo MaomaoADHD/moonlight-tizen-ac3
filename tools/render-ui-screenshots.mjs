@@ -973,12 +973,19 @@ try {
           'host-center-icon--disconnected'];
         const statesValid = statuses.every((cls) =>
           hostCards.some((card) => card.querySelector('.' + cls)));
-        return { ok: dimensionsValid && statesValid,
+        const focusedHost = document.getElementById('host-container-demo-online');
+        const focusedHostRect = focusedHost && focusedHost.getBoundingClientRect();
+        const focusedHostValid = !!focusedHost &&
+          focusedHost.classList.contains('hovered') &&
+          !!focusedHostRect && focusedHostRect.width >= focusedHost.offsetWidth * 1.19 &&
+          getComputedStyle(focusedHost).boxShadow !== 'none';
+        return { ok: dimensionsValid && statesValid && focusedHostValid,
           detail: cards.length + ' host cards including the first Add Host card; ' +
             '285x235 dimensions ' + (cardDimensionsValid ? 'valid' : 'invalid') +
             '; carousel clip ' + (clipGeometryValid ? 'valid' : 'invalid') +
             '; first page ' + firstPageCards.length + '/' + expectedFirstPageCount +
-            ' cards visible; requested states ' + (statesValid ? 'present' : 'missing') };
+            ' cards visible; requested states ' + (statesValid ? 'present' : 'missing') +
+            '; Gaming PC focused and enlarged ' + (focusedHostValid ? 'yes' : 'no') };
       }
       if (name === 'apps') {
         const cards = Array.from(document.querySelectorAll('#game-grid > .game-container'));
