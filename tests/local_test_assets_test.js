@@ -395,7 +395,7 @@ async function main() {
     MoonlightLocalAudioTest: {
       startFromPersistedPreferences: function() { dialogAudioLifecycle.push('start'); return Promise.resolve({}); },
       state: function() { return Promise.resolve({state: dialogPlaybackState, error: ''}); },
-      stop: function() { return Promise.resolve({stopping: false}); }
+      stop: function() { dialogAudioLifecycle.push('stop'); dialogPlaybackState = 0; return Promise.resolve({stopping: false}); }
     },
     Navigation: {
       push: function(view) { capturedNavigationView = view; view.enter(); },
@@ -477,6 +477,16 @@ async function main() {
     'the spinner must disappear after the first video packet is accepted by the native renderer');
   assert.strictEqual(dialogElements.localAudioTestSpinnerOverlay.hidden, true,
     'the dark overlay must disappear together with the spinner');
+
+  dialogElements.localAudioTestStop.click();
+  for (let wait = 0; wait < 50 && dialogAudioLifecycle.indexOf('restore:true') < 0; wait++) {
+    await Promise.resolve();
+  }
+  assert.deepStrictEqual(dialogAudioLifecycle, ['close', 'start', 'stop', 'restore:true'],
+    'stopping playback must restore the navigation audio context exactly once');
+  dialogElements.localAudioTestClose.click();
+  assert.deepStrictEqual(dialogAudioLifecycle, ['close', 'start', 'stop', 'restore:true'],
+    'closing the dialog after Stop must not recreate an already restored audio context');
 
   const dialogCss = fs.readFileSync('wasm/static/css/style.css', 'utf8');
   assert.ok(dialogCss.includes('.mdl-layout__header .mdl-button--icon'),
