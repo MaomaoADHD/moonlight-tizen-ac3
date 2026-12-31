@@ -24,7 +24,7 @@ export PATH="$(dirname "$GCC"):$TOOLBIN:$PATH"
 export CC="$GCC"
 export AR="$AR"
 export RANLIB="$RANLIB"
-export CFLAGS="$ARCH -O2 -fPIC --sysroot=$SYSROOT"
+export CFLAGS="$ARCH -O2 -fPIC -ffunction-sections -fdata-sections --sysroot=$SYSROOT"
 export CPPFLAGS="--sysroot=$SYSROOT"
 export LDFLAGS="--sysroot=$SYSROOT"
 

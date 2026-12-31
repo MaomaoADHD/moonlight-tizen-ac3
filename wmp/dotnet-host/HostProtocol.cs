@@ -167,6 +167,38 @@ namespace MoonlightWmpHost
         private static readonly EngineApi.NetworkTestProgressFn NetworkTestProgressCallback =
             OnNetworkTestProgress;
 
+        internal static void NativeAudioPlaybackStarted()
+        {
+            // Invoked on the native audio-submit thread. Capture session identity and
+            // queue MessagePort delivery; no diagnostic query or UI work runs here.
+            string appId = _activeSessionAppId;
+            string remotePort = _activeSessionRemotePort;
+            uint sessionId = _activeSessionId;
+            if (String.IsNullOrEmpty(appId) || String.IsNullOrEmpty(remotePort) || sessionId == 0)
+                return;
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    lock (Gate)
+                    {
+                        if (_activeSessionId != sessionId ||
+                            _activeSessionAppId != appId ||
+                            _activeSessionRemotePort != remotePort)
+                            return;
+                        // Keep the session identity stable through MessagePort delivery.
+                        // Otherwise a new session could replace it between validation and send.
+                        Event(appId, remotePort, "tvAudioPlaybackStarted", null);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("WMP audio-start notification dispatch failed: " + ex.Message);
+                }
+            });
+        }
+
         internal static void NativeSurroundUpmixStatusChanged(int status)
         {
             // This native callback runs on the audio thread. Capture the volatile
@@ -533,6 +565,7 @@ namespace MoonlightWmpHost
             internal int AudioSyncEnabled;
             internal int VideoSyncEnabled;
             internal int LegacyModeEnabled;
+            internal int VideoWindowPriorityEnabled;
             internal int PerformanceStats;
             internal int GameMode;
             internal int DisableWarnings;
@@ -941,6 +974,15 @@ namespace MoonlightWmpHost
                 if (!String.IsNullOrEmpty(legacyMode) &&
                     !TryBool(legacyMode, out value.LegacyModeEnabled))
                     invalidField = "legacyMode";
+            }
+
+            if (invalidField == null)
+            {
+                string videoWindowPriority = Arg(bundle, "videoWindowPriority");
+                value.VideoWindowPriorityEnabled = 0; // Older clients keep the traditional startup lower.
+                if (!String.IsNullOrEmpty(videoWindowPriority) &&
+                    !TryBool(videoWindowPriority, out value.VideoWindowPriorityEnabled))
+                    invalidField = "videoWindowPriority";
             }
 
             if (invalidField == null)
@@ -1513,8 +1555,11 @@ namespace MoonlightWmpHost
                     case "toggle_stats":
                         ToggleStats(appId, remotePort, id);
                         return;
-                    case "reveal_video_window":
-                        RevealVideoWindow(appId, remotePort, id);
+                    case "raise_video_window":
+                        ChangeVideoWindowStack(appId, remotePort, id, true);
+                        return;
+                    case "lower_video_window":
+                        ChangeVideoWindowStack(appId, remotePort, id, false);
                         return;
                     case "get_tv_audio_diagnostics":
                         GetTvAudioDiagnostics(bundle, appId, remotePort, id);
@@ -2150,7 +2195,7 @@ namespace MoonlightWmpHost
             }
         }
 
-        private static void RevealVideoWindow(string appId, string remotePort, string id)
+        private static void ChangeVideoWindowStack(string appId, string remotePort, string id, bool raise)
         {
             EngineApi engine = _engine;
             if (engine == null)
@@ -2162,14 +2207,16 @@ namespace MoonlightWmpHost
 
             try
             {
-                engine.RevealVideoWindow();
+                if (raise) engine.RaiseVideoWindow();
+                else engine.LowerVideoWindow();
                 Respond(appId, remotePort, id, "ok", "{\"scheduled\":true}");
             }
             catch (Exception ex)
             {
-                Log.Error("WMP video-window reveal failed: " + ex.Message);
+                string operation = raise ? "raise" : "lower";
+                Log.Error("WMP video-window " + operation + " failed: " + ex.Message);
                 Respond(appId, remotePort, id, "error",
-                    "{\"error\":\"video_window_reveal_failed\",\"message\":" +
+                    "{\"error\":\"video_window_stack_failed\",\"message\":" +
                     JsonQuote(ex.Message) + "}");
             }
         }
@@ -3579,6 +3626,7 @@ namespace MoonlightWmpHost
                 nativeConfig.LegacyModeEnabled = request.LegacyModeEnabled;
                 nativeConfig.AudioSyncEnabled = request.AudioSyncEnabled;
                 nativeConfig.VideoSyncEnabled = request.VideoSyncEnabled;
+                nativeConfig.VideoWindowPriorityEnabled = request.VideoWindowPriorityEnabled;
                 result = _engine.StartConfiguredSession(ref nativeConfig);
 
                 RecordDiagnostic("host StartSessionConfig returned " + result.ToString(CultureInfo.InvariantCulture));

@@ -2,6 +2,20 @@
 
 All notable changes to the independently maintained fidoboy Moonlight Tizen fork are recorded here.
 
+## v2.1.3
+
+### Added
+- **Native playback engine:** A new priority mode has been created for the video window, designed to improve compatibility with certain Tizen firmware versions that might detect occlusion in the window if it is sent behind the Moonlight interface. The toggle can be found in the advanced settings section, associated with the native engine, and is disabled by default.
+
+### Changed
+- **List of applications:** The process for displaying the list of applications has been improved so that the initial load—or any subsequent changes that may occur in the background—is less disruptive to the interface.
+- **Auxiliary services:** The size of some of Moonlight's supporting services has been significantly reduced to create a more compact WGT installation package and minimize the system's memory footprint.
+
+### Fixed
+- **Audio Diagnostic System:** Several issues with the session's audio diagnostic system have been resolved. Potential conflicts in the TV's settings—which could cause the surround sound output to not function as expected—are now identified with greater accuracy.
+- **List of applications:** Fixed a minor issue that could cause an application no longer running on the host to not correctly reflect its status in the Moonlight interface.
+- **Surround Sound System Tester:** Several minor issues related to the dialog box that allows you to test the speakers in 5.1-channel systems have been resolved.
+
 ## v2.1.2
 
 ### Fixed

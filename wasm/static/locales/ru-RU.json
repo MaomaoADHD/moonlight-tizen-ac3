@@ -359,6 +359,7 @@
   "In order for your changes to take effect, a restart of the application is required.<br><br>Would you like to proceed with the restart?": "Чтобы изменения вступили в силу, необходимо перезапустить приложение.<br><br>Продолжить перезапуск?",
   "Incoming bitrate from network:": "Входящий битрейт из сети:",
   "Incompatible TV audio": "Несовместимый звук телевизора",
+  "TV audio settings may not support surround sound": "Настройки звука телевизора, по-видимому, несовместимы с ожидаемым выводом объёмного звука.",
   "Input Settings": "Настройки ввода",
   "Internet access: %1$s": "Доступ в Интернет: %1$s",
   "Invalid MAC address format": "Неверный формат MAC-адреса",
@@ -827,5 +828,8 @@
   "Select AC-3 or Opus, then select Play.": "Выберите E-AC-3 или Opus, затем нажмите «Воспроизвести».",
   "Dolby Digital Plus (E-AC-3) (5.1)": "Dolby Digital Plus (E-AC-3) (5.1)",
   "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.": "На телевизоре выбран режим вывода звука PCM, из-за чего объемный звук может быть недоступен. Проверьте расширенные настройки звука телевизора и выберите «Автоматически» или «Без обработки». Режим «Без обработки» доступен только при использовании выхода HDMI eARC.",
-  "Information": "Информация"
+  "Information": "Информация",
+  "Video window priority": "Приоритет окна видео",
+  "Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.": "Оставляет собственное окно видео на переднем плане во время трансляции. Оно перемещается за интерфейс только на время отображения элементов на экране.",
+  "Enable video priority mode": "Включить режим приоритета видео"
 }

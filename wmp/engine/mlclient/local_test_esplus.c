@@ -102,6 +102,7 @@ typedef struct {
     void *(*window_new)(void *, void *, int, int, int, int);
     void (*window_show)(void *);
     void (*window_lower)(void *);
+    void (*window_raise)(void *);
     void (*window_activate)(void *);
     void (*window_alpha_set)(void *, unsigned char);
     void (*window_free)(void *);
@@ -477,6 +478,8 @@ static int load_ecore(local_ecore_context *ctx)
     LOAD_ECORE(ctx->ecore_wl2_lib, display_flush, "ecore_wl2_display_flush");
     ctx->window_lower = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
                                                 "ecore_wl2_window_lower");
+    ctx->window_raise = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
+                                                "ecore_wl2_window_raise");
     ctx->window_activate = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
                                                   "ecore_wl2_window_activate");
     ctx->display_sync = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
@@ -524,6 +527,7 @@ static void *create_window_main(void *opaque)
      * placement is applied only by set_display_roi() after DST_ROI. */
     ctx->window_alpha_set(ctx->window, 1);
     ctx->window_show(ctx->window);
+    if (ctx->window_raise) ctx->window_raise(ctx->window);
     if (ctx->window_activate) ctx->window_activate(ctx->window);
     ctx->display_flush(ctx->display);
     if (ctx->display_sync) ctx->display_sync(ctx->display);

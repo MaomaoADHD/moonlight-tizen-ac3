@@ -87,8 +87,9 @@ void ml_engine_set_connection_warnings_enabled(int enabled);
 /* Select whether the WMP audio renderer may advertise optional AC-3/E-AC-3
  * passthrough during the next session's RTSP negotiation. */
 void ml_engine_set_dolby_passthrough_enabled(int enabled);
-/* Reveal the ESPlus Wayland video window after the startup transition is hidden. */
-void ml_engine_reveal_video_window(void);
+/* Raise/lower the ESPlus Wayland video window without changing its visibility. */
+void ml_engine_raise_video_window(void);
+void ml_engine_lower_video_window(void);
 /* Enable/disable the live performance-statistics sampling path. */
 void ml_engine_set_performance_stats_enabled(int enabled);
 
@@ -199,6 +200,10 @@ void ml_engine_notify_surround_upmix_applied(uint64_t request_id, int enabled, i
 typedef void (*ml_engine_surround_upmix_status_callback)(int status);
 void ml_engine_set_surround_upmix_status_callback(ml_engine_surround_upmix_status_callback callback);
 void ml_engine_notify_surround_upmix_status(int status);
+/* Diagnostic-only notification after ESPlus accepts its first audio packet. */
+typedef void (*ml_engine_audio_started_callback)(void);
+void ml_engine_set_audio_started_callback(ml_engine_audio_started_callback callback);
+void ml_engine_notify_audio_started(void);
 int ml_engine_set_surround_upmix_enabled(int enabled, uint64_t request_id);
 /* Requested quality: 0=normal, 1=HQ. Host-reported quality: 0=normal, 1=HQ, -1=unknown. */
 int ml_engine_get_requested_audio_quality(void);
@@ -240,6 +245,8 @@ typedef struct ml_engine_session_config {
   int32_t video_sync_enabled;
   /* Appended field: older callers without it retain the previous audio mask. */
   int32_t audio_sync_enabled;
+  /* Appended field: older callers default to the traditional startup lower. */
+  int32_t video_window_priority_enabled;
 
 } ml_engine_session_config;
 int ml_engine_start_session_config(const ml_engine_session_config *config);

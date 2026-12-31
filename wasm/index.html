@@ -830,6 +830,18 @@
                     </label>
                   </div>
                 </div>
+                <div class="setting-option">
+                  <label data-i18n="Video window priority">Video window priority</label>
+                  <span class="mdl-list__item-text-body" data-i18n="Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.">
+                    Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.
+                  </span>
+                  <div id="videoWindowPriorityMenu">
+                    <label id="videoWindowPriorityBtn" class="mdl-switch mdl-js-switch mdl-js-ripple-effect" for="videoWindowPrioritySwitch">
+                      <input type="checkbox" id="videoWindowPrioritySwitch" class="mdl-switch__input">
+                      <span class="mdl-switch__label" data-i18n="Enable video priority mode">Enable video priority mode</span>
+                    </label>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1043,6 +1055,7 @@
   <script defer src="static/js/material.min.js"></script>
   <script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script>
   <script type="text/javascript" src="platform/ambilight.js"></script>
+  <script type="text/javascript" src="platform/tv_audio_diagnostics_transport.js"></script>
   <script type="text/javascript" src="platform/tv_audio_diagnostics.js"></script>
   <script type="text/javascript" src="platform/messages.js"></script>
   <script type="text/javascript" src="platform/ui_render_resolution.js"></script>
@@ -1377,7 +1390,7 @@
         <div id="updateAppDialogText"></div>
       </div>
       <div class="mdl-dialog__actions">
-        <button type="button" id="updateInTvStore" hidden class="mdl-button mdl-js-button mdl-button--raised mdl-button--colored mdl-js-ripple-effect" data-i18n="Update in TV-Store"><i class="material-icons update-tv-store-icon" aria-hidden="true">shopping_bag</i><span>Update in TV-Store</span></button>
+        <button type="button" id="updateInTvStore" hidden class="mdl-button mdl-js-button mdl-button--raised mdl-button--colored mdl-js-ripple-effect"><i class="material-symbols-outlined update-tv-store-icon" aria-hidden="true">shopping_bag</i><span data-i18n="Update in TV-Store">Update in TV-Store</span></button>
         <button type="button" id="closeUpdateApp" autofocus class="mdl-button mdl-js-button mdl-button--raised mdl-button--colored mdl-js-ripple-effect" data-i18n="Close">Close</button>
       </div>
     </dialog>

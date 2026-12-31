@@ -113,6 +113,7 @@ function startESPlusPlayerSession(args, sessionId) {
     audioSync: args[21] === true || args[21] === 1 || args[21] === 'true',
     videoSync: args[39] !== false && args[39] !== 0 && args[39] !== 'false',
     legacyMode: args[40] === true || args[40] === 1 || args[40] === 'true',
+    videoWindowPriority: args[41] === true || args[41] === 1 || args[41] === 'true',
     audioPlaybackMode: args[35] || 'WMP_DIRECT',
     videoCodec: args[25],
     hdr: args[26],
@@ -160,12 +161,6 @@ function startESPlusPlayerSession(args, sessionId) {
       });
     }
     return window.ESPlusPlayerTransport.startStream(parameters).then(function(response) {
-      try {
-        if (window.MoonlightTvAudioDiagnostics &&
-            typeof window.MoonlightTvAudioDiagnostics.runNativeDiagnostics === 'function') {
-          window.MoonlightTvAudioDiagnostics.runNativeDiagnostics();
-        }
-      } catch (audioNativeDiagnosticError) {}
       return response;
     });
   }).catch(function(error) {
@@ -206,14 +201,14 @@ const SyncFunctions = {
     try {
       if (window.MoonlightTvAudioDiagnostics &&
           typeof window.MoonlightTvAudioDiagnostics.beginSession === 'function') {
-        window.MoonlightTvAudioDiagnostics.beginSession(args[18], args[19]);
+        window.MoonlightTvAudioDiagnostics.beginSession(args[18], args[19], args[34], args[31]);
       } else {
-        window.tvAudioCompatibilityState = 'OK';
+        window.tvAudioCompatibilityState = 'NOT_APPLICABLE';
         window.tvAudioCompatibilityChannelCount = 0;
         window.tvAudioOutputModeForSession = null;
       }
     } catch (audioDiagnosticError) {
-      window.tvAudioCompatibilityState = 'OK';
+      window.tvAudioCompatibilityState = 'NOT_APPLICABLE';
       window.tvAudioCompatibilityChannelCount = 0;
       window.tvAudioOutputModeForSession = null;
     }
@@ -223,6 +218,13 @@ const SyncFunctions = {
     // Use only the explicitly selected engine. An unknown/unavailable preference
     // must fail closed; it must never be interpreted as permission to use EMSS.
     const activeStreamingEngine = getSelectedStreamingEngine(args);
+    if (activeStreamingEngine === 'EMSS' &&
+        window.MoonlightTvAudioDiagnostics &&
+        typeof window.MoonlightTvAudioDiagnostics.getSessionToken === 'function' &&
+        typeof Module._ml_set_tv_audio_diagnostics_session_token === 'function') {
+      Module._ml_set_tv_audio_diagnostics_session_token(
+        window.MoonlightTvAudioDiagnostics.getSessionToken());
+    }
     if (activeStreamingEngine !== 'ESPLUSPLAYER' &&
         typeof window.resetSurroundUpmixSessionState === 'function') {
       window.resetSurroundUpmixSessionState();
@@ -611,6 +613,10 @@ function resetPerformanceStatsGraph() {
  * the same helper again to cover unsolicited/remote termination.
  */
 function hidePerformanceStatsForStreamTermination() {
+  if (window.MoonlightTvAudioDiagnostics &&
+      typeof window.MoonlightTvAudioDiagnostics.finalize === 'function') {
+    window.MoonlightTvAudioDiagnostics.finalize();
+  }
   performanceStatsOverlayTransition = 'idle';
   performanceStatsStreamTerminated = true;
   performanceStatsCollectionRequested = false;
@@ -631,6 +637,9 @@ function hidePerformanceStatsForStreamTermination() {
   performanceStatsPresentationInitialized = false;
   performanceStatsFirstRevealCompleted = false;
   performanceStatsOverlayVisible = false;
+  if (window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.release('stats');
+  }
   performanceStatsOverlayBackground = null;
   performanceStatsNetworkLookupStarted = false;
   performanceStatsNetworkStatusReady = false;
@@ -671,13 +680,29 @@ function revealPerformanceStatsOverlayWhenReady() {
   performanceStatsFirstRevealAt = 0;
   performanceStatsFirstRevealCompleted = true;
   performanceStatsOverlayVisible = true;
-  overlay.style.visibility = 'visible';
-  fadeInUiElement(overlay, 'inline-block', function() {
-    if (performanceStatsOverlayTransition === 'opening' &&
-        performanceStatsCollectionRequested && performanceStatsOverlayVisible) {
-      performanceStatsOverlayTransition = 'idle';
+  var revealOverlay = function() {
+    if (performanceStatsStreamTerminated || !performanceStatsOverlayVisible) {
+      if (window.moonlightVideoWindowOverlay) {
+        window.moonlightVideoWindowOverlay.release('stats');
+      }
+      return;
     }
-  });
+    overlay.style.visibility = 'visible';
+    fadeInUiElement(overlay, 'inline-block', function() {
+      if (performanceStatsOverlayTransition === 'opening' &&
+          performanceStatsCollectionRequested && performanceStatsOverlayVisible) {
+        performanceStatsOverlayTransition = 'idle';
+      }
+    });
+  };
+  if (window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.acquire('stats').then(revealOverlay, function(error) {
+      console.warn('[messages.js] Could not lower the native video window for statistics:', error);
+      revealOverlay();
+    });
+  } else {
+    revealOverlay();
+  }
 }
 
 // JavaScript owns both overlay request points: the completed startup transition
@@ -701,6 +726,9 @@ function abortPerformanceStatsOverlayRequest() {
     overlay.style.opacity = '0';
     overlay.style.visibility = 'hidden';
     overlay.style.background = 'transparent';
+  }
+  if (window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.release('stats');
   }
 }
 
@@ -772,7 +800,12 @@ function hidePerformanceStatsOverlay() {
           !performanceStatsCollectionRequested && !performanceStatsOverlayVisible) {
         performanceStatsOverlayTransition = 'idle';
       }
+      if (window.moonlightVideoWindowOverlay) {
+        window.moonlightVideoWindowOverlay.release('stats');
+      }
     });
+  } else if (window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.release('stats');
   }
   setPerformanceStatsCollectionEnabled(false);
 }
@@ -869,6 +902,10 @@ function setPerformanceStatsPill(name, active) {
 function renderTvAudioCompatibilityPresentation() {
   var wrong = window.tvAudioCompatibilityState === 'WRONG';
   var channels = Number(window.tvAudioCompatibilityChannelCount) || 0;
+  if (wrong && !window._tvAudioCompatibilitySnackbarShownForSession) {
+    window._tvAudioCompatibilitySnackbarShownForSession = true;
+    if (typeof snackbarLogLong === 'function') snackbarLogLong(t('A potential incompatibility with your TV\'s settings has been detected. Surround sound may not be available during streaming.'));
+  }
   var warningPillName = channels >= 8 ? '71' : channels >= 6 ? '51' : null;
   var pills = document.querySelectorAll('#performance-stats .performance-stats-pill[data-pill="51"], #performance-stats .performance-stats-pill[data-pill="71"]');
   Array.prototype.forEach.call(pills, function(pill) {

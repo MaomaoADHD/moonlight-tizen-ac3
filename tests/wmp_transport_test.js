@@ -10,6 +10,24 @@ const infoEntries = [];
 const errorEntries = [];
 const manifest = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/tizen-manifest.xml'), 'utf8');
 const hostProtocol = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/HostProtocol.cs'), 'utf8');
+const wmpDiagnosticsAdapter = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/TvAudioNativeDiagnostics.cs'), 'utf8');
+const tvDiagnosticsService = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/service/Program.cs'), 'utf8');
+const tvDiagnosticsManifest = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/service/tizen-manifest.xml'), 'utf8');
+const tvDiagnosticsNative = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/TvAudioDiagnosticsNative.cs'), 'utf8');
+const tvDiagnosticsNativeC = fs.readFileSync(path.join(__dirname, '../tv-audio-diagnostics/native/tv_audio_diagnostics.c'), 'utf8');
+const tvDiagnosticsTransport = fs.readFileSync(path.join(__dirname, '../wasm/platform/tv_audio_diagnostics_transport.js'), 'utf8');
+const tvDiagnosticsEvaluator = fs.readFileSync(path.join(__dirname, '../wasm/platform/tv_audio_diagnostics.js'), 'utf8');
+childProcess.execFileSync('bash', [
+  path.join(__dirname, 'tv_audio_diagnostics_native_build_test.sh')
+], {stdio: 'pipe'});
+childProcess.execFileSync('bash', [
+  '-n', path.join(__dirname, '../scripts/package-hybrid-wgt.sh')
+], {stdio: 'pipe'});
+childProcess.execFileSync('python3', [
+  '-m', 'py_compile',
+  path.join(__dirname, '../scripts/normalize-hybrid-manifest.py'),
+  path.join(__dirname, '../scripts/validate-hybrid-wgt.py')
+], {stdio: 'pipe'});
 const engineApiCs = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/EngineApi.cs'), 'utf8');
 const engineApi = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/engine_api.c'), 'utf8');
 const engineApiHeader = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/mlengine.h'), 'utf8');
@@ -26,6 +44,32 @@ const manifestNormalizer = fs.readFileSync(path.join(__dirname, '../scripts/norm
 const appConfig = fs.readFileSync(path.join(__dirname, '../res/config.xml'), 'utf8');
 const esplusPlayer = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/esplus_player.c'), 'utf8');
 const videoEsplus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/video_esplus.c'), 'utf8');
+
+assert.ok(esplusPlayer.includes('ecore_wl2_window_raise(s_win);') &&
+  esplusPlayer.includes('if (p_ecore_wl2_window_activate)') &&
+  esplusPlayer.includes('p_ecore_wl2_window_activate(s_win);') &&
+  esplusPlayer.indexOf('ecore_wl2_window_raise(s_win);', esplusPlayer.indexOf('static void *window_raise_main')) <
+    esplusPlayer.indexOf('p_ecore_wl2_window_activate(s_win);', esplusPlayer.indexOf('static void *window_raise_main')) &&
+  esplusPlayer.includes('if (p_ecore_wl2_window_raise)') &&
+  esplusPlayer.includes('if (p_ecore_wl2_window_activate)') &&
+  esplusPlayer.includes('Wayland video window raise/activate request processed') &&
+  esplusPlayer.includes('if (!p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate)'),
+  'every native video-window raise must also activate the window when the firmware API is available');
+
+const displaySetupStart = esplusPlayer.indexOf('/*\n     * Prefer an explicit full-window destination');
+const displaySetupEnd = esplusPlayer.indexOf('    r->rc = 0;', displaySetupStart);
+const displaySetup = sliceRequired(esplusPlayer, displaySetupStart, displaySetupEnd,
+  'ESPlus display destination selection');
+assert.ok(displaySetup.includes('wmp_esplus_adapter_has_display_roi(&s_adapter)') &&
+  displaySetup.includes('wmp_esplus_adapter_set_display_mode(&s_adapter, 5 /* DST_ROI */)') &&
+  displaySetup.includes('wmp_esplus_adapter_set_display_roi(&s_adapter, 0, 0, sw, sh)') &&
+  displaySetup.includes('wmp_esplus_adapter_set_display_mode(&s_adapter, 0 /* LETTER_BOX */)') &&
+  displaySetup.indexOf('5 /* DST_ROI */') <
+    displaySetup.indexOf('wmp_esplus_adapter_set_display_roi(&s_adapter, 0, 0, sw, sh)') &&
+  displaySetup.indexOf('wmp_esplus_adapter_set_display_roi(&s_adapter, 0, 0, sw, sh)') <
+    displaySetup.indexOf('0 /* LETTER_BOX */'),
+  'ESPlus must try DST_ROI and its full-window ROI first, falling back to LETTER_BOX only when ROI is unavailable or rejected');
+
 const messagesJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/messages.js'), 'utf8');
 const commonJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/common.js'), 'utf8');
 const wasmIndexJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/index.js'), 'utf8');
@@ -249,11 +293,15 @@ assert.ok(attachListenersStart !== -1 && earlyNativeSelectorLock > attachListene
   'the native-only selector must be locked before the normal settings UI becomes interactive');
 assert.ok(packageScript.includes('libmlengine_legacy.so') &&
   packageScript.includes('libmlengine_tizen10.so') &&
+  packageScript.includes('libmoonlight_tv_audio_diagnostics.so') &&
+  packageScript.includes('TvAudioDiagnostics.csproj') &&
+  packageScript.includes('diagnostics_tpk') &&
   manifestNormalizer.includes('libmlengine_legacy.so') &&
-  manifestNormalizer.includes('libmlengine_tizen10.so'),
-  'the WMP package and final manifest normalizer must retain both native engine variants');
+  manifestNormalizer.includes('libmlengine_tizen10.so') &&
+  manifestNormalizer.includes('libmoonlight_tv_audio_diagnostics.so'),
+  'the WMP package must include both engine variants and the shared TV diagnostics library');
 
-assert.ok((packageScript.match(/configuration == "Release" and pdb_files/g) || []).length === 2 &&
+assert.ok((packageScript.match(/configuration == "Release" and pdb_files/g) || []).length === 3 &&
   packageScript.includes('python3 - "$wmp_tpk" "$DOTNET_BUILD_CONFIGURATION"') &&
   packageScript.includes('"$source" "$DOTNET_BUILD_CONFIGURATION"'),
   'debug symbols must be allowed in Debug TPK/WGT packages and rejected in Release packages');
@@ -422,6 +470,91 @@ assert.ok(settingsJs.includes('framePacing, optimizeGames, rumbleFeedback') &&
   hostProtocol.includes('TryBool(legacyMode, out value.LegacyModeEnabled)') &&
   messagesJs.includes('return Module.startStream(startStreamArgs);'),
   'the shared preference must retain its EMSS frame-pacing value and independently reach native ESPlus as VideoSync');
+
+assert.ok(settingsJs.includes('videoWindowPriority: false') &&
+  settingsJs.includes("storeData('videoWindowPriority', enabled, null)") &&
+  settingsJs.includes("applySwitch('videoWindowPriority', '#videoWindowPriorityBtn', false)") &&
+  settingsJs.includes("videoWindowPriority: engine === 'ESPLUSPLAYER' && boolValue(values.videoWindowPriority, false) ? 1 : 0") &&
+  settingsJs.includes('streamSettings.legacyMode, streamSettings.videoWindowPriority') &&
+  messagesJs.includes("videoWindowPriority: args[41] === true || args[41] === 1 || args[41] === 'true'") &&
+  hostProtocol.includes('TryBool(videoWindowPriority, out value.VideoWindowPriorityEnabled)') &&
+  hostProtocol.includes('nativeConfig.VideoWindowPriorityEnabled = request.VideoWindowPriorityEnabled;') &&
+  engineApiCs.includes('public int VideoWindowPriorityEnabled;') &&
+  engineApiHeader.includes('int32_t video_window_priority_enabled;') &&
+  engineApi.includes('config->video_window_priority_enabled != 0 : 0') &&
+  esplusPlayer.includes('if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))') &&
+  esplusPlayer.includes('esplus_lower_window_before_first_video();') &&
+  indexHtml.includes('id="videoWindowPrioritySwitch"') &&
+  navigationJs.includes("'videoWindowPriorityBtn'") &&
+  styleCss.includes('#videoWindowPriorityBtn') &&
+  streamingEngineLocales.every(locale =>
+    Object.prototype.hasOwnProperty.call(locale, 'Video window priority') &&
+    Object.prototype.hasOwnProperty.call(locale, 'Enable video priority mode') &&
+    Object.prototype.hasOwnProperty.call(locale, 'Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.')
+  ),
+  'video-window priority must persist, reach native startup configuration, and select whether the first-video lower barrier runs');
+const lowerCallbackStart = esplusPlayer.indexOf('static void *window_lower_before_first_video_main(void *arg)');
+const lowerCallbackEnd = esplusPlayer.indexOf('\n/*\n * In default mode', lowerCallbackStart);
+const lowerCallback = sliceRequired(esplusPlayer, lowerCallbackStart, lowerCallbackEnd,
+  'first-video Wayland lower callback');
+assert.ok(lowerCallback.includes('ecore_wl2_window_lower(s_win);') &&
+  lowerCallback.includes('ecore_wl2_display_flush(s_disp);') &&
+  lowerCallback.includes('if (s_disp && ecore_wl2_display_sync)') &&
+  lowerCallback.includes('ecore_wl2_display_sync(s_disp);'),
+  'first-video lower must be flushed and round-tripped to the Wayland compositor when sync is available');
+const lowerHelperStart = esplusPlayer.indexOf('static void esplus_lower_window_before_first_video(void)');
+const lowerHelperEnd = esplusPlayer.indexOf('\nstatic void *window_raise_main', lowerHelperStart);
+const lowerHelper = sliceRequired(esplusPlayer, lowerHelperStart, lowerHelperEnd,
+  'first-video window-lower barrier');
+assert.ok(lowerHelper.includes('if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))') &&
+  lowerHelper.includes('s_window_lower_before_video_state == 1') &&
+  lowerHelper.includes('ecore_main_loop_thread_safe_call_sync(window_lower_before_first_video_main, NULL)') &&
+  lowerHelper.includes('s_window_lower_before_video_state = 2') &&
+  lowerHelper.includes('pthread_cond_broadcast(&s_state_cv)') &&
+  lowerHelper.includes('WINDOW_DIAG("before_first_video_window_lower")') &&
+  lowerHelper.includes('WINDOW_DIAG("after_first_video_window_lower")') &&
+  lowerHelper.includes('first-video lower unavailable; continuing with current stacking'),
+  'default mode must synchronously lower the window once, with concurrent video submitters held behind the barrier');
+const windowCreateStart = esplusPlayer.indexOf('static void *win_create_main(void *arg)');
+const windowCreateEnd = esplusPlayer.indexOf('static void *win_destroy_main(void *arg)', windowCreateStart);
+const windowCreate = sliceRequired(esplusPlayer, windowCreateStart, windowCreateEnd,
+  'native window creation');
+const initialShowIndex = windowCreate.indexOf('ecore_wl2_window_show(s_win);');
+const initialActivateIndex = windowCreate.indexOf('p_ecore_wl2_window_activate(s_win);', initialShowIndex);
+const initialFlushIndex = windowCreate.indexOf('ecore_wl2_display_flush(s_disp);', initialShowIndex);
+const initialSyncIndex = windowCreate.indexOf('ecore_wl2_display_sync(s_disp);', initialFlushIndex);
+const bindDisplayIndex = windowCreate.indexOf('wmp_esplus_adapter_set_ecore_display(');
+assert.ok(initialShowIndex >= 0 && initialActivateIndex > initialShowIndex &&
+  initialFlushIndex > initialActivateIndex && initialSyncIndex > initialFlushIndex &&
+  bindDisplayIndex > initialSyncIndex &&
+  !windowCreate.includes('ecore_wl2_window_lower(s_win);'),
+  'window creation must show and activate, flush/sync, then bind to ESPlus without lowering it');
+const lowerBeforeSubmitIndex = esplusPlayer.indexOf('esplus_lower_window_before_first_video();');
+const firstVideoSubmitIndex = esplusPlayer.indexOf('wmp_esplus_adapter_submit(&s_adapter, submit_packet);');
+const firstVideoStartIndex = esplusPlayer.indexOf('wmp_esplus_adapter_start(&s_adapter);');
+assert.ok(lowerBeforeSubmitIndex >= 0 && firstVideoSubmitIndex > lowerBeforeSubmitIndex &&
+  firstVideoStartIndex > lowerBeforeSubmitIndex,
+  'default-mode lower must complete before ESPlus start and before the first video packet is submitted');
+assert.ok(!esplusPlayer.includes('esplus_reveal_window') &&
+  !wasmIndexJs.includes('revealVideoWindow') &&
+  !wmpTransport.includes('revealVideoWindow') &&
+  !hostProtocol.includes('reveal_video_window') &&
+  !engineApi.includes('ml_engine_reveal_video_window'),
+  'the obsolete post-transition video-window reveal path must be removed');
+assert.ok(settingsJs.includes('function isVideoWindowPrioritySessionActive()') &&
+  settingsJs.includes("window._activeStreamingEngine === 'ESPLUSPLAYER' && enabled") &&
+  settingsJs.includes('return isInGame && window._streamConnectionEstablished === true &&') &&
+  settingsJs.includes('window.moonlightVideoWindowOverlay.acquire') &&
+  settingsJs.includes("release('stream-menu')") &&
+  settingsJs.includes("acquire('stream-menu')") &&
+  settingsJs.includes("acquire('snackbar')") &&
+  settingsJs.includes('beginSnackbarVideoWindowTracking') &&
+  settingsJs.includes('releaseSnackbarVideoWindowIfIdle') &&
+  settingsJs.includes("release('snackbar')") &&
+  messagesJs.includes("acquire('stats')") &&
+  messagesJs.includes("release('stats')") &&
+  messagesJs.includes('performanceStatsStreamTerminated || !performanceStatsOverlayVisible'),
+  'video-window stacking messages must be gated by an active WMP stream with the persisted preference and held independently for the menu, statistics and snackbar visibility lifecycles');
 assert.ok(messagesJs.includes("audioSync: args[21] === true || args[21] === 1 || args[21] === 'true'") &&
   messagesJs.includes('videoSync: args[39] !== false') &&
   settingsJs.includes("(backend === 'EMSS' || streamingEngine === 'ESPLUSPLAYER') &&") &&
@@ -439,7 +572,8 @@ assert.ok(messagesJs.includes("audioSync: args[21] === true || args[21] === 1 ||
   engineApi.includes('offsetof(ml_engine_session_config, audio_sync_enabled) +') &&
   engineApi.includes('offsetof(ml_engine_session_config, legacy_mode_enabled)') &&
   engineApi.includes('esplus_configure_player_options_for_next_player(') &&
-  engineApi.includes('game_mode, audio_sync_enabled, video_sync_enabled, legacy_mode_enabled);') &&
+  engineApi.includes('legacy_mode_enabled != 0, game_mode != 0,') &&
+  engineApi.includes('audio_sync_enabled != 0, video_sync_enabled != 0);') &&
   engineApi.includes('offsetof(ml_engine_session_config, video_sync_enabled) +') &&
   !hostProtocol.includes('Arg(bundle, "lowLatencyMode")') &&
   !hostProtocol.includes('request.LowLatencyMode') &&
@@ -551,7 +685,8 @@ assert.ok(hostProtocol.includes('nativeConfig.GameMode = request.GameMode;') &&
   engineApiCs.includes('public int VideoSyncEnabled;') &&
   engineApiCs.includes('public int AudioSyncEnabled;') &&
   engineApi.includes('esplus_configure_player_options_for_next_player(') &&
-  engineApi.includes('game_mode, audio_sync_enabled, video_sync_enabled, legacy_mode_enabled);') &&
+  engineApi.includes('legacy_mode_enabled != 0, game_mode != 0,') &&
+  engineApi.includes('audio_sync_enabled != 0, video_sync_enabled != 0);') &&
   !engineApi.includes('int low_latency_mode') &&
   !engineApi.includes('requested_low_latency_mode'),
   'obsolete mask path removed while preserving the session-config ABI slot');
@@ -694,6 +829,21 @@ assert.ok(statsTransitionHandler.includes('window.setTimeout(function()') &&
   !statsTransitionHandler.includes('performanceStatsRequestTimer') &&
   !statsTransitionHandler.includes('performanceStatsRevealNotBefore'),
   'automatic statistics collection must be requested one second after the transition is hidden');
+const startupTransitionHandler = sliceRequired(wasmIndexJs,
+  wasmIndexJs.indexOf('function scheduleStreamTransitionHideAfterVideoReady()'),
+  wasmIndexJs.indexOf('function resetStreamEncryptionStatus()'),
+  "startup transition handler");
+assert.ok(startupTransitionHandler.includes('window._streamTransitionHiddenForSession = true;') &&
+  !startupTransitionHandler.includes('MoonlightTvAudioDiagnostics.finalize') &&
+  startupTransitionHandler.includes('onPerformanceStatsStreamTransitionHidden()') &&
+  startupTransitionHandler.includes('restoreEmssVideoFocus();'),
+  'hiding the startup transition must preserve its UI synchronization without finalizing asynchronous TV audio diagnostics');
+const streamTerminationHelper = sliceRequired(messagesJs,
+  messagesJs.indexOf('function hidePerformanceStatsForStreamTermination()'),
+  messagesJs.indexOf('function revealPerformanceStatsOverlayWhenReady()'),
+  "stream termination helper");
+assert.ok(streamTerminationHelper.includes('MoonlightTvAudioDiagnostics.finalize()'),
+  'TV audio diagnostics must still be finalized when actual stream termination begins');
 const statsLayoutInitializer = sliceRequired(messagesJs, messagesJs.indexOf('function initializePerformanceStatsLayout()'), messagesJs.indexOf('function renderPerformanceStatsText('), "statistics layout initializer");
 const statsLayoutHandler = sliceRequired(messagesJs, messagesJs.indexOf("msg.indexOf('StatsLayoutMsg: ') === 0"), messagesJs.indexOf("msg.indexOf('StatsSessionInfoMsg: ') === 0"), "statistics layout message handler");
 assert.ok(statsLayoutInitializer.includes('ensurePerformanceStatsOverlayElements()') &&
@@ -960,6 +1110,22 @@ const expectedServiceAppId = 'MoonLightS.WmpService';
 const expectedSupervisorAppId = 'MoonLightS.WmpSupervisor';
 assert.ok(manifest.includes('appid="' + expectedServiceAppId + '"'), 'ESPlusPlayer ServiceApp appid must match the transport');
 assert.ok(manifest.includes('appid="' + expectedSupervisorAppId + '"'), 'independent supervisor appid must be packaged');
+assert.ok((manifest.match(/<service-application/g) || []).length === 2 &&
+  !programSource.includes('TvAudioDiagnosticsService') &&
+  wmpDiagnosticsAdapter.includes('TvAudioDiagnosticsNative.QueryJson'),
+  'WMP must keep only its own service and supervisor while reading through the shared library adapter');
+assert.ok(tvDiagnosticsManifest.includes('appid="MoonLightS.TvAudioDiagnostics"') &&
+  tvDiagnosticsService.includes('MoonLightS.MoonlightWasm') &&
+  tvDiagnosticsService.includes('TvAudioDiagnosticsNative.QueryJson') &&
+  !tvDiagnosticsService.includes('HostProtocol') &&
+  tvDiagnosticsNative.includes('moonlight_tv_audio_diagnostics_query_json') &&
+  tvDiagnosticsNativeC.includes('avoc_get_audio_format') &&
+  tvDiagnosticsNativeC.includes('receiver_cec_codec_support') &&
+  tvDiagnosticsTransport.includes('MoonLightS.TvAudioDiagnostics') &&
+  !tvDiagnosticsTransport.includes('WmpService') &&
+  !tvDiagnosticsService.includes('HostProtocol') &&
+  tvDiagnosticsEvaluator.includes('global.MoonlightTvAudioDiagnosticsTransport'),
+  'EMSS must use a separate read-only diagnostics service backed by the shared native library');
 let messageListener = null;
 let listenerRemoved = false;
 let launchedAppId = null;
@@ -1214,6 +1380,50 @@ window.getGamepadDeadzoneSettings = function() { return {left: 20, right: 40}; }
 vm.runInNewContext(source, transportContext);
 
 (async function() {
+  const videoWindowOverlayManagerSource = extractSourceRange(settingsJs,
+    'var videoWindowOverlayReasons = {};', '\nfunction setInGameState(active)',
+    'video-window overlay manager');
+  const videoWindowOverlayCalls = [];
+  const videoWindowOverlayTestWindow = {
+    _streamConnectionEstablished: false,
+    _activeStreamingEngine: 'ESPLUSPLAYER',
+    _streamStartupSettingsSnapshot: {videoWindowPriority: true},
+    ESPlusPlayerTransport: {
+      lowerVideoWindow: function() { videoWindowOverlayCalls.push('lower'); return Promise.resolve(); },
+      raiseVideoWindow: function() { videoWindowOverlayCalls.push('raise'); return Promise.resolve(); }
+    },
+    setTimeout: setTimeout
+  };
+  const videoWindowOverlayTestContext = {
+    window: videoWindowOverlayTestWindow,
+    Promise: Promise,
+    Object: Object,
+    console: {warn: function() {}},
+    setTimeout: setTimeout
+  };
+  vm.runInNewContext('var isInGame = false;\n' + videoWindowOverlayManagerSource,
+    videoWindowOverlayTestContext);
+  videoWindowOverlayTestContext.isInGame = true;
+  const videoWindowOverlayManager = videoWindowOverlayTestWindow.moonlightVideoWindowOverlay;
+  await videoWindowOverlayManager.acquire('stats');
+  assert.deepStrictEqual(videoWindowOverlayCalls, [],
+    'video-window priority must remain inactive until the WMP stream connection is established');
+  videoWindowOverlayTestWindow._streamConnectionEstablished = true;
+  await videoWindowOverlayManager.acquire('stats');
+  await videoWindowOverlayManager.acquire('stream-menu');
+  await videoWindowOverlayManager.release('stats');
+  assert.deepStrictEqual(videoWindowOverlayCalls, ['lower'],
+    'closing one overlay must not raise video while another overlay still owns a lease');
+  await videoWindowOverlayManager.release('stream-menu');
+  assert.deepStrictEqual(videoWindowOverlayCalls, ['lower', 'raise'],
+    'the last overlay release must restore the native video window');
+  videoWindowOverlayTestWindow._activeStreamingEngine = 'EMSS';
+  await videoWindowOverlayManager.acquire('snackbar');
+  videoWindowOverlayTestWindow._activeStreamingEngine = 'ESPLUSPLAYER';
+  videoWindowOverlayTestWindow._streamStartupSettingsSnapshot.videoWindowPriority = false;
+  await videoWindowOverlayManager.acquire('snackbar');
+  assert.deepStrictEqual(videoWindowOverlayCalls, ['lower', 'raise'],
+    'EMSS and a disabled persisted preference must never send video-window commands');
   await assert.rejects(window.ESPlusPlayerTransport.startApplicationBackend(), /reserved for Tizen 5\.0 and 5\.5/,
     'Tizen 6+ must reject attempts to turn WMP into an application-lifetime backend');
   runningServiceContexts = [{id: 'stale-wmp-context', appId: expectedServiceAppId}];
@@ -2799,6 +3009,97 @@ vm.runInNewContext(source, transportContext);
   await testPairingCancelAndRetry('WASM');
   await testPairingCancelAndRetry('WMP');
   console.log('ESPlusPlayer trusted MessagePort bridge tests passed.');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+
+
+
+
+
+// Background app-list reads must not touch the DOM when the rendered state is unchanged.
+(async function testAppListReconciliationFastPath() {
+  const reconcileSource = extractSourceRange(
+    wasmIndexJs,
+    'function createRenderedAppListSnapshot(appList) {',
+    '\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;',
+    'app-list reconciliation implementation');
+  const pollStart = utilsJs.indexOf('pollServer: function(onComplete) {');
+  const pollEnd = utilsJs.indexOf('\n  },', pollStart);
+  const pollSource = sliceRequired(utilsJs, pollStart, pollEnd, 'pollServer implementation');
+  const cachedStart = wasmIndexJs.indexOf('function showAppsWithCachedList(host) {');
+  const cachedEnd = wasmIndexJs.indexOf('\n// Snapshot only the metadata', cachedStart);
+  const cachedConfirmationSource = sliceRequired(wasmIndexJs, cachedStart, cachedEnd, 'cached app-list confirmation');
+
+  const host = {
+    currentGame: 0,
+    _lastRenderedCurrentGame: 0,
+    _lastRenderedApplist: [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta'}]
+  };
+  let domAccesses = 0;
+  let locked = false;
+  let context;
+  const testWindow = {api: host, _appsGridActive: true};
+  context = {
+    window: testWindow,
+    Promise: Promise,
+    Object: Object,
+    Array: Array,
+    Number: Number,
+    String: String,
+    console: {warn: function() {}},
+    appListInteractionLocked: false,
+    $: function() { domAccesses++; throw new Error('unchanged reconciliation must not access the DOM'); },
+    stylizeBoxArts: function() { throw new Error('unchanged reconciliation must not stylize cards'); },
+    lockAppListInteraction: function() { locked = true; context.appListInteractionLocked = true; },
+    unlockAppListInteraction: function() { locked = false; context.appListInteractionLocked = false; },
+    showApps: function() { throw new Error('unchanged reconciliation must not rebuild the grid'); }
+  };
+  vm.runInNewContext(reconcileSource + '\nwindow.reconcileVisibleAppGrid = reconcileVisibleAppGrid;', context);
+  await testWindow.reconcileVisibleAppGrid(host, [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta'}]);
+  assert.strictEqual(domAccesses, 0,
+    'identical app-list and running state must not read or write the DOM');
+  assert.strictEqual(locked, false,
+    'identical app-list and running state must not lock app navigation');
+
+  const changedCards = [];
+  context.stylizeBoxArts = function(currentHost, apps, ids) { changedCards.push.apply(changedCards, ids); };
+  host.currentGame = 2;
+  await testWindow.reconcileVisibleAppGrid(host, [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta'}]);
+  assert.deepStrictEqual(changedCards, [2],
+    'a running-app-only transition must target only the newly affected card');
+  assert.strictEqual(host._lastRenderedCurrentGame, 2,
+    'the running-app snapshot must advance after the targeted card update');
+
+  let renderedOptions = null;
+  context.showApps = function(currentHost, options) {
+    renderedOptions = options;
+    currentHost._memCachedApplist = options.appListOverride.slice();
+    currentHost._lastRenderedApplist = context.createRenderedAppListSnapshot(options.appListOverride);
+    currentHost._lastRenderedCurrentGame = Number(currentHost.currentGame) || 0;
+    return Promise.resolve();
+  };
+  const changedList = [{id: 1, title: 'Alpha'}, {id: 2, title: 'Beta updated'}];
+  await testWindow.reconcileVisibleAppGrid(host, changedList);
+  assert.ok(renderedOptions && renderedOptions.appListOverride === changedList,
+    'a changed host list must be passed directly to the differential renderer');
+  assert.strictEqual(host._lastRenderedApplist[1].title, 'Beta updated',
+    'the rendered snapshot must reflect the list after the renderer completes');
+  assert.strictEqual(locked, false,
+    'a completed differential render must release its interaction lock');
+
+  assert.ok(!pollSource.includes("$('#game-grid').is(':visible')") &&
+    pollSource.includes('window._appsGridActive === true'),
+    'background app-list polling must use the in-memory Apps-view state instead of querying DOM visibility');
+  assert.ok(!cachedConfirmationSource.includes('\n  lockAppListInteraction();') &&
+    !cachedConfirmationSource.includes('snackbarLogPersistent') &&
+    !cachedConfirmationSource.includes('sortAppsForHost') &&
+    !cachedConfirmationSource.includes("$('#game-grid').is(':visible')"),
+    'cached confirmation must not lock, show a snackbar, sort via DOM controls, or query DOM visibility');
+
+  console.log('App-list reconciliation fast-path tests passed.');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;

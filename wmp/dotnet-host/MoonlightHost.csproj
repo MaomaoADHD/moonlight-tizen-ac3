@@ -15,5 +15,6 @@
 
   <ItemGroup>
     <None Include="../../res/icon.png" Link="icon.png" />
+    <Compile Include="../../tv-audio-diagnostics/TvAudioDiagnosticsNative.cs" Link="TvAudioDiagnosticsNative.cs" Condition="!Exists(&apos;TvAudioDiagnosticsNative.cs&apos;)" />
   </ItemGroup>
 </Project>

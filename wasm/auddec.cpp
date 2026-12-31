@@ -2,10 +2,12 @@
 #include "audio_timing_stats.hpp"
 #include "audio_transcode_worker.hpp"
 #include "audio_emss_track_context.hpp"
+#include "audio_diagnostics_identity.hpp"
 #include "opus_dolby_transcode_processor.hpp"
 #include "opus_pcm_transcode_processor.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <deque>
 #include <mutex>
@@ -191,7 +193,7 @@ bool AudDecSetSurroundUpmixEnabled(bool enabled, uint64_t requestToken) {
 
   int32_t sessionId = 0;
   uint64_t generation = 0;
-  if (!g_Instance->GetAudioTrackIdentity(sessionId, generation)) return false;
+  if (!g_Instance->GetAudioTrackIdentity(sessionId, &generation)) return false;
   return setter(enabled, requestToken, sessionId, generation);
 }
 
@@ -261,11 +263,12 @@ struct PendingEmssAudioPacket {
   std::vector<unsigned char> payload;
   std::shared_ptr<std::atomic<uint32_t>> outputBytes;
   uint64_t durationNs = 0;
-  uint64_t generation = 0;
+  AudioDiagnosticsIdentity diagnosticsIdentity;
 };
 
 std::mutex s_AudioRetryMutex;
 std::deque<PendingEmssAudioPacket> s_AudioRetryQueue;
+std::atomic<uint64_t> s_AudioDiagnosticsNotifiedGeneration{0};
 PendingEmssAudioPacket s_AudioRetryOverflow;
 bool s_AudioRetryOverflowValid = false;
 uint64_t s_AudioRetryDurationNs = 0;
@@ -304,6 +307,25 @@ static void ClearAudioRetryQueueLocked() {
   s_AudioRetryDurationNs = 0;
 }
 
+static void NotifyAudioDiagnosticsStarted(const AudioDiagnosticsIdentity& identity) {
+  if (identity.sessionToken == 0 || identity.generation == 0 ||
+      s_AudioDiagnosticsNotifiedGeneration.exchange(identity.generation, std::memory_order_acq_rel) == identity.generation)
+    return;
+  MAIN_THREAD_ASYNC_EM_ASM({
+    if (window.MoonlightTvAudioDiagnostics &&
+        typeof window.MoonlightTvAudioDiagnostics.audioStarted === 'function') {
+      window.MoonlightTvAudioDiagnostics.audioStarted('EMSS', $0);
+    }
+  }, identity.sessionToken);
+}
+
+struct AudioDiagnosticsNotifyOnExit {
+  AudioDiagnosticsIdentity identity;
+  ~AudioDiagnosticsNotifyOnExit() {
+    NotifyAudioDiagnosticsStarted(identity);
+  }
+};
+
 static bool AppendAudioPacket(
     samsung::wasm::ElementaryMediaTrack* track,
     const samsung::wasm::ElementaryMediaPacket& packet,
@@ -333,7 +355,10 @@ static bool AppendAudioPacket(
   const uint64_t durationNs = static_cast<uint64_t>(durationNsValue);
   if (durationNs == 0) return false;
 
-  std::lock_guard<std::mutex> lock(s_AudioRetryMutex);
+  // Declare the notifier before the lock so its destructor runs after the
+  // retry mutex has been released on every return path.
+  AudioDiagnosticsNotifyOnExit audioDiagnosticsNotification;
+  std::unique_lock<std::mutex> lock(s_AudioRetryMutex);
   // A queue must never carry packets across track resources or generations.
   if (!s_AudioRetryQueue.empty() || s_AudioRetryOverflowValid) {
     const auto& oldest = !s_AudioRetryQueue.empty()
@@ -343,7 +368,7 @@ static bool AppendAudioPacket(
         : std::shared_ptr<AudioEmssTrackContext>{};
     if (oldest.owner.get() != owner.get() || oldest.track != track ||
         oldest.packet.session_id != packet.session_id ||
-        oldest.generation != lease.Generation() ||
+        oldest.diagnosticsIdentity.generation != lease.Generation() ||
         !oldestContext || oldestContext != context || !oldestContext->IsValid()) {
       ClearAudioRetryQueueLocked();
     }
@@ -404,6 +429,9 @@ static bool AppendAudioPacket(
     if (result == samsung::wasm::OperationResult::kSuccess) {
       recordSubmitted(pending.packet, ntp);
       recordAccepted(pending);
+      if (audioDiagnosticsNotification.identity.sessionToken == 0) {
+        audioDiagnosticsNotification.identity = pending.diagnosticsIdentity;
+      }
       s_AudioRetryDurationNs -= pending.durationNs;
       s_AudioRetryQueue.pop_front();
       PromoteAudioRetryOverflowLocked();
@@ -439,6 +467,8 @@ static bool AppendAudioPacket(
       if (outputBytes) {
         SaturatingAtomicAdd(*outputBytes, static_cast<uint32_t>(packet.data_size));
       }
+      audioDiagnosticsNotification.identity.sessionToken = lease.DiagnosticSessionToken();
+      audioDiagnosticsNotification.identity.generation = lease.Generation();
       return true;
     }
     if (result == samsung::wasm::OperationResult::kAppendIgnored) {
@@ -463,7 +493,8 @@ static bool AppendAudioPacket(
     pending.packet.data = pending.payload.data();
     pending.outputBytes = std::move(outputBytes);
     pending.durationNs = durationNs;
-    pending.generation = lease.Generation();
+    pending.diagnosticsIdentity.sessionToken = lease.DiagnosticSessionToken();
+    pending.diagnosticsIdentity.generation = lease.Generation();
 
     if (durationNs <= limitNs - s_AudioRetryDurationNs) {
       s_AudioRetryQueue.push_back(std::move(pending));

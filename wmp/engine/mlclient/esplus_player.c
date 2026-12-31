@@ -27,6 +27,8 @@
 
 #include "esplus_player.h"
 #include "esplus_idr_gate.h"
+
+extern void ml_engine_notify_audio_started(void) __attribute__((weak));
 #include "Limelight.h"
 #include "esplus_stats.h"
 #include "mldiag.h"
@@ -54,6 +56,7 @@ static void (*p_ecore_wl2_display_disconnect)(void *);
 static void *(*p_ecore_wl2_window_new)(void *, void *, int, int, int, int);
 static void (*p_ecore_wl2_window_show)(void *);
 static void (*p_ecore_wl2_window_lower)(void *);
+static void (*p_ecore_wl2_window_raise)(void *);
 static void (*p_ecore_wl2_window_activate)(void *);
 static void (*p_ecore_wl2_window_alpha_set)(void *, unsigned char);
 static void (*p_ecore_wl2_window_free)(void *);
@@ -71,6 +74,7 @@ static void *(*p_ecore_main_loop_thread_safe_call_sync)(void *(*)(void *), void 
 #define ecore_wl2_window_new p_ecore_wl2_window_new
 #define ecore_wl2_window_show p_ecore_wl2_window_show
 #define ecore_wl2_window_lower p_ecore_wl2_window_lower
+#define ecore_wl2_window_raise p_ecore_wl2_window_raise
 #define ecore_wl2_window_alpha_set p_ecore_wl2_window_alpha_set
 #define ecore_wl2_window_free p_ecore_wl2_window_free
 #define ecore_wl2_display_flush p_ecore_wl2_display_flush
@@ -109,9 +113,12 @@ static int ecore_runtime_load(void)
     /* Optional across firmware versions. Their absence is not a load failure. */
     *(void **)(&p_ecore_wl2_window_lower) =
         dlsym(s_ecore_wl2_lib, "ecore_wl2_window_lower");
+    *(void **)(&p_ecore_wl2_window_raise) =
+        dlsym(s_ecore_wl2_lib, "ecore_wl2_window_raise");
     *(void **)(&p_ecore_wl2_window_activate) =
         dlsym(s_ecore_wl2_lib, "ecore_wl2_window_activate");
-    LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_window_alpha_set);
+    *(void **)(&p_ecore_wl2_window_alpha_set) =
+        dlsym(s_ecore_wl2_lib, "ecore_wl2_window_alpha_set");
     LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_window_free);
     LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_display_flush);
     *(void **)(&p_ecore_wl2_display_screen_size_get) =
@@ -414,6 +421,7 @@ static int s_prepare_failed, s_start_failed;
 static int s_start_tried, s_player_closing;
 static int s_start_submit_inflight;
 static int s_first_video_submit_logged, s_first_audio_submit_logged;
+static volatile int s_audio_started_diagnostic_notified;
 static int s_first_video_prestart_logged, s_first_audio_prestart_logged;
 static volatile int s_player_error;
 static int s_audio_enabled = 1;
@@ -2290,20 +2298,14 @@ int esplus_set_audio_info(const wmp_esplus_audio_info_t *info)
         (unsigned long)pthread_self()); \
 } while (0)
 
-static int s_window_reveal_requested;
-#define ESPLUS_WINDOW_FOREGROUND_HOLD_MS 200u
+static int s_window_lower_before_video_state;
+static volatile int s_video_window_priority_enabled;
 
-static void *window_reveal_main(void *arg)
+void esplus_configure_video_window_priority_mode_for_next_player(int enabled)
 {
-    (void)arg;
-    if (s_win && p_ecore_wl2_window_alpha_set) {
-        /* Reveal the native surface in the foreground and flush it separately.
-         * The compositor gets a visible, unobscured interval before we lower it. */
-        ecore_wl2_window_alpha_set(s_win, 1);
-        if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Wayland video window revealed in foreground (alpha=1)");
-    }
-    return NULL;
+    __atomic_store_n(&s_video_window_priority_enabled, enabled != 0, __ATOMIC_RELEASE);
+    MLT("Wayland video-window priority mode %s for next player",
+        enabled ? "enabled" : "disabled");
 }
 
 static void *window_lower_main(void *arg)
@@ -2312,68 +2314,110 @@ static void *window_lower_main(void *arg)
     if (s_win && p_ecore_wl2_window_lower) {
         ecore_wl2_window_lower(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Wayland video window lowered after foreground hold");
+        MLT("Wayland video window lowered");
     }
     return NULL;
 }
 
-static void *window_lower_delayed_worker(void *arg)
+static void *window_lower_before_first_video_main(void *arg)
 {
-    struct timespec delay;
     (void)arg;
-    delay.tv_sec = ESPLUS_WINDOW_FOREGROUND_HOLD_MS / 1000u;
-    delay.tv_nsec = (long)(ESPLUS_WINDOW_FOREGROUND_HOLD_MS % 1000u) * 1000000L;
-    while (nanosleep(&delay, &delay) != 0 && errno == EINTR) {}
-
-    if (ecore_main_loop_thread_safe_call_sync)
-        ecore_main_loop_thread_safe_call_sync(window_lower_main, NULL);
-    else
-        MLT("Wayland video window lower skipped: Ecore thread-safe callback unavailable");
-    /* The reveal call transfers its native-call lifetime reference to us. */
-    esplus_native_call_leave();
+    if (s_win && p_ecore_wl2_window_lower) {
+        ecore_wl2_window_lower(s_win);
+        if (s_disp) ecore_wl2_display_flush(s_disp);
+        if (s_disp && ecore_wl2_display_sync)
+            ecore_wl2_display_sync(s_disp);
+        MLT("Wayland video window lowered and synchronized before first video packet");
+    }
     return NULL;
 }
 
-void esplus_reveal_window(void)
+/*
+ * In default mode, keep the window activated throughout ESPlusPlayer setup,
+ * then lower it synchronously immediately before the first video packet is
+ * submitted. This is the last safe boundary before ESPlus can display a frame.
+ * The state and condition variable serialize concurrent video submitters.
+ */
+static void esplus_lower_window_before_first_video(void)
 {
-    pthread_t worker;
-    pthread_attr_t attr;
-    int attr_ready = 0;
-    int create_result = -1;
+    int perform_lower = 0;
 
+    if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE))
+        return;
+
+    pthread_mutex_lock(&s_lock);
+    while (s_window_lower_before_video_state == 1)
+        pthread_cond_wait(&s_state_cv, &s_lock);
+
+    if (s_window_lower_before_video_state == 0) {
+        s_window_lower_before_video_state = 1;
+        perform_lower = 1;
+    }
+    pthread_mutex_unlock(&s_lock);
+
+    if (!perform_lower)
+        return;
+
+    if (s_win && p_ecore_wl2_window_lower &&
+        ecore_main_loop_thread_safe_call_sync) {
+        WINDOW_DIAG("before_first_video_window_lower");
+        ecore_main_loop_thread_safe_call_sync(window_lower_before_first_video_main, NULL);
+        WINDOW_DIAG("after_first_video_window_lower");
+    } else {
+        MLT("window setup warning: first-video lower unavailable; continuing with current stacking");
+    }
+
+    pthread_mutex_lock(&s_lock);
+    s_window_lower_before_video_state = 2;
+    pthread_cond_broadcast(&s_state_cv);
+    pthread_mutex_unlock(&s_lock);
+}
+
+static void *window_raise_main(void *arg)
+{
+    (void)arg;
+    if (s_win) {
+        if (p_ecore_wl2_window_raise)
+            ecore_wl2_window_raise(s_win);
+        /* Raising changes stacking order; activation separately requests
+         * that the compositor gives the video window focus. */
+        if (p_ecore_wl2_window_activate)
+            p_ecore_wl2_window_activate(s_win);
+        if (s_disp) ecore_wl2_display_flush(s_disp);
+        MLT("Wayland video window raise/activate request processed");
+    }
+    return NULL;
+}
+
+static void esplus_change_window_stack(void *(*callback)(void *), const char *operation)
+{
+    (void)operation; /* MLT may compile out, leaving the diagnostic argument unused. */
     if (!esplus_native_call_enter()) return;
-    if (!s_win || !p_ecore_wl2_window_alpha_set ||
-        !ecore_main_loop_thread_safe_call_sync) {
+    if (!s_win || !ecore_main_loop_thread_safe_call_sync || !callback) {
+        MLT("Wayland video window %s skipped: window or Ecore callback unavailable", operation);
         esplus_native_call_leave();
         return;
     }
-    if (__atomic_exchange_n(&s_window_reveal_requested, 1, __ATOMIC_ACQ_REL)) {
-        esplus_native_call_leave();
-        return;
-    }
-
-    /* First make the surface opaque and commit it while it is still foreground. */
-    ecore_main_loop_thread_safe_call_sync(window_reveal_main, NULL);
-
-    if (p_ecore_wl2_window_lower) {
-        if (pthread_attr_init(&attr) == 0) {
-            attr_ready = 1;
-            if (pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) == 0)
-                create_result = pthread_create(&worker, &attr,
-                                               window_lower_delayed_worker, NULL);
-        }
-        if (attr_ready) pthread_attr_destroy(&attr);
-        if (create_result == 0) {
-            /* The worker releases the lifecycle reference after the second flush. */
-            MLT("Wayland video window lower scheduled after %u ms",
-                ESPLUS_WINDOW_FOREGROUND_HOLD_MS);
-            return;
-        }
-
-        MLT("Wayland video window delayed lower worker unavailable; lowering immediately");
-        ecore_main_loop_thread_safe_call_sync(window_lower_main, NULL);
-    }
+    ecore_main_loop_thread_safe_call_sync(callback, NULL);
     esplus_native_call_leave();
+}
+
+void esplus_raise_window(void)
+{
+    if (!p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate) {
+        MLT("Wayland video window raise/activate unavailable on this firmware");
+        return;
+    }
+    esplus_change_window_stack(window_raise_main, "raise");
+}
+
+void esplus_lower_window(void)
+{
+    if (!p_ecore_wl2_window_lower) {
+        MLT("Wayland video window lower unavailable on this firmware");
+        return;
+    }
+    esplus_change_window_stack(window_lower_main, "lower");
 }
 
 struct win_req { int w, h, rc; };
@@ -2429,10 +2473,15 @@ static void *win_create_main(void *arg)
         return NULL;
     }
 
-    __atomic_store_n(&s_window_reveal_requested, 0, __ATOMIC_RELEASE);
-    WINDOW_DIAG("before_window_alpha_set");
-    ecore_wl2_window_alpha_set(s_win, 0);
-    WINDOW_DIAG("after_window_alpha_set");
+    if (ecore_wl2_window_alpha_set) {
+        WINDOW_DIAG("before_window_alpha_set");
+        ecore_wl2_window_alpha_set(s_win, 1);
+        WINDOW_DIAG("after_window_alpha_set");
+    } else {
+        MLT("window setup warning: ecore_wl2_window_alpha_set unavailable; continuing without alpha configuration");
+    }
+
+    s_window_lower_before_video_state = 0;
     WINDOW_DIAG("before_window_show");
     ecore_wl2_window_show(s_win);
     WINDOW_DIAG("after_window_show");
@@ -2440,6 +2489,8 @@ static void *win_create_main(void *arg)
         WINDOW_DIAG("before_window_activate");
         p_ecore_wl2_window_activate(s_win);
         WINDOW_DIAG("after_window_activate");
+    } else {
+        MLT("window setup warning: ecore_wl2_window_activate unavailable; continuing without initial activation");
     }
     WINDOW_DIAG("before_display_flush");
     ecore_wl2_display_flush(s_disp);
@@ -2462,13 +2513,39 @@ static void *win_create_main(void *arg)
         return NULL;
     }
 
-    WINDOW_DIAG("before_set_display_mode");
-    mode_result = wmp_esplus_adapter_set_display_mode(&s_adapter, 0 /* LETTER_BOX */);
-    MLT("window_diag stage=after_set_display_mode status=%d raw=%d",
-        (int)mode_result.status, mode_result.raw_status);
-    if (mode_result.status != WMP_ESPLUS_CALL_SUCCESS) {
-        MLT("window setup warning: optional set_display_mode status=%d raw=%d",
+    /*
+     * Prefer an explicit full-window destination when ESPlus exposes ROI.
+     * LETTER_BOX is the compatibility fallback if either the mode or ROI
+     * configuration is unavailable or rejected.
+     */
+    WINDOW_DIAG("before_set_display_roi_mode");
+    if (wmp_esplus_adapter_has_display_roi(&s_adapter)) {
+        mode_result = wmp_esplus_adapter_set_display_mode(&s_adapter, 5 /* DST_ROI */);
+        MLT("window_diag stage=after_set_display_roi_mode status=%d raw=%d",
             (int)mode_result.status, mode_result.raw_status);
+        if (mode_result.status == WMP_ESPLUS_CALL_SUCCESS) {
+            WINDOW_DIAG("before_set_display_roi");
+            mode_result = wmp_esplus_adapter_set_display_roi(&s_adapter, 0, 0, sw, sh);
+            MLT("window_diag stage=after_set_display_roi size=%dx%d status=%d raw=%d",
+                sw, sh, (int)mode_result.status, mode_result.raw_status);
+        } else {
+            MLT("window setup: DST_ROI mode unavailable or rejected; trying LETTER_BOX");
+        }
+    } else {
+        mode_result.status = WMP_ESPLUS_CALL_MISSING_FUNCTION;
+        mode_result.raw_status = 0;
+        MLT("window setup: set_display_roi unavailable; trying LETTER_BOX");
+    }
+
+    if (mode_result.status != WMP_ESPLUS_CALL_SUCCESS) {
+        WINDOW_DIAG("before_set_display_letter_box_fallback");
+        mode_result = wmp_esplus_adapter_set_display_mode(&s_adapter, 0 /* LETTER_BOX */);
+        MLT("window_diag stage=after_set_display_letter_box_fallback status=%d raw=%d",
+            (int)mode_result.status, mode_result.raw_status);
+        if (mode_result.status != WMP_ESPLUS_CALL_SUCCESS) {
+            MLT("window setup warning: DST_ROI and LETTER_BOX failed; status=%d raw=%d",
+                (int)mode_result.status, mode_result.raw_status);
+        }
     }
 
     r->rc = 0;
@@ -2694,6 +2771,7 @@ int esplus_prepare(void)
         s_start_submit_inflight = 0;
         s_first_video_submit_logged = 0;
         s_first_audio_submit_logged = 0;
+        __atomic_store_n(&s_audio_started_diagnostic_notified, 0, __ATOMIC_RELEASE);
         s_first_video_prestart_logged = 0;
         s_first_audio_prestart_logged = 0;
         s_prepare_requested = 1;
@@ -2890,6 +2968,9 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
     }
     pthread_mutex_unlock(&s_lock);
 
+    if (packet->type == WMP_ESPLUS_STREAM_VIDEO)
+        esplus_lower_window_before_first_video();
+
     if (start_player) {
         start_enter_ns = esplus_mono_ns();
         MLT_DIAG("ESPlus start CALL reason=first_video_packet_after_prepare pts_ns=%llu mono_ns=%llu",
@@ -3021,6 +3102,15 @@ static wmp_esplus_submit_result_t esplus_submit_internal(
         }
     }
     pthread_mutex_unlock(&s_lock);
+
+    if (packet->type == WMP_ESPLUS_STREAM_AUDIO &&
+        result.status == WMP_ESPLUS_SUBMIT_SUCCESS &&
+        __atomic_load_n(&s_started, __ATOMIC_ACQUIRE) &&
+        !__atomic_exchange_n(&s_audio_started_diagnostic_notified, 1, __ATOMIC_ACQ_REL)) {
+        /* The host callback only queues notification work; never query diagnostics here. */
+        if (ml_engine_notify_audio_started)
+            ml_engine_notify_audio_started();
+    }
 
     if (log_start_video_accepted)
         MLT_DIAG("ESPlus first video packet accepted; audio submission gate released pts_ns=%llu",
@@ -3378,6 +3468,7 @@ static void esplus_close_internal(void)
     __atomic_store_n(&s_catchup_state, CATCHUP_IDLE, __ATOMIC_RELEASE);
     s_start_tried = 0;
     s_start_submit_inflight = 0;
+    s_window_lower_before_video_state = 0;
     s_first_video_submit_logged = 0;
     s_first_audio_submit_logged = 0;
     s_first_video_prestart_logged = 0;

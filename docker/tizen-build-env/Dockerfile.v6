@@ -33,8 +33,20 @@ RUN set -euo pipefail \
          fi; \
        done < <(find "$TIZEN_STUDIO" -type f -name '*gcc' -perm -u+x -print) \
     && test -n "$compiler" \
-    && printf 'export WMP_TIZEN10_SYSROOT=%q\n' "$rootstrap" > /home/tizen/.wmp-tizen10-env \
-    && printf 'export WMP_TIZEN10_CC=%q\n' "$compiler" >> /home/tizen/.wmp-tizen10-env \
+    && compiler_bin="$(dirname "$compiler")" \
+    && compiler_prefix="$(basename "$compiler")" \
+    && compiler_prefix="${compiler_prefix%gcc}" \
+    && for tool in g++ ar ranlib nm objdump strip; do \
+         target="$compiler_bin/${compiler_prefix}$tool"; \
+         if [[ ! -x "$target" ]]; then \
+           source="$(find "$TIZEN_STUDIO" -type f -name "${compiler_prefix}$tool" -perm -u+x -print -quit)"; \
+           test -n "$source"; \
+           ln -sfn "$source" "$target"; \
+         fi; \
+       done \
+    && for tool in g++ ar ranlib nm objdump strip; do test -x "$compiler_bin/${compiler_prefix}$tool"; done \
+    && printf 'export WMP_TIZEN10_SYSROOT=%q\\n' "$rootstrap" > /home/tizen/.wmp-tizen10-env \
+    && printf 'export WMP_TIZEN10_CC=%q\\n' "$compiler" >> /home/tizen/.wmp-tizen10-env \
     && chmod 0644 /home/tizen/.wmp-tizen10-env \
     && "$compiler" --version | head -n 1 \
     && echo "Tizen 10 ARM rootstrap: $rootstrap" \
@@ -51,7 +63,12 @@ WORKDIR /workspace
 # Final invariant checks: v5 inputs remain available alongside the new
 # Tizen 5.0 and Tizen 10 build inputs.
 RUN set -euo pipefail \
-    && test -x /opt/wmp-tizen-deps/toolchain/data/tools/arm-linux-gnueabi-gcc-6.2/bin/arm-linux-gnueabi-gcc \
+    && legacy_tool_bin=/opt/wmp-tizen-deps/toolchain/data/tools/arm-linux-gnueabi-gcc-6.2/bin \
+    && for tool in gcc g++ ar ranlib nm objdump strip; do \
+         if [[ "$tool" == gcc ]]; then test -x "$legacy_tool_bin/arm-linux-gnueabi-gcc"; \
+         else test -n "$(find /opt/wmp-tizen-deps/toolchain -type f -name "arm-linux-gnueabi-$tool" -perm -u+x -print -quit)"; fi; \
+       done \
+    && bash -lc 'source /home/tizen/.wmp-tizen10-env; bin="$(dirname "$WMP_TIZEN10_CC")"; prefix="$(basename "$WMP_TIZEN10_CC")"; prefix="${prefix%gcc}"; for tool in g++ ar ranlib nm objdump strip; do test -x "$bin/${prefix}$tool"; done' \
     && test -s /opt/wmp-tizen-deps/sysroot/usr/include/stdio.h \
     && test -s /opt/wmp-tizen50-deps/sysroot/usr/include/stdio.h \
     && test -s /opt/wmp-backport-deps/arm-static/lib/libcrypto.a \

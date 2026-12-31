@@ -1,6 +1,7 @@
 
 // Build-time logging controls. The release build stays quiet unless DEBUG_MODE is injected by CI.
 var DEBUG_MODE = false;
+window._appsGridActive = false;
 var LOG_SHOW_PRIVATE_DATA = false;
 var surroundUpmixRequestPending = false;
 var surroundUpmixRequestGeneration = 0;
@@ -300,9 +301,74 @@ var pairingCert; // Loads the generated certificate
 var myUniqueid;
 var api; // The `api` should only be set if we're in a host-specific screen, on the initial screen it should always be null
 var isInGame = false; // Flag indicating whether the game has started, initial value is false
+var videoWindowOverlayReasons = {};
+var videoWindowPriorityTransition = Promise.resolve();
+var videoWindowPriorityLowered = false;
+var videoWindowPriorityGeneration = 0;
+
+function isVideoWindowPrioritySessionActive() {
+  var settings = window._streamStartupSettingsSnapshot;
+  var enabled = settings && (settings.videoWindowPriority === true ||
+    settings.videoWindowPriority === 1 || settings.videoWindowPriority === 'true');
+  var transport = window.ESPlusPlayerTransport;
+  return isInGame && window._streamConnectionEstablished === true &&
+    window._activeStreamingEngine === 'ESPLUSPLAYER' && enabled &&
+    transport && typeof transport.lowerVideoWindow === 'function' &&
+    typeof transport.raiseVideoWindow === 'function';
+}
+
+function reconcileVideoWindowPriority() {
+  videoWindowPriorityTransition = videoWindowPriorityTransition.then(function() {
+    var shouldLower = isVideoWindowPrioritySessionActive() &&
+      Object.keys(videoWindowOverlayReasons).length > 0;
+    if (shouldLower === videoWindowPriorityLowered) return;
+    if (!isVideoWindowPrioritySessionActive()) {
+      videoWindowPriorityLowered = false;
+      return;
+    }
+    var transport = window.ESPlusPlayerTransport;
+    var generation = videoWindowPriorityGeneration;
+    var command = shouldLower ? transport.lowerVideoWindow : transport.raiseVideoWindow;
+    return Promise.resolve(command.call(transport)).then(function() {
+      if (generation === videoWindowPriorityGeneration) {
+        videoWindowPriorityLowered = shouldLower;
+      } else {
+        // A command from a previous stream may finish after a new session starts.
+        videoWindowPriorityLowered = false;
+        window.setTimeout(reconcileVideoWindowPriority, 0);
+      }
+    }).catch(function(error) {
+      console.warn('[video-window-priority] Could not update native video-window stacking:', error);
+    });
+  });
+  return videoWindowPriorityTransition;
+}
+
+window.moonlightVideoWindowOverlay = {
+  acquire: function(reason) {
+    if (!reason || !isVideoWindowPrioritySessionActive()) return Promise.resolve(false);
+    if (videoWindowOverlayReasons[reason]) return videoWindowPriorityTransition;
+    videoWindowOverlayReasons[reason] = true;
+    return reconcileVideoWindowPriority();
+  },
+  release: function(reason) {
+    if (!reason || !videoWindowOverlayReasons[reason]) return videoWindowPriorityTransition;
+    delete videoWindowOverlayReasons[reason];
+    return reconcileVideoWindowPriority();
+  },
+  reset: function() {
+    videoWindowPriorityGeneration++;
+    videoWindowOverlayReasons = {};
+    videoWindowPriorityLowered = false;
+    return reconcileVideoWindowPriority();
+  }
+};
 
 function setInGameState(active) {
   isInGame = active === true;
+  if (!isInGame && window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.reset();
+  }
   if (!document.documentElement) return;
   if (isInGame) document.documentElement.classList.add('streaming-active');
   else document.documentElement.classList.remove('streaming-active');
@@ -1356,6 +1422,7 @@ function attachListeners() {
   $('#fullRangeSwitch').on('click', saveFullRange);
   $('#gameModeSwitch').on('click', saveGameMode);
   $('#legacyModeSwitch').on('click', saveLegacyMode);
+  $('#videoWindowPrioritySwitch').on('click', saveVideoWindowPriority);
   $('#unlockAllFpsSwitch').on('click', saveUnlockAllFps);
   $('#optimizeBitrateSwitch').on('click', saveOptimizeBitrate);
   $('#disableWarningsSwitch').on('click', saveDisableWarnings);
@@ -1457,10 +1524,10 @@ function finishNormalStartupPreparation() {
 }
 
 function loadConfigSummarySettings(callback) {
-  // Preload every persisted setting displayed in the summary strip before the
-  // normal UI is restored. getData invokes its callback on both success and
+  // Preload persisted summary settings and engine-dependent controls before
+  // the normal UI is restored. getData invokes its callback on both success and
   // read failure, so the barrier cannot be held by a missing setting.
-  var pending = 10;
+  var pending = 11;
   var finished = false;
   function completeOne() {
     pending--;
@@ -1540,6 +1607,7 @@ function loadConfigSummarySettings(callback) {
   applySwitch('ac3AudioMode', '#ac3AudioModeBtn', false);
   applySwitch('gameMode', '#gameModeBtn',
     parseFloat(platformVer) < 9.0 && parseFloat(platformVer) !== 5.5);
+  applySwitch('videoWindowPriority', '#videoWindowPriorityBtn', false);
 }
 
 // Hide navigation tooltips before any top-bar action starts. Keep them hidden
@@ -1994,7 +2062,11 @@ function beginBackgroundPollingOfHost(host, initialStatusAlreadyVerified) {
               $('#hosts-carousel-viewport').is(':hidden')) {
             // A revoked authorization makes the cached app list untrustworthy.
             // A connectivity failure alone must preserve it for the next visit.
-            if (!returnedHost.paired) returnedHost._memCachedApplist = null;
+            if (!returnedHost.paired) {
+              returnedHost._memCachedApplist = null;
+              returnedHost._lastRenderedApplist = null;
+              returnedHost._lastRenderedCurrentGame = null;
+            }
             showHostsMode(true);
             Navigation.change(Views.Hosts);
             Navigation.start();
@@ -2129,6 +2201,33 @@ function waitForSnackbarPhaseCourtesy() {
   });
 }
 
+function releaseSnackbarVideoWindowIfIdle(snackbarElement) {
+  snackbarElement = snackbarElement || document.getElementById('snackbar');
+  if (!snackbarElement) return;
+  // Allow the courtesy gap and MDL's queued-notification handoff to complete.
+  window.setTimeout(function() {
+    var snackbar = snackbarElement.MaterialSnackbar;
+    var hasQueuedNotifications = snackbar && Array.isArray(snackbar.queuedNotifications_) &&
+      snackbar.queuedNotifications_.length > 0;
+    if (!snackbarElement.classList.contains('mdl-snackbar--active') &&
+        !hasQueuedNotifications && window.moonlightVideoWindowOverlay) {
+      window.moonlightVideoWindowOverlay.release('snackbar');
+    }
+  }, SNACKBAR_PHASE_COURTESY_MS + 50);
+}
+
+function beginSnackbarVideoWindowTracking() {
+  var snackbarElement = document.getElementById('snackbar');
+  if (!snackbarElement || snackbarElement._videoWindowPriorityTrackingInstalled) return;
+  snackbarElement._videoWindowPriorityTrackingInstalled = true;
+  snackbarElement.addEventListener('transitionend', function(event) {
+    if (event.target !== snackbarElement || event.propertyName !== 'transform') return;
+    // MDL may start the next queued notification during the same transition.
+    // The helper checks again after its transition handler and courtesy gap.
+    releaseSnackbarVideoWindowIfIdle(snackbarElement);
+  });
+}
+
 function waitForSnackbarTransform(action) {
   var snackbarElement = document.getElementById('snackbar');
   if (!snackbarElement) {
@@ -2167,9 +2266,13 @@ function snackbarLog(...args) {
     if (snackbarElement) snackbarElement.classList.remove('is-memory-warning');
     const translatedMessage = t(...args);
     console.log('%c[index.js, snackbarLog]', 'color: green;', ...args);
-    return waitForSnackbarTransform(function() {
-      document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
-        message: translatedMessage, timeout: 2500
+    return Promise.resolve(window.moonlightVideoWindowOverlay
+      ? window.moonlightVideoWindowOverlay.acquire('snackbar') : null).then(function() {
+      beginSnackbarVideoWindowTracking();
+      return waitForSnackbarTransform(function() {
+        document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
+          message: translatedMessage, timeout: 2500
+        });
       });
     });
   });
@@ -2185,9 +2288,13 @@ function snackbarLogLong(...args) {
     setSnackbarProgress(false);
     const translatedMessage = t(...args);
     console.log('%c[index.js, snackbarLogLong]', 'color: green;', ...args);
-    return waitForSnackbarTransform(function() {
-      document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
-        message: translatedMessage, timeout: 5000
+    return Promise.resolve(window.moonlightVideoWindowOverlay
+      ? window.moonlightVideoWindowOverlay.acquire('snackbar') : null).then(function() {
+      beginSnackbarVideoWindowTracking();
+      return waitForSnackbarTransform(function() {
+        document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
+          message: translatedMessage, timeout: 5000
+        });
       });
     });
   });
@@ -2227,12 +2334,23 @@ function snackbarLogPersistent(...args) {
       console.log('%c[index.js, snackbarLogPersistent]', 'color: green;', ...args);
 
       // Mark it visible only when showSnackbar is actually about to run.
-      return waitForSnackbarTransform(function() {
-        if (request.cancelled) return;
-        persistentSnackbarVisible = true;
-        document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
-          message: translatedMessage,
-          timeout: 2147483647
+      return Promise.resolve(window.moonlightVideoWindowOverlay
+        ? window.moonlightVideoWindowOverlay.acquire('snackbar') : null).then(function() {
+        if (request.cancelled) {
+          releaseSnackbarVideoWindowIfIdle();
+          return;
+        }
+        beginSnackbarVideoWindowTracking();
+        return waitForSnackbarTransform(function() {
+          if (request.cancelled) {
+            releaseSnackbarVideoWindowIfIdle();
+            return;
+          }
+          persistentSnackbarVisible = true;
+          document.querySelector('#snackbar').MaterialSnackbar.showSnackbar({
+            message: translatedMessage,
+            timeout: 2147483647
+          });
         });
       }).then(function() {
         if (persistentSnackbarVisible) persistentSnackbarShownAt = Date.now();
@@ -2334,6 +2452,8 @@ function refreshHosts() {
 
 // Handle layout elements when displaying the Hosts view
 function showHostsMode(deferAmbientBackgroundActivation) {
+  window._appsGridActive = false;
+  cancelActiveCachedAppListConfirmation();
   stopDisabledSwitchAppearanceObserver();
   $('#background-layer').show();
   if (typeof setNavigationSoundEnabled === 'function') setNavigationSoundEnabled(navigationSoundPreferenceEnabled);
@@ -2667,6 +2787,7 @@ function regenerateAppImageThumbnails() {
 
 // Return to the Hosts grid with a short fade transition.
 function showHosts(onShown, suppressLoadingSnackbar) {
+  window._appsGridActive = false;
   cancelAppImageRegeneration();
   cancelActiveCachedAppListConfirmation();
   Navigation.stop();
@@ -4675,6 +4796,8 @@ function appSupportDialog() {
 
 // Handle layout elements when displaying the Settings view
 function showSettingsMode() {
+  window._appsGridActive = false;
+  cancelActiveCachedAppListConfirmation();
   cancelAppImageRegeneration();
   startDisabledSwitchAppearanceObserver();
   $('#main-ui-layer').removeClass('waves-active');
@@ -4829,6 +4952,8 @@ function waitForSettingsLayoutToSettle(transitionStartedAt) {
 
 // Show the Settings list
 function showSettings() {
+  window._appsGridActive = false;
+  cancelActiveCachedAppListConfirmation();
   // Do not touch Ambilight during Moonlight startup. Initialize its settings
   // controls and perform the passive platform-version check only after the user
   // explicitly opens Settings.
@@ -5378,7 +5503,7 @@ function extractReleaseNotes(releaseNotes) {
     lines.splice(installerSectionIndex);
   }
 
-  return lines.join('\n').trim() || null;
+  return lines.filter(line => line.trim() !== '---').join('\n').trim() || null;
 }
 
 // Format the update timestamp into a readable string as "dd/mm/yyyy hh:mm"
@@ -5495,13 +5620,17 @@ function updateAppDialog(latestVersion, releaseNotes) {
   });
   content.appendChild(intro);
 
+  const notesPanel = document.createElement('div');
+  notesPanel.className = 'update-release-notes-panel';
+  content.appendChild(notesPanel);
+
   const heading = document.createElement('p');
   heading.className = 'update-release-notes-heading';
   const headingStrong = document.createElement('strong');
   headingStrong.textContent = "What's Changed:";
   heading.appendChild(headingStrong);
-  content.appendChild(heading);
-  renderReleaseNotesMarkdown(releaseNotes, content);
+  notesPanel.appendChild(heading);
+  renderReleaseNotesMarkdown(releaseNotes, notesPanel);
 
   const closeUpdateDialog = function() {
     console.log('%c[index.js, updateAppDialog]', 'color: green;', 'Closing app dialog and returning.');
@@ -6065,14 +6194,19 @@ function stylizeBoxArts(freshApi, appsList, appIdsToUpdate) {
       console.warn('%c[index.js, stylizeBoxArts]', 'color: green;', 'Warning: No box art found for appId: ' + app.id);
       return;
     }
-    // If the game is currently running, then apply CSS stylization
-    if (freshApi.currentGame === app.id) {
-      appBox.classList.add('current-game-active');
-      appBox.title = app.title + t(' (Running)');
-    } else {
-      appBox.classList.remove('current-game-active');
-      appBox.title = app.title;
+
+    var isCurrentGame = Number(freshApi.currentGame) === Number(app.id);
+    var shouldHaveRunningClass = isCurrentGame;
+    var hasRunningClass = appBox.classList.contains('current-game-active');
+    var expectedTitle = app.title + (isCurrentGame ? t(' (Running)') : '');
+
+    // Avoid even redundant class/title writes: the periodic poll must be
+    // observational when the card already represents the host's current state.
+    if (hasRunningClass !== shouldHaveRunningClass) {
+      if (shouldHaveRunningClass) appBox.classList.add('current-game-active');
+      else appBox.classList.remove('current-game-active');
     }
+    if (appBox.title !== expectedTitle) appBox.title = expectedTitle;
   });
 }
 
@@ -6124,8 +6258,11 @@ function sortAppsForHost(host, appList) {
   return sortTitles(list, titleSortOrder);
 }
 
+// The Apps view state is tracked in memory so background polling never needs a DOM visibility query.
+
 // Handle layout elements when displaying the Apps view
 function showAppsMode(keepInteractionLocked, afterShown, deferPostTransitionActions, preserveLoadingSnackbar) {
+  window._appsGridActive = true;
   stopDisabledSwitchAppearanceObserver();
   if (!deferPostTransitionActions) updateAmbientBackgroundActivation(true);
   console.log('%c[index.js, showAppsMode]', 'color: green;', 'Entering "Show Apps" mode.');
@@ -6258,6 +6395,8 @@ function runAppGridInBatches(items, batchSize, processItem, shouldCancel) {
 }
 
 function showApps(host, options) {
+  // Any new presentation supersedes older in-flight app-list reads for this host.
+  if (host) host._appListRefreshSequence = (host._appListRefreshSequence || 0) + 1;
   return new Promise((resolve, reject) => {
     var settled = false;
     var artworkAbandoned = false;
@@ -6404,13 +6543,17 @@ function showApps(host, options) {
               });
             }
           }
-          // Persist even an empty successful result so stale application names are discarded.
+          // Persist the empty result in both caches; no stale card may survive a successful empty response.
+          host._memCachedApplist = [];
           cacheHostAppList(host, appList);
           updatePreviewData();
           console.warn('%c[index.js, showApps]', 'Warning: Your app list is empty. Please add some apps to your list!');
           var emptyAppListImg = new Image();
           emptyAppListImg.src = 'static/res/applist_empty.svg';
           $('#game-grid').html(emptyAppListImg);
+          // Commit the rendered snapshot only after the empty-state DOM is in place.
+          host._lastRenderedApplist = [];
+          host._lastRenderedCurrentGame = Number(host.currentGame) || 0;
           if (!(options && options.suppressEmptyListSnackbar)) {
             snackbarLogLong('Your list is currently empty. Please add your favorite apps to the list.');
           }
@@ -6639,7 +6782,9 @@ function showApps(host, options) {
 
         // Check all game containers for the current running app and apply CSS styling accordingly
         stylizeBoxArts(host, sortedAppList, options && options.differentialAppIds);
-        host._lastRenderedCurrentGame = host.currentGame;
+        // This snapshot describes the list that has actually reached the DOM, not merely the latest host response.
+        host._lastRenderedApplist = createRenderedAppListSnapshot(sortedAppList);
+        host._lastRenderedCurrentGame = Number(host.currentGame) || 0;
 
         // Enter Apps mode only after the non-empty grid has been reconciled.
         // Preserve any interaction lock until the caller completes navigation.
@@ -6711,36 +6856,18 @@ function showApps(host, options) {
       });
 }
 
-// A cached-list confirmation owns its delayed snackbar until the operation finishes.
-// Keeping the operation object lets navigation or a newer host selection invalidate its timer.
+// A cached-list confirmation runs silently in the background.
+// Keeping the operation object lets navigation or a newer host selection invalidate its result.
 var activeCachedAppListConfirmation = null;
-var cachedAppListConfirmationSequence = 0;
 
 function cancelActiveCachedAppListConfirmation() {
   var operation = activeCachedAppListConfirmation;
-  // Invalidate even an operation that has already started finalizing its
-  // snackbar; its eventual completion must not unlock a newer view.
-  cachedAppListConfirmationSequence++;
-
+  // Invalidate even an operation whose response is already being reconciled;
+  // its eventual completion must not update a newer view.
   if (operation) {
     activeCachedAppListConfirmation = null;
     operation.cancelled = true;
-    if (operation.timer !== null) {
-      clearTimeout(operation.timer);
-      operation.timer = null;
-    }
 
-    // Cancel a presentation that may already have started. The persistent snackbar
-    // implementation also cancels requests that have not reached the screen yet.
-    if (operation.snackbarRequested) {
-      try {
-        Promise.resolve(dismissPersistentSnackbar()).catch(function(error) {
-          console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not dismiss a cancelled app-list confirmation snackbar:', error);
-        });
-      } catch (error) {
-        console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not start dismissal of a cancelled app-list confirmation snackbar:', error);
-      }
-    }
   }
 
   // Release only the visual lock here. The destination view or the next
@@ -6752,7 +6879,7 @@ function cancelActiveCachedAppListConfirmation() {
 }
 
 // Open Apps immediately from the selected host's in-memory list, then confirm it with Sunshine.
-// The cached presentation is silent; the confirmation snackbar is shown only after one second.
+// The confirmation request never locks, repaints, or otherwise disturbs the cached presentation.
 function showAppsWithCachedList(host) {
   cancelActiveCachedAppListConfirmation();
 
@@ -6767,61 +6894,32 @@ function showAppsWithCachedList(host) {
 
   var cachedAppList = host._memCachedApplist.slice();
   var operation = {
-    sequence: ++cachedAppListConfirmationSequence,
-    cancelled: false,
-    timer: null,
-    snackbarRequested: false
+    cancelled: false
   };
   activeCachedAppListConfirmation = operation;
-  lockAppListInteraction();
 
   function isCurrentOperation() {
     return activeCachedAppListConfirmation === operation &&
       !operation.cancelled &&
       window.api === host &&
-      $('#game-grid').is(':visible');
+      window._appsGridActive === true;
   }
 
   function finishOperation() {
-    if (operation.timer !== null) {
-      clearTimeout(operation.timer);
-      operation.timer = null;
-    }
-
-    // A stale operation must not dismiss another view's snackbar or unlock a
-    // newer host's grid. The view transition/new operation owns that cleanup.
+    // A stale operation must not unlock a newer host's grid.
     if (!isCurrentOperation()) return Promise.resolve();
     activeCachedAppListConfirmation = null;
 
-    var dismissal = Promise.resolve();
-    if (operation.snackbarRequested) {
-      try {
-        dismissal = dismissPersistentSnackbar();
-      } catch (error) {
-        console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not start app-list confirmation snackbar dismissal:', error);
-      }
-    }
-
-    return Promise.resolve(dismissal).catch(function(error) {
-      console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not dismiss the app-list confirmation snackbar:', error);
-    }).then(function() {
-      // Do not unlock if another operation took ownership while dismissal ran.
-      if (activeCachedAppListConfirmation === null &&
-          cachedAppListConfirmationSequence === operation.sequence &&
-          window.api === host &&
-          $('#game-grid').is(':visible') &&
-          appListInteractionLocked) {
-        unlockAppListInteraction();
-      }
-    });
+    // Differential reconciliation owns and releases its own lock. The
+    // unchanged confirmation path therefore performs no DOM work on completion.
+    return Promise.resolve();
   }
 
   return showApps(host, {
     appListOverride: cachedAppList,
     forceRebuildAppGrid: true,
     suppressLoadingSnackbar: true,
-    suppressEmptyListSnackbar: true,
-    keepInteractionLocked: true
+    suppressEmptyListSnackbar: true
   }).then(function() {
     if (!isCurrentOperation()) return;
 
@@ -6834,7 +6932,10 @@ function showAppsWithCachedList(host) {
     }).then(function() {
       if (!isCurrentOperation()) return;
 
-      // Start /applist immediately; only the snackbar presentation is delayed.
+      // Start /applist only after the cached grid has been painted.
+      // A newer refresh supersedes this result so out-of-order responses cannot roll the UI back.
+      operation.appListRefreshSequence = (host._appListRefreshSequence || 0) + 1;
+      host._appListRefreshSequence = operation.appListRefreshSequence;
       var request;
       try {
         request = Promise.resolve(host.getAppListWithCacheFlush(true));
@@ -6842,55 +6943,11 @@ function showAppsWithCachedList(host) {
         request = Promise.reject(error);
       }
 
-      operation.requestStartedAt = Date.now();
-
-      function showConfirmationSnackbarIfDue() {
-        if (!isCurrentOperation() || operation.snackbarRequested) return;
-
-        var elapsed = Date.now() - operation.requestStartedAt;
-        if (elapsed < 1000) {
-          operation.timer = setTimeout(showConfirmationSnackbarIfDue, 1000 - elapsed);
-          return;
-        }
-
-        operation.timer = null;
-        operation.snackbarRequested = true;
-        try {
-          Promise.resolve(snackbarLogPersistent('Loading Apps...')).catch(function(error) {
-            console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not show the app-list confirmation snackbar:', error);
-          });
-        } catch (error) {
-          console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not start the app-list confirmation snackbar:', error);
-        }
-      }
-
-      function settleRequestTimer() {
-        var elapsed = Date.now() - operation.requestStartedAt;
-        if (operation.timer !== null) {
-          clearTimeout(operation.timer);
-          operation.timer = null;
-        }
-        // A delayed event loop must not suppress the snackbar if the request
-        // itself really exceeded the one-second threshold.
-        if (elapsed >= 1000) showConfirmationSnackbarIfDue();
-      }
-
-      operation.timer = setTimeout(showConfirmationSnackbarIfDue, 1000);
-
       return request.then(function(freshAppList) {
-        // The one-second threshold measures only the /applist request, not
-        // subsequent differential rendering or artwork downloads.
-        settleRequestTimer();
-        if (!isCurrentOperation()) return;
-        return Promise.resolve(reconcileVisibleAppGrid(host, freshAppList, true)).then(function() {
-          if (isCurrentOperation()) {
-            // Keep the next fast cached presentation aligned with the active sort settings.
-            host._memCachedApplist = sortAppsForHost(host, freshAppList);
-          }
-        });
-      }, function(error) {
-        settleRequestTimer();
-        throw error;
+        if (!isCurrentOperation() || operation.appListRefreshSequence !== host._appListRefreshSequence) return;
+        // The rendered snapshot is the comparison baseline. showApps updates the
+        // fast cache itself if a real list change requires a differential render.
+        return reconcileVisibleAppGrid(host, freshAppList);
       }).catch(function(error) {
         // A failed confirmation must not discard the already visible cached list.
         console.warn('%c[index.js, showAppsWithCachedList]', 'color: gray;', 'Could not confirm the cached app list with Sunshine; keeping the cached grid visible:', error);
@@ -6905,51 +6962,81 @@ function showAppsWithCachedList(host) {
   });
 }
 
-// Reconcile a fresh /applist response with the currently visible Apps grid.
-// Identical lists do not touch the DOM, card nodes, or artwork cache.
-function reconcileVisibleAppGrid(host, freshAppList, keepInteractionLockedOnCompletion) {
-  if (!host || window.api !== host || !$('#game-grid').is(':visible') ||
-      !Array.isArray(freshAppList)) return;
+// Snapshot only the metadata that determines the visible app cards.
+// This is intentionally independent from _memCachedApplist, which is updated as
+// soon as a host response is received to keep the next Apps entry fast.
+function createRenderedAppListSnapshot(appList) {
+  return appList.map(function(app) {
+    return {id: app.id, title: String(app.title)};
+  });
+}
 
-  var previousList = Array.isArray(host._memCachedApplist) ? host._memCachedApplist : [];
+// Reconcile a fresh /applist response against the last app list actually rendered.
+// Identical list metadata and running state return before any DOM read or write.
+function reconcileVisibleAppGrid(host, freshAppList, keepInteractionLockedOnCompletion) {
+  if (!host || window.api !== host || !Array.isArray(freshAppList)) return;
+
+  var hasRenderedListSnapshot = Array.isArray(host._lastRenderedApplist);
+  var previousList = hasRenderedListSnapshot ? host._lastRenderedApplist : [];
   var previousById = Object.create(null);
   var nextById = Object.create(null);
   previousList.forEach(function(app) { previousById[String(app.id)] = app; });
   freshAppList.forEach(function(app) { nextById[String(app.id)] = app; });
 
   var changedIds = [];
-  var hasListChanges = false;
-  // This confirmation compares only host app-list metadata. Artwork retries
-  // are independent background work and must not mutate an identical app grid.
-  previousList.forEach(function(app) {
-    var next = nextById[String(app.id)];
-    if (!next) {
-      hasListChanges = true;
-      changedIds.push(Number(app.id));
-    } else if (String(next.title) !== String(app.title)) {
-      hasListChanges = true;
-      changedIds.push(Number(app.id));
-    }
-  });
-  freshAppList.forEach(function(app) {
-    if (!previousById[String(app.id)]) {
-      hasListChanges = true;
-      changedIds.push(Number(app.id));
-    }
-  });
+  var hasListChanges = !hasRenderedListSnapshot;
+  var previousCurrentGame = Number(host._lastRenderedCurrentGame) || 0;
+  var currentGame = Number(host.currentGame) || 0;
+  var runningGameChanged = previousCurrentGame !== currentGame;
+
+  // An unknown rendered snapshot requires a full reconciliation, including an
+  // empty response that must remove any stale cards left by an earlier view.
+  if (!hasRenderedListSnapshot) {
+    freshAppList.forEach(function(app) { changedIds.push(Number(app.id)); });
+  } else {
+    previousList.forEach(function(app) {
+      var next = nextById[String(app.id)];
+      if (!next) {
+        hasListChanges = true;
+        changedIds.push(Number(app.id));
+      } else if (String(next.title) !== String(app.title)) {
+        hasListChanges = true;
+        changedIds.push(Number(app.id));
+      }
+    });
+    freshAppList.forEach(function(app) {
+      if (!previousById[String(app.id)]) {
+        hasListChanges = true;
+        changedIds.push(Number(app.id));
+      }
+    });
+  }
+
+  // A running-app transition affects at most the previous and next app cards.
+  if (runningGameChanged) {
+    if (previousCurrentGame !== 0) changedIds.push(previousCurrentGame);
+    if (currentGame !== 0) changedIds.push(currentGame);
+  }
+
+  // The overwhelmingly common unchanged path is memory-only: no visibility
+  // query, DOM lookup, class/attribute write, node operation, or layout work.
+  if (!hasListChanges && !runningGameChanged) return Promise.resolve();
+
+  // The Apps view may have been left while the request was in flight. Check its
+  // in-memory lifecycle flag only after proving that a visual update is needed.
+  if (window.api !== host || window._appsGridActive !== true) return Promise.resolve();
 
   if (!hasListChanges) {
-    // An identical /applist confirmation is observational only: do not touch
-    // the DOM, card classes, artwork, or running-app presentation here.
+    // Update only the two cards whose running state may have changed.
+    stylizeBoxArts(host, previousList, changedIds);
+    host._lastRenderedCurrentGame = currentGame;
     return Promise.resolve();
   }
 
-  // Commit the fresh list only after establishing that the selected view still
-  // belongs to this host. showApps() then reuses every unchanged card and image.
-  if (window.api !== host || !$('#game-grid').is(':visible')) return Promise.resolve();
-  host._memCachedApplist = freshAppList;
   lockAppListInteraction();
   return showApps(host, {
+    appListOverride: freshAppList,
+    forceRebuildAppGrid: !hasRenderedListSnapshot,
     suppressLoadingSnackbar: true,
     waitForArtworkCompletion: true,
     keepInteractionLocked: true,
@@ -7600,12 +7687,9 @@ function scheduleStreamTransitionHideAfterVideoReady() {
         // It is the single success boundary used to decide whether startup failures
         // may terminate the remote application later in this session.
         window._streamTransitionHiddenForSession = true;
-        try {
-          if (window.MoonlightTvAudioDiagnostics &&
-              typeof window.MoonlightTvAudioDiagnostics.finalize === 'function') {
-            window.MoonlightTvAudioDiagnostics.finalize();
-          }
-        } catch (audioDiagnosticFinalizeError) {}
+        // The startup transition is a UI boundary, not the end of the audio
+        // diagnostics session. Async TV reads continue independently; the real
+        // stream-termination path finalizes them in messages.js.
         if (window.tvAudioCompatibilityState === 'WRONG' &&
             window._tvAudioCompatibilitySnackbarShownForSession !== true) {
           window._tvAudioCompatibilitySnackbarShownForSession = true;
@@ -7625,14 +7709,6 @@ function scheduleStreamTransitionHideAfterVideoReady() {
           // This is the terminal WMP startup success boundary: the playback
           // clock has advanced and the animated transition is now display:none.
           if (typeof markStreamingEngineVideoReady === 'function') markStreamingEngineVideoReady();
-          // The Wayland surface becomes opaque only after this exact afterHidden
-          // boundary; native code then lowers it after its separate foreground hold.
-          if (window.ESPlusPlayerTransport &&
-              typeof window.ESPlusPlayerTransport.revealVideoWindow === 'function') {
-            window.ESPlusPlayerTransport.revealVideoWindow().catch(function(error) {
-              console.warn('[ESPlusPlayer] Could not reveal the video window after startup transition:', error);
-            });
-          }
         }
         if (typeof onPerformanceStatsStreamTransitionHidden === 'function') {
           onPerformanceStatsStreamTransitionHidden();
@@ -8057,6 +8133,8 @@ function logStreamModeClosing() {
 }
 
 function showStreamMode(streamWidth, streamHeight, startupGeneration) {
+  window._appsGridActive = false;
+  cancelActiveCachedAppListConfirmation();
   console.log('%c[index.js, showStreamMode]', 'color: green;', 'Entering "Show Stream" mode.');
   // Ambient background teardown is handled by showStreamTransitionBackground()
   // after the transition layer has fully covered the main UI.
@@ -8677,7 +8755,7 @@ function startGame(host, appID, appDetails, startupContext) {
             streamSettings.audioPlaybackMode || 'EMSS_OPUS_HARDWARE',
             hostUsageStats,
             streamSettings.leftStickDeadzone, streamSettings.rightStickDeadzone, videoSync,
-            streamSettings.legacyMode
+            streamSettings.legacyMode, streamSettings.videoWindowPriority
           ]);
         }, async function(failedResumeApp) {
           await abortPreparedNativeService();
@@ -8761,7 +8839,7 @@ function startGame(host, appID, appDetails, startupContext) {
           streamSettings.audioPlaybackMode || 'EMSS_OPUS_HARDWARE',
           hostUsageStats,
           streamSettings.leftStickDeadzone, streamSettings.rightStickDeadzone, videoSync,
-          streamSettings.legacyMode
+          streamSettings.legacyMode, streamSettings.videoWindowPriority
         ]);
       }, async function(failedLaunchApp) {
         await abortPreparedNativeService();
@@ -9143,9 +9221,22 @@ function streamMenuDialog() {
   if (isDialogOpen || streamMenuDialogOpening) return;
   streamMenuDialogOpening = true;
   var requestedAudioConfig = configSummarySnapshot && configSummarySnapshot.audioConfig;
-  if (isInGame && !isDialogOpen) createStreamMenuDialog(
-    surroundUpmixLastStatus, requestedAudioConfig);
-  streamMenuDialogOpening = false;
+  var openMenu = function() {
+    if (isInGame && !isDialogOpen) createStreamMenuDialog(
+      surroundUpmixLastStatus, requestedAudioConfig);
+    else if (window.moonlightVideoWindowOverlay) {
+      window.moonlightVideoWindowOverlay.release('stream-menu');
+    }
+    streamMenuDialogOpening = false;
+  };
+  if (isInGame && window.moonlightVideoWindowOverlay) {
+    window.moonlightVideoWindowOverlay.acquire('stream-menu').then(openMenu, function(error) {
+      console.warn('[stream menu] Could not lower the native video window before opening the menu:', error);
+      openMenu();
+    });
+  } else {
+    openMenu();
+  }
 }
 
 function createStreamMenuDialog(surroundStatus, requestedAudioConfig) {
@@ -9274,6 +9365,9 @@ function closeStreamMenuDialog(returnToStream, onClosed) {
     if (!overlayFadeOutComplete || !dialogFadeOutComplete || closedCallbackCalled) return;
     closedCallbackCalled = true;
     streamMenuDialogOverlay.remove();
+    if (window.moonlightVideoWindowOverlay) {
+      window.moonlightVideoWindowOverlay.release('stream-menu');
+    }
     if (isNativeApplicationBackendRequired() || window._activeStreamingEngine === 'ESPLUSPLAYER') {
       if (window.ESPlusPlayerTransport &&
           typeof window.ESPlusPlayerTransport.setStreamMenuInputBlocked === 'function') {
@@ -11784,6 +11878,19 @@ function saveLegacyMode() {
   }, 100);
 }
 
+function saveVideoWindowPriority() {
+  setTimeout(function() {
+    var enabled = $('#videoWindowPrioritySwitch').prop('checked') === true;
+    storeData('videoWindowPriority', enabled, null).then(function() {
+      if (configSummarySnapshot && configSummarySnapshot.preferences) {
+        configSummarySnapshot.preferences.videoWindowPriority = enabled;
+      }
+    }).catch(function(error) {
+      console.error('[index.js, saveVideoWindowPriority] Could not save video-window priority preference:', error);
+    });
+  }, 100);
+}
+
 function saveGameMode() {
   setTimeout(() => {
     const chosenGameMode = document.getElementById('gameModeSwitch').checked;
@@ -12877,6 +12984,7 @@ function readStreamingSettingsSnapshot() {
       ac3AudioMode: false, audioSync: false, audioJitter: 100,
       playHostAudio: false, decryptHostAudio: false, videoCodec: 'H264',
       hdrMode: false, fullRange: false, gameMode: gameModeDefault, legacyMode: false,
+      videoWindowPriority: false,
       disableWarnings: false, performanceStats: false, hostUsageStats: false,
       dolbyChannelLayout: 'Stereo',
       // A fresh installation starts with a stereo speaker layout.
@@ -12998,6 +13106,7 @@ function readStreamingSettingsSnapshot() {
       fullRange: boolValue(values.fullRange, false) ? 1 : 0,
       gameMode: boolValue(values.gameMode, gameModeDefault) ? 1 : 0,
       legacyMode: engine === 'ESPLUSPLAYER' && boolValue(values.legacyMode, false) ? 1 : 0,
+      videoWindowPriority: engine === 'ESPLUSPLAYER' && boolValue(values.videoWindowPriority, false) ? 1 : 0,
       disableWarnings: boolValue(values.disableWarnings, false) ? 1 : 0,
       performanceStats: boolValue(values.performanceStats, false) ? 1 : 0,
       hostUsageStats: boolValue(values.hostUsageStats, false) ? 1 : 0,
@@ -13928,6 +14037,8 @@ function loadHTTPCertsCb() {
           var directHost = new NvHTTP(savedHost.address, myUniqueid, savedHost.userEnteredAddress, savedHost.macAddress);
           Object.assign(directHost, savedHost);
           directHost._memCachedApplist = null;
+          directHost._lastRenderedApplist = null;
+          directHost._lastRenderedCurrentGame = null;
           directHost.httpPort = savedHost.httpPort || ((savedHost.httpsPort || 47984) + 5);
           directHost.httpsPort = savedHost.httpsPort || (directHost.httpPort - 5);
           directHost.externalPort = savedHost.externalPort || directHost.httpPort;
@@ -13978,7 +14089,9 @@ function loadHTTPCertsCb() {
           revivedHost._backgroundStatusRefreshCount = 0;
           revivedHost._backgroundStatusRefreshInProgress = false;
           revivedHost._backgroundAppListRefreshInProgress = false;
-          revivedHost._memCachedApplist = null; // Prevent using the app list cache from a previous session
+          revivedHost._memCachedApplist = null;
+          revivedHost._lastRenderedApplist = null;
+          revivedHost._lastRenderedCurrentGame = null; // Prevent using the app list cache from a previous session
           revivedHost.httpPort = hosts[hostUID].httpPort || ((hosts[hostUID].httpsPort || 47984) + 5);
           revivedHost.httpsPort = hosts[hostUID].httpsPort || (revivedHost.httpPort - 5);
           revivedHost.externalPort = hosts[hostUID].externalPort || revivedHost.httpPort;

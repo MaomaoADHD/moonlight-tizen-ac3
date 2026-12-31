@@ -63,7 +63,7 @@ cat > "$OUT/shim/emscripten.h" <<'EOF'
 #define EM_LOG_CONSOLE 1
 #define emscripten_log(flags, ...) fprintf(stderr, __VA_ARGS__)
 EOF
-BASE="--sysroot=$SYSROOT $ARCH -O2 -fPIC"
+BASE="--sysroot=$SYSROOT $ARCH -O2 -fPIC -ffunction-sections -fdata-sections"
 
 echo "== moonlight-common-c (core + OpenSSL PlatformCrypto) =="
 # LC_LOG: Limelog goes to the logMessage callback (the engine counts it in the ML-ERROR line),

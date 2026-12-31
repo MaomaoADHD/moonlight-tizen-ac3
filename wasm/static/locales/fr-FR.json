@@ -358,6 +358,7 @@
   "In order for your changes to take effect, a restart of the application is required.<br><br>Would you like to proceed with the restart?": "Pour appliquer les modifications, l’application doit redémarrer.<br><br>Voulez-vous continuer ?",
   "Incoming bitrate from network:": "Débit entrant du réseau :",
   "Incompatible TV audio": "Audio TV incompatible",
+  "TV audio settings may not support surround sound": "Les paramètres audio du téléviseur ne semblent pas compatibles avec la sortie audio surround attendue.",
   "Input Settings": "Paramètres des commandes",
   "Internet access: %1$s": "Accès à Internet : %1$s",
   "Invalid MAC address format": "Format d’adresse MAC invalide",
@@ -826,5 +827,8 @@
   "Select AC-3 or Opus, then select Play.": "Sélectionnez E-AC-3 ou Opus, puis sélectionnez Lire.",
   "Dolby Digital Plus (E-AC-3) (5.1)": "Dolby Digital Plus (E-AC-3) (5.1)",
   "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.": "La sortie audio du téléviseur est réglée sur PCM, ce qui peut empêcher l'obtention du son surround. Vérifiez les paramètres audio avancés du téléviseur et sélectionnez Automatique ou Non traité. L'option Non traité est disponible uniquement avec une sortie HDMI eARC.",
-  "Information": "Informations"
+  "Information": "Informations",
+  "Video window priority": "Priorité de la fenêtre vidéo",
+  "Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.": "Maintient la fenêtre vidéo native au premier plan pendant la diffusion. Elle passe derrière l’interface uniquement lorsqu’un élément à l’écran doit être affiché.",
+  "Enable video priority mode": "Activer le mode de priorité vidéo"
 }

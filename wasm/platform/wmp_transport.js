@@ -868,6 +868,13 @@
     }
 
     if (message.type === 'event') {
+      if (message.event === 'tvAudioPlaybackStarted') {
+        if (typeof global.MoonlightTvAudioDiagnostics !== 'undefined' &&
+            typeof global.MoonlightTvAudioDiagnostics.audioStarted === 'function') {
+          global.MoonlightTvAudioDiagnostics.audioStarted('ESPLUSPLAYER');
+        }
+        return;
+      }
       if (String(message.event || '').indexOf('networkTestProgress:') === 0) {
         var networkTestToken = String(message.event).substring('networkTestProgress:'.length);
         if (typeof global.handleNetworkTestProgress === 'function')
@@ -1562,7 +1569,8 @@
     if (command === 'make_cert' || command === 'http_init' || command === 'open_url')
       return 'persistent-or-session';
     if (command === 'start_session' || command === 'stop_session' ||
-        command === 'toggle_stats' || command === 'reveal_video_window' ||
+        command === 'toggle_stats' ||
+        command === 'raise_video_window' || command === 'lower_video_window' ||
         command === 'set_surround_upmix_enabled') return 'session';
     if (command === 'release_session' || command === 'cancel_request' ||
         command === 'cancel_network_test') return 'cleanup';
@@ -2981,9 +2989,35 @@
     getStatus: function() { return request('get_status'); },
     getLogs: function() { return request('get_new_logs'); },
     toggleStats: function() { return request('toggle_stats'); },
-    revealVideoWindow: function() { return request('reveal_video_window'); },
+    raiseVideoWindow: function() { return request('raise_video_window'); },
+    lowerVideoWindow: function() { return request('lower_video_window'); },
     getTvAudioDiagnostics: function(expectedChannels) {
-      return request('get_tv_audio_diagnostics', {expectedChannels: expectedChannels});
+      if (connectionReady && (applicationLifetimeActive || sessionLifecycleActive))
+        return request('get_tv_audio_diagnostics', {expectedChannels: expectedChannels});
+      if (applicationLifetimeActive || sessionLifecycleActive)
+        return Promise.reject(makeError('the authorized native diagnostic lifecycle is disconnected'));
+
+      var applicationScoped;
+      try { applicationScoped = requiresNativeOnlyApplicationBackend(); }
+      catch (error) { return Promise.reject(error); }
+      if (applicationScoped)
+        return Promise.reject(makeError('the application-scoped native diagnostic host is not active'));
+
+      // Tizen 6+ can start a short-lived, read-only host for EMSS diagnostics.
+      // It is stopped after the snapshot and never starts ESPlus playback.
+      sessionLifecycleActive = true;
+      var query = connect(true, 'session-scoped').then(function() {
+        return request('ping');
+      }).then(function() {
+        return request('get_tv_audio_diagnostics', {expectedChannels: expectedChannels});
+      });
+      return query.then(function(response) {
+        return global.ESPlusPlayerTransport.abortPreparedStartup().then(function() { return response; });
+      }, function(error) {
+        return global.ESPlusPlayerTransport.abortPreparedStartup().catch(function() { return false; }).then(function() {
+          throw error;
+        });
+      });
     },
     startLocalTest: function(parameters) {
       return request('local_test_start', parameters || {});

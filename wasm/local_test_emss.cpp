@@ -387,8 +387,10 @@ public:
         ml_audio_playback_mode requestedMode;
         if (!parseAudioPlaybackMode(playbackMode, requestedMode)) return -22;
 
+        m_generation.fetch_add(1, std::memory_order_acq_rel);
         m_workerFinished.store(false);
         m_stopRequested.store(false);
+        m_asyncFailure.store(false);
         m_audioPacketSubmitted.store(false);
         m_events.reset();
         m_audioCodecData.clear();
@@ -558,8 +560,7 @@ public:
         if (state != kStarting && state != kRunning && state != kStopping) return;
         m_state.store(kStopping);
         m_stopRequested.store(true);
-        if (m_feederInitialized.load(std::memory_order_acquire))
-            (void)ml_local_test_feeder_stop(&m_feeder);
+        stopFeederIfInitialized();
         m_changed.notify_all();
     }
 
@@ -577,24 +578,42 @@ public:
     }
 
     void OnSourceOpen() override {
-        m_events.source_opened();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_events.source_opened();
+        }
         m_changed.notify_all();
     }
     void OnSourceOpenPending() override {
-        m_events.source_not_open();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_events.source_not_open();
+        }
         m_changed.notify_all();
     }
     void OnSourceClosed() override {
-        m_events.source_not_open();
-        m_events.source_closed();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_events.source_not_open();
+            m_events.source_closed();
+        }
+        stopFeederForLifecycleChange("source_closed_during_local_test");
         m_changed.notify_all();
     }
     void OnSourceDetached() override {
-        m_events.source_not_open();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_events.source_not_open();
+        }
+        stopFeederForLifecycleChange("source_detached_during_local_test");
         m_changed.notify_all();
     }
     void OnSourceEnded() override {
-        m_events.source_not_open();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_events.source_not_open();
+        }
+        stopFeederForLifecycleChange("source_ended_during_local_test");
         m_changed.notify_all();
     }
 
@@ -612,7 +631,7 @@ private:
         }
         // Never detach or destroy an EMSS source while Close is still pending.
         // A timeout leaves the object alive until OnSourceClosed is observed.
-        if (self->m_source && self->m_openRequested &&
+        if (self->m_source && self->m_openRequested.load(std::memory_order_acquire) &&
             !self->m_events.source_is_closed()) {
             self->m_state.store(kStopping);
             if (self->m_polling) emscripten_async_call(poll, self, 20);
@@ -624,9 +643,11 @@ private:
             self->m_workerStarted = false;
         }
         self->resetObjectsOnMainThread();
-        if (self->m_feederInitialized.load(std::memory_order_acquire)) {
-            ml_local_test_feeder_destroy(&self->m_feeder);
-            self->m_feederInitialized = false;
+        {
+            std::lock_guard<std::mutex> lock(self->m_mutex);
+            if (self->m_feederInitialized.exchange(false,
+                    std::memory_order_acq_rel))
+                ml_local_test_feeder_destroy(&self->m_feeder);
         }
         std::vector<uint8_t>().swap(self->m_videoData);
         std::vector<uint8_t>().swap(self->m_audioData);
@@ -661,26 +682,54 @@ private:
     }
 
     void setTrackOpen(bool video, bool open) {
-        if (video) m_events.track_opened(true, open);
-        else m_events.track_opened(false, open);
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (video) m_events.track_opened(true, open);
+            else m_events.track_opened(false, open);
+        }
+        if (!open)
+            stopFeederForLifecycleChange("track_closed_during_local_test");
         m_changed.notify_all();
     }
 
+    void stopFeederForLifecycleChange(const char* reason) {
+        if (m_stopRequested.load(std::memory_order_acquire) ||
+            !m_openRequested.load(std::memory_order_acquire)) return;
+        const int state = m_state.load(std::memory_order_acquire);
+        const auto feederState = m_feederInitialized.load(std::memory_order_acquire)
+            ? ml_local_test_feeder_get_state(&m_feeder)
+            : ML_LOCAL_TEST_FEEDER_IDLE;
+        if (state != kStarting && feederState != ML_LOCAL_TEST_FEEDER_RUNNING)
+            return;
+        m_asyncFailure.store(true, std::memory_order_release);
+        setError(reason);
+        stopFeederIfInitialized();
+    }
+
+    void stopFeederIfInitialized() {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_feederInitialized.load(std::memory_order_acquire))
+            (void)ml_local_test_feeder_stop(&m_feeder);
+    }
+
     void setTrackSession(bool video, SessionId id) {
-        if (video) {
-            m_events.session_changed(true, static_cast<uint64_t>(id));
-            m_events.session_ready(true);
-        } else {
-            m_events.session_changed(false, static_cast<uint64_t>(id));
-            m_events.session_ready(false);
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (video) {
+                m_events.session_changed(true, static_cast<uint64_t>(id));
+                m_events.session_ready(true);
+            } else {
+                m_events.session_changed(false, static_cast<uint64_t>(id));
+                m_events.session_ready(false);
+            }
         }
         m_changed.notify_all();
     }
 
     void setAppendError(int result) {
         m_events.append_error(result);
-        if (m_feederInitialized.load(std::memory_order_acquire))
-            (void)ml_local_test_feeder_stop(&m_feeder);
+        m_asyncFailure.store(true, std::memory_order_release);
+        stopFeederIfInitialized();
         m_changed.notify_all();
     }
 
@@ -1044,16 +1093,29 @@ private:
     }
 
     bool openAndPlay() {
+        const uint64_t generation = m_generation.load(std::memory_order_acquire);
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_openDone = false;
             m_openResult = static_cast<int>(OperationResult::kInvalidState);
+            m_playDone = false;
+            m_playResult = static_cast<int>(OperationResult::kInvalidState);
         }
-        auto openRequest = m_source->Open([this](OperationResult result) {
+        auto openRequest = m_source->Open([this, generation](OperationResult result) {
+            if (generation != m_generation.load(std::memory_order_acquire) ||
+                m_workerFinished.load(std::memory_order_acquire)) return;
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
+                if (generation != m_generation.load(std::memory_order_acquire) ||
+                    m_workerFinished.load(std::memory_order_acquire)) return;
                 m_openResult = static_cast<int>(result);
                 m_openDone = true;
+                if (result != OperationResult::kSuccess)
+                    m_asyncFailure.store(true, std::memory_order_release);
+            }
+            if (result != OperationResult::kSuccess) {
+                setError("source_open_callback_failed", static_cast<int>(result));
+                stopFeederIfInitialized();
             }
             m_changed.notify_all();
         });
@@ -1063,44 +1125,35 @@ private:
             return false;
         }
         m_openRequested = true;
-        if (!waitFor([this] {
-                return m_openDone &&
-                    (m_openResult != static_cast<int>(OperationResult::kSuccess) ||
-                     (m_events.source_is_open() && m_events.track_is_open(false) && m_events.track_is_open(true) &&
-                      m_events.session_is_ready(false) && m_events.session_is_ready(true)));
-            }, kSetupTimeoutMs)) {
-            setError("source_or_track_open_timeout");
-            return false;
-        }
-        if (m_openResult != static_cast<int>(OperationResult::kSuccess)) {
-            setError("source_open_callback_failed", m_openResult);
-            return false;
-        }
+        if (m_asyncFailure.load(std::memory_order_acquire)) return false;
 
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_playDone = false;
-            m_playResult = static_cast<int>(OperationResult::kInvalidState);
-        }
-        auto playRequest = m_media->Play([this](OperationResult result) {
+        /*
+         * Low-latency EMSS stays kOpenPending after Open(). Play() transitions
+         * it to kOpen and causes OnTrackOpen(). Do not wait for either the
+         * Open callback or the Play callback here: the track-open events are
+         * the signal that each track can accept packets.
+         */
+        auto playRequest = m_media->Play([this, generation](OperationResult result) {
+            if (generation != m_generation.load(std::memory_order_acquire) ||
+                m_workerFinished.load(std::memory_order_acquire)) return;
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
+                if (generation != m_generation.load(std::memory_order_acquire) ||
+                    m_workerFinished.load(std::memory_order_acquire)) return;
                 m_playResult = static_cast<int>(result);
                 m_playDone = true;
+                if (result != OperationResult::kSuccess)
+                    m_asyncFailure.store(true, std::memory_order_release);
+            }
+            if (result != OperationResult::kSuccess) {
+                setError("media_play_failed", static_cast<int>(result));
+                stopFeederIfInitialized();
             }
             m_changed.notify_all();
         });
         if (!playRequest) {
             setError("media_play_request_rejected",
                      static_cast<int>(playRequest.operation_result));
-            return false;
-        }
-        if (!waitFor([this] { return m_playDone; }, 5000)) {
-            setError("media_play_timeout");
-            return false;
-        }
-        if (m_playResult != static_cast<int>(OperationResult::kSuccess)) {
-            setError("media_play_failed", m_playResult);
             return false;
         }
         return true;
@@ -1145,7 +1198,8 @@ private:
     }
 
     bool closeSource() {
-        if (!m_source || !m_openRequested || m_events.source_is_closed()) return true;
+        if (!m_source || !m_openRequested.load(std::memory_order_acquire) ||
+            m_events.source_is_closed()) return true;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_closeDone = false;
@@ -1204,6 +1258,19 @@ private:
              * output codec. Perform it before opening any FFmpeg decoder/encoder. */
             ok = addAudioTrack() && resolveAudioTrackCapability() &&
                 prepareAudioRoute() && addVideoTrack() && openAndPlay();
+            if (ok && !m_stopRequested.load()) {
+                ok = waitFor([this] {
+                    return m_events.tracks_accept_packets() ||
+                        m_asyncFailure.load(std::memory_order_acquire);
+                }, kSetupTimeoutMs);
+                if (ok && (m_asyncFailure.load(std::memory_order_acquire) ||
+                           !m_events.tracks_accept_packets()))
+                    ok = false;
+                if (!ok && !m_stopRequested.load() &&
+                    m_events.append_error_code() == 0 &&
+                    !m_asyncFailure.load(std::memory_order_acquire))
+                    setError("source_or_track_open_timeout");
+            }
         }
         if (ok && !m_stopRequested.load()) {
             ml_local_test_feeder_config config{};
@@ -1215,8 +1282,20 @@ private:
             config.audio_count = audioPackets.size();
             config.submit = submitPacket;
             config.userdata = this;
-            if (ml_local_test_feeder_start(&m_feeder, &config) != 0) {
-                setError("feeder_start_failed");
+            int feederStartResult = -1;
+            {
+                // Serialize the final readiness check with OnTrackClosed and
+                // asynchronous Play/Open failures. A callback arriving after
+                // this block will see a running feeder and stop it.
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (!m_asyncFailure.load(std::memory_order_acquire) &&
+                    m_events.tracks_accept_packets())
+                    feederStartResult =
+                        ml_local_test_feeder_start(&m_feeder, &config);
+            }
+            if (feederStartResult != 0) {
+                if (!m_asyncFailure.load(std::memory_order_acquire))
+                    setError("feeder_start_failed");
                 ok = false;
             } else {
                 if (ml_local_test_feeder_join(&m_feeder) != 0) {
@@ -1245,13 +1324,18 @@ private:
             setError("asynchronous_packet_append_failed", m_events.append_error_code());
             ok = false;
         }
+        if (m_asyncFailure.load(std::memory_order_acquire) &&
+            !m_stopRequested.load())
+            ok = false;
         if (closed && (ok || m_stopRequested.load())) m_workerResult = 0;
         else if (m_workerResult == -1) m_workerResult = -18;
         m_workerFinished.store(true);
     }
 
     std::atomic<int> m_state{kIdle};
+    std::atomic<uint64_t> m_generation{0};
     std::atomic<bool> m_stopRequested{false};
+    std::atomic<bool> m_asyncFailure{false};
     std::atomic<bool> m_workerFinished{false};
     std::atomic<bool> m_audioPacketSubmitted{false};
     EmssLifecycleEvents<SessionId> m_events;
@@ -1270,7 +1354,7 @@ private:
     bool m_openDone{false};
     bool m_playDone{false};
     bool m_closeDone{false};
-    bool m_openRequested{false};
+    std::atomic<bool> m_openRequested{false};
 
     pthread_t m_worker{};
     bool m_workerStarted{false};

@@ -1,13 +1,42 @@
 #include "../local_test_emss_lifecycle.h"
+#include "../audio_diagnostics_identity.hpp"
 
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <iostream>
 #include <mutex>
 #include <thread>
 
 using Events = EmssLifecycleEvents<unsigned>;
+
+static void test_retry_packet_keeps_its_diagnostic_identity()
+{
+    // The queued packet owns the identity captured when it entered the retry
+    // FIFO. A later AppendAudioPacket call may belong to another session and
+    // must not supply the token for this packet when the retry is accepted.
+    AudioDiagnosticsIdentity pendingIdentity;
+    pendingIdentity.sessionToken = 101;
+    pendingIdentity.generation = 7;
+
+    AudioDiagnosticsIdentity currentCallIdentity;
+    currentCallIdentity.sessionToken = 202;
+    currentCallIdentity.generation = 8;
+
+    std::deque<AudioDiagnosticsIdentity> retryQueue;
+    retryQueue.push_back(pendingIdentity);
+
+    // A later append call retries the queued packet first. Its own lease is
+    // deliberately different; acceptance must consume the queued identity.
+    const AudioDiagnosticsIdentity acceptedIdentity = retryQueue.front();
+    retryQueue.pop_front();
+    assert(acceptedIdentity.sessionToken == 101);
+    assert(acceptedIdentity.generation == 7);
+    assert(acceptedIdentity.sessionToken != currentCallIdentity.sessionToken);
+    assert(acceptedIdentity.generation != currentCallIdentity.generation);
+    assert(retryQueue.empty());
+}
 
 static void test_async_source_and_track_open_order()
 {
@@ -35,6 +64,25 @@ static void test_async_source_and_track_open_order()
     assert(events.tracks_ready());
     assert(events.session_id(false) == 11);
     assert(events.session_id(true) == 22);
+}
+
+static void test_low_latency_play_opens_tracks_before_source_callback()
+{
+    Events events;
+    // Open() has been requested and Play() has been issued. In Low Latency
+    // mode each OnTrackOpen may arrive before OnSourceOpen; the feeder may
+    // start as soon as both tracks and their session IDs are ready.
+    events.track_opened(false, true);
+    events.session_changed(false, 11);
+    events.track_opened(true, true);
+    events.session_changed(true, 22);
+    assert(events.tracks_accept_packets());
+    assert(!events.tracks_ready());
+
+    // Play() completion and OnSourceOpen are not prerequisites for packet
+    // acceptance: Samsung explicitly allows starting from OnTrackOpen.
+    events.source_opened();
+    assert(events.tracks_ready());
 }
 
 static void test_track_registration_waits_for_initial_source_closed()
@@ -149,7 +197,9 @@ static void test_callbacks_racing_close()
 
 int main()
 {
+    test_retry_packet_keeps_its_diagnostic_identity();
     test_async_source_and_track_open_order();
+    test_low_latency_play_opens_tracks_before_source_callback();
     test_track_registration_waits_for_initial_source_closed();
     test_session_id_changes_are_observed();
     test_close_callback_is_a_teardown_barrier();

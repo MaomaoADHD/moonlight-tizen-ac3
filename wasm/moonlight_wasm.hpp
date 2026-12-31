@@ -245,7 +245,7 @@ class MoonlightInstance {
   static int AudDecInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int arFlags);
   static void AudDecCleanup(void);
   static void AudDecDecodeAndPlaySample(char* sampleData, int sampleLength);
-  bool GetAudioTrackIdentity(int32_t& sessionId, uint64_t& generation);
+  bool GetAudioTrackIdentity(int32_t& sessionId, uint64_t* generation = nullptr);
   bool GetAudioTrackAppendContext(samsung::wasm::ElementaryMediaTrack* track,
       std::shared_ptr<void>& owner,
       std::shared_ptr<std::shared_ptr<AudioEmssTrackContext>>& contextSlot);
@@ -451,11 +451,15 @@ class MoonlightInstance {
   SourceListener m_SourceListener;
   struct AudioTrackResources {
     AudioTrackResources(MoonlightInstance* instance,
-        std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> sourceValue)
-      : source(std::move(sourceValue)), listener(instance) {}
+        std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> sourceValue,
+        uint32_t diagnosticSessionTokenValue)
+      : source(std::move(sourceValue)),
+        listener(instance),
+        diagnosticSessionToken(diagnosticSessionTokenValue) {}
     // Destruction order is track, listener, then source.
     std::shared_ptr<samsung::wasm::ElementaryMediaStreamSource> source;
     AudioTrackListener listener;
+    const uint32_t diagnosticSessionToken;
     samsung::wasm::ElementaryMediaTrack track;
   };
   std::shared_ptr<AudioTrackResources> m_AudioTrackResources;

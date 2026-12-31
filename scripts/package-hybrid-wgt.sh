@@ -83,6 +83,7 @@ workspace="$RUNNER_TEMP/tz-production-workspace"
 web_project="$workspace/MoonlightWeb"
 service_project="$workspace/AmbilightService/AmbilightService"
 wmp_service_project="$workspace/WmpService/WmpService"
+diagnostics_service_project="$workspace/TvAudioDiagnostics/TvAudioDiagnostics"
 mkdir -p "$workspace"
         
 package_base_web() {
@@ -181,6 +182,7 @@ cp wmp/dotnet-host/Program.cs \
    wmp/dotnet-host/SurroundUpmixFailureCoordinator.cs \
    wmp/dotnet-host/SurroundUpmixPendingRequestDispatcher.cs \
    wmp/dotnet-host/TvAudioNativeDiagnostics.cs \
+   tv-audio-diagnostics/TvAudioDiagnosticsNative.cs \
    wmp/dotnet-host/ManualLoader.cs \
    wmp/dotnet-host/WmpSupervisor.cs \
    "$wmp_service_project/"
@@ -195,6 +197,23 @@ cp wmp/dotnet-host/tizen-manifest.xml "$wmp_service_project/tizen-manifest.xml"
 mkdir -p "$wmp_service_project/shared/res"
 cp res/icon.png "$wmp_service_project/shared/res/WmpService.png"
 test -s "$wmp_service_project/shared/res/WmpService.png"
+
+# Build the diagnostics bridge as a separate Tizen service application.
+run_tz "create-tv-audio-diagnostics-service" "$TIZEN_CORE_CLI" new -t TizenServiceApp -n TvAudioDiagnostics -T dotnet -p tv-samsung-6.0 -w "$workspace"
+mapfile -t diagnostics_project_metadata < <(find "$workspace/TvAudioDiagnostics" -type f -name tizen_dotnet_project.yaml -print)
+if (( ${#diagnostics_project_metadata[@]} != 1 )); then
+  echo "::error::Expected exactly one TV diagnostics Tizen Core project metadata file; found ${#diagnostics_project_metadata[@]}."
+  printf '%s\\n' "${diagnostics_project_metadata[@]}"
+  exit 1
+fi
+diagnostics_service_project="$(dirname "${diagnostics_project_metadata[0]}")"
+test -f "$diagnostics_service_project/tizen-manifest.xml"
+rm -f "$diagnostics_service_project/TvAudioDiagnostics_App.cs"
+cp tv-audio-diagnostics/service/Program.cs tv-audio-diagnostics/TvAudioDiagnosticsNative.cs "$diagnostics_service_project/"
+cp tv-audio-diagnostics/service/TvAudioDiagnostics.csproj "$diagnostics_service_project/TvAudioDiagnostics.csproj"
+cp tv-audio-diagnostics/service/tizen-manifest.xml "$diagnostics_service_project/tizen-manifest.xml"
+mkdir -p "$diagnostics_service_project/res/lib" "$diagnostics_service_project/shared/res"
+cp res/icon.png "$diagnostics_service_project/shared/res/TvAudioDiagnostics.png"
 
 # Stage the local-test media exactly once in the hybrid package's shared
 # resource directory. The web app and WMP service read this same package-level
@@ -233,10 +252,34 @@ manifest.set("version", version)
 manifest_tree.write(manifest_path, encoding="UTF-8", xml_declaration=True)
 print(f"WMP Tizen Core project manifest version synchronized to {version}.")
 PY
+python3 - "$diagnostics_service_project/tizen-manifest.xml" "$web_project/config.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+manifest_path, config_path = sys.argv[1:]
+ET.register_namespace("", "http://tizen.org/ns/packages")
+tree = ET.parse(manifest_path)
+manifest = tree.getroot()
+version = ET.parse(config_path).getroot().get("version")
+if not version or manifest.get("package") != "MoonLightS" or manifest.get("api-version") != "5.0":
+    raise SystemExit("TV diagnostics service manifest package identity/version is invalid")
+manifest.set("version", version)
+tree.write(manifest_path, encoding="UTF-8", xml_declaration=True)
+print(f"TV diagnostics Tizen Core project manifest version synchronized to {version}.")
+PY
 test -s wmp/dotnet-host/lib/libmlengine_legacy.so
 test -s wmp/dotnet-host/lib/libmlengine_tizen10.so
+# Native TV_SID call-level diagnostics are compiled into the shared reader
+# only for Debug packages. Release keeps the original silent implementation.
+if [[ "$DOTNET_BUILD_CONFIGURATION" == "Debug" ]]; then
+  DEBUG_DIAGNOSTICS=1 bash tv-audio-diagnostics/native/build.sh
+else
+  bash tv-audio-diagnostics/native/build.sh
+fi
+test -s tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so
 mkdir -p "$wmp_service_project/res/lib"
-cp wmp/dotnet-host/lib/libmlengine_legacy.so wmp/dotnet-host/lib/libmlengine_tizen10.so "$wmp_service_project/res/lib/"
+cp wmp/dotnet-host/lib/libmlengine_legacy.so wmp/dotnet-host/lib/libmlengine_tizen10.so tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so "$wmp_service_project/res/lib/"
+cp tv-audio-diagnostics/native/libmoonlight_tv_audio_diagnostics.so "$diagnostics_service_project/res/lib/"
 cat > "$wmp_service_project/tizen_dotnet_project.yaml" <<YAML
 csproj_file: WmpService.csproj
 profile: tv-samsung
@@ -249,6 +292,8 @@ files:
   - EngineApi.cs
   - HostLog.cs
   - HostProtocol.cs
+  - TvAudioNativeDiagnostics.cs
+  - TvAudioDiagnosticsNative.cs
   - SurroundUpmixFailureCoordinator.cs
   - SurroundUpmixPendingRequestDispatcher.cs
   - ManualLoader.cs
@@ -256,6 +301,7 @@ files:
   - tizen-manifest.xml
   - res/lib/libmlengine_legacy.so
   - res/lib/libmlengine_tizen10.so
+  - res/lib/libmoonlight_tv_audio_diagnostics.so
   - shared/res/WmpService.png
   - shared/res/local-test/LFE-SBR-video.h264
   - shared/res/local-test/LFE-SBR-audio.eac3
@@ -266,17 +312,35 @@ files:
 deps: []
 YAML
 
+cat > "$diagnostics_service_project/tizen_dotnet_project.yaml" <<YAML
+csproj_file: TvAudioDiagnostics.csproj
+profile: tv-samsung
+api_version: "5.0"
+build_type: $DOTNET_BUILD_CONFIGURATION
+signing_profile: Moonlight
+files:
+  - TvAudioDiagnostics.csproj
+  - Program.cs
+  - TvAudioDiagnosticsNative.cs
+  - tizen-manifest.xml
+  - res/lib/libmoonlight_tv_audio_diagnostics.so
+  - shared/res/TvAudioDiagnostics.png
+deps: []
+YAML
+
 run_tz "build-web-standalone" "$TIZEN_CORE_CLI" build -w "$web_project" -s Moonlight -b Release
 ambilight_dependency="$(realpath --relative-to="$web_project" "$service_project")"
 wmp_dependency="$(realpath --relative-to="$web_project" "$wmp_service_project")"
+diagnostics_dependency="$(realpath --relative-to="$web_project" "$diagnostics_service_project")"
 test -f "$service_project/tizen_dotnet_project.yaml"
 test -f "$wmp_service_project/tizen_dotnet_project.yaml"
-echo "Tizen Core dependencies: $ambilight_dependency,$wmp_dependency"
+test -f "$diagnostics_service_project/tizen_dotnet_project.yaml"
+echo "Tizen Core dependencies: $ambilight_dependency,$wmp_dependency,$diagnostics_dependency"
 
-# Capture both generated dependency projects immediately before add-deps.
+# Capture all generated dependency projects immediately before add-deps.
 # This is diagnostic only: it does not modify either project.
 echo "::group::Tizen Core dependency project comparison"
-for project in "$service_project" "$wmp_service_project"; do
+for project in "$service_project" "$wmp_service_project" "$diagnostics_service_project"; do
   echo "===== PROJECT ROOT: $project ====="
   printf 'resolved='
   realpath "$project"
@@ -317,11 +381,15 @@ echo "::endgroup::"
 run_tz "build-ambilight-sdk-bootstrap" "$TIZEN_CORE_CLI" build -w "$service_project" -s Moonlight -b "$DOTNET_BUILD_CONFIGURATION"
 verify_tizen_api5_restore "$service_project" "Ambilight service"
 
-run_tz "add-service-dependencies" "$TIZEN_CORE_CLI" add-deps "$web_project" -d "$ambilight_dependency,$wmp_dependency"
+run_tz "add-service-dependencies" "$TIZEN_CORE_CLI" add-deps "$web_project" -d "$ambilight_dependency,$wmp_dependency,$diagnostics_dependency"
 run_tz "build-hybrid" "$TIZEN_CORE_CLI" build -w "$web_project" -s Moonlight -b Release
 
 # The hybrid Web build uses Release for its own configuration. Tizen Core may
-# consequently build WMP in Release despite the service project's build_type.
+# consequently build WMP and diagnostics in Release despite their build_type.
+# Build the standalone TV diagnostics service independently of the WMP project.
+run_tz "build-tv-audio-diagnostics-service" "$TIZEN_CORE_CLI" build -w "$diagnostics_service_project" -s Moonlight -b "$DOTNET_BUILD_CONFIGURATION"
+verify_tizen_api5_restore "$diagnostics_service_project" "TV audio diagnostics service"
+
 # Build WMP explicitly afterwards in the requested .NET configuration so the
 # TPK collected below always matches DOTNET_BUILD_CONFIGURATION.
 run_tz "build-wmp-service" "$TIZEN_CORE_CLI" build -w "$wmp_service_project" -s Moonlight -b "$DOTNET_BUILD_CONFIGURATION"
@@ -364,11 +432,11 @@ with zipfile.ZipFile(sys.argv[1]) as package:
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
     if configuration == "Release" and pdb_files:
         raise SystemExit("Release WMP TPK contains forbidden debug symbol files: " + ", ".join(pdb_files))
-    required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "shared/res/WmpService.png", "tizen-manifest.xml", "shared/res/local-test/LFE-SBR-video.h264", "shared/res/local-test/LFE-SBR-audio.eac3", "shared/res/local-test/LFE-SBR-audio.opus", "shared/res/local-test/LFE-SBR-video-index.json", "shared/res/local-test/LFE-SBR-eac3-index.json", "shared/res/local-test/LFE-SBR-opus-index.json"}
+    required = {"bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "res/lib/libmoonlight_tv_audio_diagnostics.so", "shared/res/WmpService.png", "tizen-manifest.xml", "shared/res/local-test/LFE-SBR-video.h264", "shared/res/local-test/LFE-SBR-audio.eac3", "shared/res/local-test/LFE-SBR-audio.opus", "shared/res/local-test/LFE-SBR-video-index.json", "shared/res/local-test/LFE-SBR-eac3-index.json", "shared/res/local-test/LFE-SBR-opus-index.json"}
     missing = sorted(required - names)
     if missing:
         raise SystemExit("WMP TPK is missing: " + ", ".join(missing))
-    nonempty = ["bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so"] + sorted(required - {"tizen-manifest.xml"})
+    nonempty = ["bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so", "res/lib/libmlengine_tizen10.so", "res/lib/libmoonlight_tv_audio_diagnostics.so"] + sorted(required - {"tizen-manifest.xml"})
     if any(not package.read(name) for name in nonempty):
         raise SystemExit("WMP TPK contains an empty required managed, native, or shared resource")
     manifest = ET.fromstring(package.read("tizen-manifest.xml"))
@@ -393,6 +461,42 @@ with zipfile.ZipFile(sys.argv[1]) as package:
 print("WMP Tizen Core dependency TPK payload and manifest verified.")
 PY
 echo "WMP service TPK: $wmp_tpk"
+
+mapfile -t diagnostics_pkgs < <(find "$diagnostics_service_project/bin/$DOTNET_BUILD_CONFIGURATION/tizen50" -type f -name '*.tpk' -not -path '*/obj/*' | sort)
+if (( ${#diagnostics_pkgs[@]} != 1 )); then
+  echo "::error::Expected exactly one TV diagnostics Tizen 5.0 / API 5 service TPK; found ${#diagnostics_pkgs[@]}."
+  printf '%s\\n' "${diagnostics_pkgs[@]}"
+  exit 1
+fi
+diagnostics_tpk="${diagnostics_pkgs[0]}"
+test -s "$diagnostics_tpk"
+unzip -tq "$diagnostics_tpk"
+python3 - "$diagnostics_tpk" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
+import sys, zipfile
+import xml.etree.ElementTree as ET
+configuration = sys.argv[2]
+with zipfile.ZipFile(sys.argv[1]) as package:
+    names = set(package.namelist())
+    pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
+    if configuration == "Release" and pdb_files:
+        raise SystemExit("Release TV diagnostics TPK contains forbidden debug symbols: " + ", ".join(pdb_files))
+    required = {"bin/MoonlightTvAudioDiagnostics.dll", "res/lib/libmoonlight_tv_audio_diagnostics.so", "tizen-manifest.xml"}
+    missing = sorted(required - names)
+    if missing:
+        raise SystemExit("TV diagnostics TPK is missing: " + ", ".join(missing))
+    if any(not package.read(name) for name in required - {"tizen-manifest.xml"}):
+        raise SystemExit("TV diagnostics TPK contains an empty required file")
+    manifest = ET.fromstring(package.read("tizen-manifest.xml"))
+    apps = [node for node in manifest.iter() if node.tag.endswith("service-application")]
+    if manifest.get("package") != "MoonLightS" or manifest.get("api-version") != "5.0":
+        raise SystemExit("TV diagnostics TPK must target Tizen 5.0 / API 5")
+    if len(apps) != 1 or apps[0].get("appid") != "MoonLightS.TvAudioDiagnostics":
+        raise SystemExit("TV diagnostics TPK must contain exactly MoonLightS.TvAudioDiagnostics")
+    if apps[0].get("exec") != "MoonlightTvAudioDiagnostics.dll" or apps[0].get("type") != "dotnet" or apps[0].get("api-version") != "5":
+        raise SystemExit("TV diagnostics service must use its independent Tizen API 5 .NET host")
+print("TV audio diagnostics Tizen Core dependency TPK verified.")
+PY
+echo "TV audio diagnostics service TPK: $diagnostics_tpk"
 
 add_forcegm_metadata() {
   local config="$1"
@@ -422,7 +526,7 @@ package_hybrid() {
   local project="$RUNNER_TEMP/$name-final-project"
 
   # 1. Assemble the hybrid WGT without asking Tizen Core to sign it.
-  run_tz "pack-hybrid-wgt-$name" "$TIZEN_CORE_CLI" pack --type wgt --ref-pkgs "$service_tpk;$wmp_tpk" --base-pkg "$base_wgt" --out-path "$draft"
+  run_tz "pack-hybrid-wgt-$name" "$TIZEN_CORE_CLI" pack --type wgt --ref-pkgs "$service_tpk;$wmp_tpk;$diagnostics_tpk" --base-pkg "$base_wgt" --out-path "$draft"
   test -s "$draft"
   unzip -tq "$draft"
 
@@ -526,16 +630,18 @@ PY
     add_forcegm_metadata "$project/config.xml"
   fi
 
-  # Verify the managed WMP service and its private engine payload are present.
+  # Verify the WMP host, independent diagnostics host and shared native reader are present.
   test -s "$project/bin/MoonlightHost.dll"
   test -s "$project/res/lib/libmlengine_legacy.so"
   test -s "$project/res/lib/libmlengine_tizen10.so"
+  test -s "$project/res/lib/libmoonlight_tv_audio_diagnostics.so"
+  test -s "$project/bin/MoonlightTvAudioDiagnostics.dll"
 
   # 3. Keep the Web installation floor at Tizen 5.0 and explicitly
-  #    merge both service-application declarations into the outer manifest.
+  #    merge all four service-application declarations into the outer manifest.
   #    Tizen Core embeds the referenced TPK payloads, but does not merge
   #    every referenced service application into this manifest.
-  python3 scripts/normalize-hybrid-manifest.py "$project/tizen-manifest.xml" "$service_tpk" "$wmp_tpk"
+  python3 scripts/normalize-hybrid-manifest.py "$project/tizen-manifest.xml" "$service_tpk" "$wmp_tpk" "$diagnostics_tpk"
 
   # 4. Sign the already assembled hybrid project with the standard
   #    Tizen package command. Prompts match the AC3 Dockerfile.
@@ -577,15 +683,15 @@ EXPECT
     "$author_certificate" "$distributor_certificate" "$RUNNER_TEMP/xml-c14n"
 
   # 5. Validate the final signed WGT, not the unsigned tz pack output.
-  python3 - "$output" "$service_tpk" "$wmp_tpk" "$source" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
+  python3 - "$output" "$service_tpk" "$wmp_tpk" "$diagnostics_tpk" "$source" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
-package_path, service_tpk_path, wmp_tpk_path, source_path = map(Path, sys.argv[1:5])
-configuration = sys.argv[5]
-with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path) as service, zipfile.ZipFile(wmp_tpk_path) as wmp:
+package_path, service_tpk_path, wmp_tpk_path, diagnostics_tpk_path, source_path = map(Path, sys.argv[1:6])
+configuration = sys.argv[6]
+with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path) as service, zipfile.ZipFile(wmp_tpk_path) as wmp, zipfile.ZipFile(diagnostics_tpk_path) as diagnostics:
     names = set(package.namelist())
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
     if configuration == "Release" and pdb_files:
@@ -605,6 +711,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
     for label, archive, archive_names in (
         ("Ambilight", service, service_names),
         ("WMP", wmp, wmp_names),
+        ("TV audio diagnostics", diagnostics, set(diagnostics.namelist())),
     ):
         service_payload = {
             name for name in archive_names
@@ -695,17 +802,19 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         "MoonLightS.MoonlightAmbilight",
         "MoonLightS.WmpService",
         "MoonLightS.WmpSupervisor",
+        "MoonLightS.TvAudioDiagnostics",
     }
-    if len(service_app_nodes) != 3 or set(service_app_ids) != expected_service_ids:
+    if len(service_app_nodes) != 4 or set(service_app_ids) != expected_service_ids:
         raise SystemExit(
-            "Final hybrid manifest must declare Ambilight, WMP and its independent supervisor; "
+            "Final hybrid manifest must declare Ambilight, WMP, its independent supervisor "
+            "and the independent TV audio diagnostics service; "
             f"found {service_app_ids!r}"
         )
     if manifest.get("package") != "MoonLightS" or manifest.get("api-version") != "5.0":
         raise SystemExit("Final hybrid package identity/API floor changed")
     root_metadata = {
         "author": "Moonlight Tizen",
-        "description": "Native Moonlight Tizen services: WMP playback, process supervision and Ambilight.",
+        "description": "Native Moonlight Tizen services: WMP playback, process supervision, TV audio diagnostics and Ambilight.",
     }
     for tag, expected in root_metadata.items():
         node = manifest.find("{http://tizen.org/ns/packages}" + tag)
@@ -845,7 +954,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
 
 
     print("Final signed hybrid WGT verified:")
-    print(f"  Expanded Ambilight and WMP .NET TPK payloads byte-for-byte preserved: {embedded_service_count} files.")
+    print(f"  Expanded Ambilight, WMP and TV audio diagnostics TPK payloads byte-for-byte preserved: {embedded_service_count} files.")
     print("  Author and distributor XML signatures are present and structurally valid.")
     print("  Moonlight Web payload and manifest are preserved; obsolete native splash assets are absent.")
 PY

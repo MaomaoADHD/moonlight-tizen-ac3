@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPS="${WMP_DEPS:-/opt/wmp-tizen-deps}"
 TOOL_BIN="${WMP_ARM_TOOLCHAIN_DIR:-$DEPS/toolchain/data/tools/arm-linux-gnueabi-gcc-6.2/bin}"
 CROSS_PREFIX="${WMP_ARM_CROSS_PREFIX:-$TOOL_BIN/arm-linux-gnueabi-}"
-BUILD_TAG="${FFMPEG_ARM_BUILD_TAG:-tizen50-gcc6.2}"
+BUILD_TAG="${FFMPEG_ARM_BUILD_TAG:-tizen50-gcc6.2-gc-sections-v1}"
 SYSROOT="${WMP_ARM_SYSROOT:-$DEPS/sysroot}"
 SOURCE_DIR="$ROOT/ffmpeg"
 WORK_DIR="${FFMPEG_ARM_WORK_DIR:-$ROOT/ffmpeg-arm-build}"
@@ -43,6 +43,7 @@ EXPECTED_MANIFEST="$(printf '%s\n' \
   "sysroot_libc_sha256=$SYSROOT_LIBC_SHA256" \
   "opus_tree=$OPUS_TREE_SHA" \
   "opus_fixed_point=yes" \
+  "section_gc=functions-data-v1" \
   "arch=$ARCH" \
   "opus_arch=$OPUS_ARCH")"
 test -s "$SYSROOT/usr/include/stdio.h"
@@ -93,7 +94,7 @@ CC="$CC" AR="$AR" RANLIB="$RANLIB" ./configure \
   --disable-doc \
   --disable-extra-programs \
   --enable-fixed-point \
-  CFLAGS="$OPUS_ARCH -O2 -fPIC --sysroot=$SYSROOT" \
+  CFLAGS="$OPUS_ARCH -O2 -fPIC -ffunction-sections -fdata-sections --sysroot=$SYSROOT" \
   LDFLAGS="--sysroot=$SYSROOT"
 make -j2
 make install
@@ -154,8 +155,8 @@ cd "$BUILD_SOURCE_DIR"
   --disable-shared \
   --enable-pic \
   --enable-small \
-  --extra-cflags="$ARCH -O2 -fPIC -I$OPUS_PREFIX/include/opus" \
-  --extra-cxxflags="$ARCH -O2 -fPIC" \
+  --extra-cflags="$ARCH -O2 -fPIC -ffunction-sections -fdata-sections -I$OPUS_PREFIX/include/opus" \
+  --extra-cxxflags="$ARCH -O2 -fPIC -ffunction-sections -fdata-sections" \
   --extra-ldflags="$ARCH -L$OPUS_PREFIX/lib"
 # Verify that FFmpeg selected the external libopus decoder and excluded its native decoder.
 grep -q '^#define CONFIG_LIBOPUS_DECODER 1' config_components.h || {

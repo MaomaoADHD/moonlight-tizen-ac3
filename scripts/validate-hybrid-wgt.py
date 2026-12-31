@@ -12,7 +12,7 @@ import urllib.parse
 import zipfile
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 WEB_PREFIX = "res/wgt/"
 SIGNATURE_FILES = {
@@ -277,49 +277,40 @@ def audit_outer_package(files, label):
     )
     return len(references)
 
-def audit_wmp_elf(archive, label):
-    """Verify the final packaged WMP executable and engine are ARM and linked correctly."""
-    with tempfile.TemporaryDirectory(prefix="moonlight-wmp-audit-") as temporary:
+def audit_native_engines(archive, label):
+    """Verify both packaged Moonlight native engines are 32-bit ARM ELF libraries with the expected SONAME."""
+    with tempfile.TemporaryDirectory(prefix="moonlight-engine-audit-") as temporary:
         root = Path(temporary)
-        service = root / "wmp-service"
-        engine = root / "libmlengine.so"
-        service.write_bytes(archive.read("bin/wmp-service"))
-        engine.write_bytes(archive.read("lib/libmlengine.so"))
 
-        def readelf(*arguments):
+        for name in ("libmlengine_legacy.so", "libmlengine_tizen10.so"):
+            binary = root / name
+            binary.write_bytes(archive.read("res/lib/" + name))
             try:
-                result = subprocess.run(
-                    ["readelf", *arguments],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
+                header = subprocess.run(
+                    ["readelf", "-h", str(binary)],
+                    check=True, capture_output=True, text=True,
+                ).stdout
+                dynamic = subprocess.run(
+                    ["readelf", "-d", str(binary)],
+                    check=True, capture_output=True, text=True,
+                ).stdout
             except (OSError, subprocess.CalledProcessError) as exc:
-                raise AuditError(f"{label}: readelf failed: {exc}") from exc
-            return result.stdout
+                raise AuditError(f"{label}: readelf failed for {name}: {exc}") from exc
 
-        for name, binary in (("WMP service", service), ("WMP engine", engine)):
-            header = readelf("-h", str(binary))
+            require(
+                any(line.lstrip().startswith("Class:") and "ELF32" in line
+                    for line in header.splitlines()),
+                f"{label}: {name} is not ELF32",
+            )
             require(
                 any(line.lstrip().startswith("Machine:") and "ARM" in line
                     for line in header.splitlines()),
                 f"{label}: {name} is not an ARM ELF binary",
             )
-
-        service_dynamic = readelf("-d", str(service))
-        engine_dynamic = readelf("-d", str(engine))
-        require(
-            "Shared library: [libmlengine.so]" in service_dynamic,
-            f"{label}: WMP service does not dynamically link libmlengine.so",
-        )
-        require(
-            "Library runpath: [$ORIGIN/../lib]" in service_dynamic,
-            f"{label}: WMP service is missing the relative $ORIGIN/../lib RUNPATH",
-        )
-        require(
-            not re.search(r"NEEDED.*libesplusplayer", engine_dynamic),
-            f"{label}: libmlengine.so must load ESPlus from TV firmware, not DT_NEEDED",
-        )
+            require(
+                f"Library soname: [{name}]" in dynamic,
+                f"{label}: {name} has a missing or unexpected DT_SONAME",
+            )
 
 
 def main():
@@ -363,35 +354,77 @@ def main():
             }
             web_checks, inner_config_checks = audit_web_payload(web_files, label)
 
+            required_service_payload = {
+                "bin/MoonlightAmbilight.dll",
+                "res/libtzcapturec.so",
+                "bin/MoonlightHost.dll",
+                "res/lib/libmlengine_legacy.so",
+                "res/lib/libmlengine_tizen10.so",
+                "res/lib/libmoonlight_tv_audio_diagnostics.so",
+                "bin/MoonlightTvAudioDiagnostics.dll",
+            }
+            missing_service_payload = sorted(required_service_payload - set(hybrid_entries))
             require(
-                "bin/wmp-service" in hybrid_entries and "lib/libmlengine.so" in hybrid_entries,
-                f"{label}: missing the WMP native service executable or engine library",
+                not missing_service_payload,
+                f"{label}: missing current independent service payload files: {missing_service_payload}",
             )
+            for name in required_service_payload:
+                require(bool(hybrid.read(name)), f"{label}: required service payload is empty: {name}")
+
             manifest = ET.fromstring(hybrid.read("tizen-manifest.xml"))
-            service_apps = {
-                node.get("appid"): node for node in manifest.iter()
+            service_app_nodes = [
+                node for node in manifest.iter()
                 if node.tag.split("}")[-1] == "service-application"
+            ]
+            service_apps = {
+                node.get("appid"): node for node in service_app_nodes
             }
             expected_services = {
-                "MoonLightS.MoonlightAmbilight",
-                "MoonLightS.WmpService",
-                "MoonLightS.WmpSupervisor",
+                "MoonLightS.MoonlightAmbilight": "MoonlightAmbilight.dll",
+                "MoonLightS.WmpService": "MoonlightHost.dll",
+                "MoonLightS.WmpSupervisor": "MoonlightHost.dll",
+                "MoonLightS.TvAudioDiagnostics": "MoonlightTvAudioDiagnostics.dll",
             }
             require(
-                expected_services <= set(service_apps),
-                f"{label}: missing one or more independent auxiliary services",
+                len(service_app_nodes) == len(expected_services)
+                and set(service_apps) == set(expected_services),
+                f"{label}: expected exactly the four current independent services; "
+                f"found {sorted(service_apps)}",
             )
-            for appid in expected_services:
+            for appid, executable in expected_services.items():
                 app = service_apps[appid]
                 require(
-                    app.get("on-boot") == "false" and app.get("auto-restart") == "false",
+                    app.get("exec") == executable
+                    and app.get("type") == "dotnet"
+                    and app.get("api-version") == "5",
+                    f"{label}: {appid} must use {executable} with the Tizen API 5 .NET host",
+                )
+                require(
+                    app.get("on-boot") == "false"
+                    and app.get("auto-restart") == "false",
                     f"{label}: {appid} must remain opt-in and must not auto-start",
                 )
+                require(
+                    app.get("nodisplay") == "true"
+                    and app.get("multiple") == "false"
+                    and app.get("taskmanage") == "false",
+                    f"{label}: {appid} has unexpected service application flags",
+                )
+                require(
+                    any(
+                        node.tag.split("}")[-1] == "background-category"
+                        and node.get("value") == "background-network"
+                        for node in app
+                    ),
+                    f"{label}: {appid} is missing background-network capability",
+                )
+
             require(
-                service_apps["MoonLightS.MoonlightAmbilight"].get("api-version") == "13",
-                f"{label}: Ambilight service API 13 requirement changed",
+                manifest.get("package") == "MoonLightS"
+                and manifest.get("api-version") == "5.0",
+                f"{label}: hybrid package identity/API floor changed",
             )
-            audit_wmp_elf(hybrid, label)
+            audit_native_engines(hybrid, label)
             outer_checks = audit_outer_package(
                 {name: hybrid.read(name) for name in hybrid_entries}, label
             )

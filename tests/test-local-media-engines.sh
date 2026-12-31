@@ -10,6 +10,7 @@ cc -std=c11 -Wall -Wextra -Werror -I"$ROOT/common" \
 # Verify the shared/res reader and ensure ESPlus consumes the fixture natively.
 node "$ROOT/tests/local_test_assets_test.js"
 node "$ROOT/tests/navigation_menu_focus_test.js"
+node "$ROOT/tests/tv_audio_diagnostics_test.js"
 python3 "$ROOT/tests/local_media_engine_contract_test.py"
 python3 "$ROOT/tests/test_build_dependency_contracts.py"
 bash "$ROOT/wmp/tests/local_test_feeder_test.sh"

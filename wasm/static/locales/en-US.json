@@ -358,6 +358,7 @@
   "In order for your changes to take effect, a restart of the application is required.<br><br>Would you like to proceed with the restart?": "In order for your changes to take effect, a restart of the application is required.<br><br>Would you like to proceed with the restart?",
   "Incoming bitrate from network:": "Incoming bitrate from network:",
   "Incompatible TV audio": "Incompatible TV audio",
+  "TV audio settings may not support surround sound": "Audio settings on the TV do not appear to be compatible with the expected surround sound output.",
   "Input Settings": "Input Settings",
   "Internet access: %1$s": "Internet access: %1$s",
   "Invalid MAC address format": "Invalid MAC address format",
@@ -799,7 +800,7 @@
   "Could not initialize the native playback service.": "Could not initialize the native playback service.",
   "channel": "channel",
   "channels": "channels",
-  "channels (few)": "channels (few)",
+  "channels (few)": "channels",
   "Left stick deadzone": "Left stick deadzone",
   "Right stick deadzone": "Right stick deadzone",
   "- Ignores small stick movements within the selected radius.": "- Ignores small stick movements within the selected radius.",
@@ -823,7 +824,10 @@
   "The local sound test could not be completed.": "The local sound test could not be completed.",
   "Technical error:": "Technical error:",
   "Select AC-3 or Opus, then select Play.": "Select E-AC-3 or Opus, then select Play.",
-  "Dolby Digital Plus (E-AC-3) (5.1)": "Select E-AC-3 or Opus, then select Play.",
+  "Dolby Digital Plus (E-AC-3) (5.1)": "Dolby Digital Plus (E-AC-3) (5.1)",
   "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.": "The TV audio output is set to PCM, which may prevent surround sound. Check the TV's advanced sound settings and select Automatic or Unprocessed. Unprocessed is available only when using an HDMI eARC output.",
-  "Information": "Information"
+  "Information": "Information",
+  "Video window priority": "Video window priority",
+  "Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.": "Keeps the native video window in front during streaming. It is sent behind the interface only while an on-screen element needs to be displayed.",
+  "Enable video priority mode": "Enable video priority mode"
 }

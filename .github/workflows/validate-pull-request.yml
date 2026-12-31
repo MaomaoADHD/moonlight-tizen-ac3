@@ -34,6 +34,12 @@ jobs:
           node tests/navigation_menu_focus_test.js
           node tests/navigation_restore_focus_test.js
           node tests/wmp_transport_test.js
+          node tests/tv_audio_diagnostics_test.js
+          node tests/tv_audio_diagnostics_transport_test.js
+
+      - name: Build and verify native TV audio diagnostics (Debug and Release)
+        shell: bash
+        run: bash tests/tv_audio_diagnostics_native_build_test.sh
 
       - name: Verify release/debug JavaScript instrumentation minification
         shell: bash

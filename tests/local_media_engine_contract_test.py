@@ -74,6 +74,18 @@ require("return m_events.source_is_closed();" in emss_worker and
         'setError("source_attach_timeout")' in emss_worker,
         "EMSS must wait for the initial SetSrc kClosed callback before registering tracks")
 
+emss_start = body(emss, "bool openAndPlay() {", "static int submitPacket(")
+require(emss_start.find("m_source->Open(") < emss_start.find("m_media->Play(") and
+        "waitFor(" not in emss_start and
+        "media_play_timeout" not in emss_start,
+        "EMSS Low Latency must request Open then Play without waiting for either callback")
+require("return m_events.tracks_accept_packets()" in emss_worker and
+        emss_worker.find("openAndPlay()") < emss_worker.find("return m_events.tracks_accept_packets()") <
+        emss_worker.find("ml_local_test_feeder_start(&m_feeder, &config)"),
+        "EMSS feeder must start on OnTrackOpen readiness, not after Play callback completion")
+require("setError(\"media_play_failed\"" in emss and
+        "stopFeederIfInitialized()" in body(emss, "auto playRequest = m_media->Play(", "if (!playRequest)"),
+        "EMSS Play callback errors must be reported and interrupt an active feeder")
 require("pthread_create(&m_worker, nullptr, workerEntry, this)" in emss,
         "EMSS local test must create its own worker")
 require("ml_local_test_feeder_start(&m_feeder, &config)" in emss and
@@ -113,7 +125,7 @@ require("m_feeder.submit_result" in emss and
         "audio_packet_append_failed" in emss,
         "EMSS must report the original AppendPacketAsync result and identify its failing track")
 append_error = body(emss, "void setAppendError(", "bool waitFor(")
-require("ml_local_test_feeder_stop(&m_feeder)" in append_error,
+require("stopFeederIfInitialized()" in append_error,
         "asynchronous EMSS append errors must interrupt pending feeder waits")
 for forbidden in ("StartStream(", "StartSessionV2(", "LiStartConnection("):
     require(forbidden not in emss,
@@ -251,8 +263,6 @@ require("pthread_cond_timedwait(" in feeder and
 require("pthread_equal(pthread_self(), thread)" in feeder,
         "feeder must reject self-join")
 
-
-
 # Callback-driven lifecycle and failure-path coverage. These are deliberately
 # source-contract checks: the Samsung EMSS SDK is not part of this repository,
 # so they must not be reported as a runtime EMSS mock test.
@@ -263,8 +273,10 @@ require("void OnTrackOpen() override" in emss and
         "void OnTrackClosed(Track::CloseReason)" in emss and
         "void OnSessionIdChanged(SessionId id)" in emss,
         "EMSS track lifecycle and session callbacks must be handled")
-require("m_events.session_is_ready(false) && m_events.session_is_ready(true)" in emss,
-        "EMSS setup must wait for both track session IDs")
+emss_lifecycle = (ROOT / "wasm/local_test_emss_lifecycle.h").read_text()
+require("tracks_accept_packets()" in emss and
+        "session_is_ready(false) && session_is_ready(true)" in emss_lifecycle,
+        "EMSS setup must wait for both track session IDs before feeding")
 require("m_audioTrack.AppendPacketAsync(emssPacket)" in emss and
         "m_videoTrack.AppendPacketAsync(emssPacket)" in emss,
         "both EMSS elementary streams must use asynchronous packet submission")
@@ -281,7 +293,7 @@ require(emss_poll.find("!self->m_events.source_is_closed()") <
         emss_poll.find("pthread_join(self->m_worker, nullptr)") <
         emss_poll.find("self->resetObjectsOnMainThread()"),
         "EMSS teardown must wait for source close, join worker, then release objects")
-require("ml_local_test_feeder_stop(&m_feeder)" in
+require("stopFeederIfInitialized()" in
         body(emss, "void setAppendError(", "bool waitFor("),
         "EMSS asynchronous append failure must stop the feeder")
 
@@ -305,7 +317,6 @@ require("WMP_ESPLUS_SUBMIT_BACKPRESSURE" in esplus and
 require("native_packet.pts_ns" in esplus and
         "native_packet.duration_ns" in esplus,
         "ESPlus must preserve packet PTS and duration in its native packet ABI")
-
 
 # The production EMSS listeners and the mock harness share this event state.
 emss_events = (ROOT / "wasm/local_test_emss_lifecycle.h").read_text()
@@ -376,7 +387,6 @@ require('src="platform/local_test_assets.js"' in html,
         "the shared local-test loader must be loaded by the WebApp")
 require("res/wgt/static/res/LFE-SBR-" not in asset_bridge,
         "the local-test loader must not use a private duplicate of shared assets")
-
 
 # The ESPlus local-test shell must be sized to the mapped video destination,
 # not the physical Wayland output. Its origin stays at (0,0), and the
