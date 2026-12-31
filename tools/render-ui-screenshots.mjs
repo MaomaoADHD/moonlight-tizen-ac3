@@ -40,7 +40,7 @@ const platformStartupScript = [
   '};',
   platformProbeSource,
   'window.MoonlightPlatformProbe.initializeApplicationBackend();'
-].join('\\n');
+].join('\n');
 const scenarios = ['settings', 'hosts', 'stream', 'stream-menu', 'apps', 'audio', 'gamepad'];
 if (scenario !== 'all' && !scenarios.includes(scenario)) {
   throw new Error('Unknown scenario "' + scenario + '". Use: all, ' + scenarios.join(', '));
