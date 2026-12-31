@@ -240,16 +240,16 @@ try {
         window.renderStreamEncryptionStatus(3, ['streamEncryptionStatus']);
         window.showStreamTransitionBackground(null, false, false);
 
-        // Freeze only the production progress bars at a deterministic 80% phase.
-        // The primary bar reaches 80% at 47.1% of its 2s animation cycle, while
+        // Freeze only the production progress bars at a deterministic 85% phase.
+        // The primary bar reaches 85% at 50% of its 2s animation cycle, while
         // its leading glow is fully illuminated. Keep the starfield animated.
         const progressFreeze = document.createElement('style');
         progressFreeze.id = 'screenshot-stream-progress-freeze';
         progressFreeze.textContent = [
           '#loadingSpinner .loading-spinner-bar,',
           '#loadingSpinner .loading-spinner-bar::after {',
-          '  -webkit-animation-delay: -941ms !important;',
-          '  animation-delay: -941ms !important;',
+          '  -webkit-animation-delay: -1000ms !important;',
+          '  animation-delay: -1000ms !important;',
           '  -webkit-animation-play-state: paused !important;',
           '  animation-play-state: paused !important;',
           '}'
@@ -668,7 +668,7 @@ try {
     }
 
     if (['hosts', 'apps', 'gamepad', 'audio'].includes(name)) {
-      const summarySetup = await page.evaluate(() => {
+      const summarySetup = await page.evaluate((scenarioName) => {
         const preferences = {
           showConfigSummaryBar: 'bottom',
           resolution: '2560:1440',
@@ -711,7 +711,10 @@ try {
         bar.style.position = 'fixed';
         bar.style.top = 'auto';
         bar.style.right = '0';
-        bar.style.bottom = '0';
+        // The Apps capture can expose a few pixels below the layout viewport;
+        // bleed the strip past the screenshot edge so no background seam remains.
+        const bottomBleed = scenarioName === 'apps' ? 4 : 0;
+        bar.style.bottom = '-' + bottomBleed + 'px';
         bar.style.left = '0';
         bar.style.width = '100%';
         bar.style.margin = '0';
@@ -720,9 +723,10 @@ try {
         return {
           exists: true,
           position: bar.classList.contains('config-summary-bottom') ? 'bottom' : 'other',
-          display: getComputedStyle(bar).display
+          display: getComputedStyle(bar).display,
+          bottomBleed
         };
-      });
+      }, name);
       if (!summarySetup.exists || summarySetup.position !== 'bottom' ||
           summarySetup.display !== 'flex') {
         throw new Error('Could not prepare the production configuration summary bar: ' +
@@ -1371,7 +1375,7 @@ try {
         summaryBar.classList.contains('config-summary-bottom') &&
         !!summaryRect && summaryRect.height > 0 &&
         getComputedStyle(summaryBar).position === 'fixed' &&
-        Math.abs(summaryRect.bottom - innerHeight) <= 0.5 &&
+        Math.abs(summaryRect.bottom - (innerHeight + (name === 'apps' ? 4 : 0))) <= 0.5 &&
         Math.abs(summaryRect.left) <= 0.5 &&
         Math.abs(summaryRect.right - innerWidth) <= 0.5 &&
         summaryValues.engine === 'EMSS' &&
@@ -1417,7 +1421,7 @@ try {
         const progressFrozen = !!primaryStyle &&
           primaryStyle.animationName !== 'none' &&
           primaryStyle.animationPlayState === 'paused' &&
-          Math.abs(progressRatio - 0.80) <= 0.03 &&
+          Math.abs(progressRatio - 0.85) <= 0.03 &&
           !!glowStyle && parseFloat(glowStyle.opacity) >= 0.9;
         const valid = !!layer && getComputedStyle(layer).display !== 'none' &&
           !!canvas && canvas.width >= 1280 && canvas.height >= 720 &&
