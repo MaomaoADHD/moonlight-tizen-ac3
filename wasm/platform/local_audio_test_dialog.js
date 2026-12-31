@@ -42,6 +42,7 @@
   function delay(ms) { return new Promise(function(resolve) { global.setTimeout(resolve, ms); }); }
 
   // Keep the Web Audio navigation context out of the system mixer during local playback.
+  // Await the close before handing control to EMSS, WMP or ESPlus Player.
   function closeNavigationAudioForTest() {
     if (typeof global.closeNavigationAudioEngine !== 'function') {
       return Promise.reject(new Error('The local navigation audio engine cannot be closed.'));
