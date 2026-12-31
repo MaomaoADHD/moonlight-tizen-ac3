@@ -1928,42 +1928,55 @@ function delayedNavigation(callback, gamepadIndex) {
 
 // Updates the host status indicator based on the host's online and paired status
 function updateHostStatusIndicator(host) {
-  // Find the desired host cell using the server UUID
+  // Find the desired host cell and card using the server UUID.
   var hostCell = document.querySelector('#host-' + host.serverUid);
+  var hostContainer = document.querySelector('#host-container-' + host.serverUid);
   var indicator = document.querySelector('#host-status-' + host.serverUid);
 
-  // Update the host cell inactive styling class
+  // Update the host cell inactive styling class.
   if (hostCell) {
-    // Check if the host is currently online
     if (host.online) {
-      // If the host is online, show it as active
       hostCell.classList.remove('host-cell-inactive');
     } else {
-      // If the host is offline, show it as inactive
       hostCell.classList.add('host-cell-inactive');
     }
+  }
+
+  var statusVerified = host._statusVerified === true;
+  var isDisconnected = statusVerified && !host.online;
+  if (hostContainer) {
+    hostContainer.classList.toggle('host-container-disconnected', isDisconnected);
   }
 
   if (!indicator) {
     return;
   }
 
-  // Before the first status request has completed, show no icon at all.
-  // Once resolved (including timeout/failure), every host has exactly one
-  // authoritative visual state: connected, unpaired, or disconnected.
-  if (host._statusVerified !== true) {
+  // Do not display a potentially stale state before the first status check.
+  if (!statusVerified) {
     indicator.textContent = '';
+    indicator.classList.remove(
+      'host-center-icon--connected',
+      'host-center-icon--disconnected',
+      'host-center-icon--unpaired'
+    );
     indicator.style.display = 'none';
     return;
   }
 
   indicator.style.display = 'block';
-  if (!host.online) {
-    indicator.textContent = 'power_off';
+  if (isDisconnected) {
+    indicator.textContent = 'warning';
+    indicator.classList.remove('host-center-icon--connected', 'host-center-icon--unpaired');
+    indicator.classList.add('host-center-icon--disconnected');
   } else if (!host.paired) {
     indicator.textContent = 'lock';
+    indicator.classList.remove('host-center-icon--connected', 'host-center-icon--disconnected');
+    indicator.classList.add('host-center-icon--unpaired');
   } else {
-    indicator.textContent = 'check';
+    indicator.textContent = 'wifi';
+    indicator.classList.remove('host-center-icon--disconnected', 'host-center-icon--unpaired');
+    indicator.classList.add('host-center-icon--connected');
   }
 }
 
