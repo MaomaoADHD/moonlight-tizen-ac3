@@ -249,7 +249,7 @@ try {
           '#loadingSpinner .loading-spinner-bar,',
           '#loadingSpinner .loading-spinner-bar::after {',
           '  -webkit-animation-delay: -941ms !important;',
-          '  animation-delay: -824ms !important;',
+          '  animation-delay: -941ms !important;',
           '  -webkit-animation-play-state: paused !important;',
           '  animation-play-state: paused !important;',
           '}'
