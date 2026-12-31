@@ -15,12 +15,12 @@
  *   node tools/render-ui-screenshots.mjs --scenario apps --theme original
  *   node tools/render-ui-screenshots.mjs --output /tmp/moonlight-shots
  *
- * Scenarios: all, settings, hosts, stream, apps, audio, gamepad.
+ * Scenarios: all, settings, hosts, stream, stream-menu, apps, audio, gamepad.
  */
 import { chromium } from 'playwright';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 
 const args = process.argv.slice(2);
 function option(name, fallback) {
@@ -32,7 +32,16 @@ const scenario = option('--scenario', 'all').toLowerCase();
 const theme = option('--theme', 'original');
 const outputDir = resolve(option('--output', 'artifacts/ui-screenshots'));
 const indexUrl = pathToFileURL(resolve('wasm/index.html')).href;
-const scenarios = ['settings', 'hosts', 'stream', 'apps', 'audio', 'gamepad'];
+const platformProbeSource = await readFile(resolve('res/platform.js'), 'utf8');
+const platformStartupScript = [
+  'window.tizen = {',
+  '  application: { getCurrentApplication: function() { return { getRequestedAppControl: function() { return null; } }; } },',
+  '  systeminfo: { getCapability: function(name) { return name === "http://tizen.org/feature/platform.version" ? "6.0.0" : null; } }',
+  '};',
+  platformProbeSource,
+  'window.MoonlightPlatformProbe.initializeApplicationBackend();'
+].join('\\n');
+const scenarios = ['settings', 'hosts', 'stream', 'stream-menu', 'apps', 'audio', 'gamepad'];
 if (scenario !== 'all' && !scenarios.includes(scenario)) {
   throw new Error('Unknown scenario "' + scenario + '". Use: all, ' + scenarios.join(', '));
 }
@@ -97,6 +106,8 @@ const games = [
 
 const gameplayImage =
   'https://i.ytimg.com/vi/7AoknT43HJQ/maxresdefault.jpg';
+const streamMenuImage =
+  'https://kotaku.com/app/uploads/2026/09/The-Legend-of-Zelda-40th-Anniversary-Direct-9.8.2026-42-52-screenshot.jpg';
 
 const browser = await chromium.launch({ headless: true });
 try {
@@ -107,14 +118,11 @@ try {
     const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
     page.setDefaultTimeout(20000);
 
-    // Match the existing catalogue renderer: stub only the Tizen startup API.
-    await page.addInitScript(() => {
-      window.tizen = {
-        application: {
-          getCurrentApplication: () => ({ getRequestedAppControl: () => null })
-        }
-      };
-    });
+    // Load the actual platform helper before any application script executes.
+    // The WGT build places res/platform.js at the WebApp root as platform.js;
+    // this source-tree harness must provide it explicitly. Resolve the same
+    // immutable backend decision using a Tizen 6.0 capability fixture.
+    await page.addInitScript(platformStartupScript);
     if (name === 'gamepad') {
       await page.addInitScript(() => {
         const buttons = Array.from({ length: 18 }, (_, index) => ({
@@ -247,11 +255,9 @@ try {
       const gamepadDiagnostics = await page.evaluate(() => {
         document.getElementById('settings-list').style.display = 'none';
         document.getElementById('game-grid').style.display = 'none';
-        // The screenshot harness removes the launch splash before its
-        // completion callback runs. That callback normally calls
-        // common.domContentLoaded(), which installs the page's UI handlers.
-        // Complete that one-time listener setup explicitly before clicking
-        // the real gamepad-test entry point; attachListeners() is idempotent.
+        // The platform probe was initialized before application scripts ran,
+        // so attachListeners() can safely complete the normal UI setup even
+        // though this fixture bypasses the launch-splash completion callback.
         if (typeof window.attachListeners === 'function') {
           window.attachListeners();
         }
@@ -291,6 +297,7 @@ try {
           testButtonHidden: !!(gamepadButton && gamepadButton.hidden),
           attachListenersAvailable: typeof window.attachListeners === 'function',
           mainUiListenersAttached: window.mainUiListenersAttached === true,
+          applicationBackend: window.MoonlightPlatformProbe.getApplicationBackend(),
           dialogExists: !!dialog,
           dialogOpen: !!(dialog && dialog.open),
           dialogVisible: !!(dialog && getComputedStyle(dialog).display !== 'none' &&
@@ -311,7 +318,8 @@ try {
         };
       });
 
-      const gamepadReady = gamepadDiagnostics.dialogOpen &&
+      const gamepadReady = gamepadDiagnostics.mainUiListenersAttached &&
+        gamepadDiagnostics.dialogOpen &&
         gamepadDiagnostics.svgExists &&
         /PlayStation/.test(gamepadDiagnostics.svgLabel || '') &&
         gamepadDiagnostics.activeFaceButton &&
@@ -1014,6 +1022,80 @@ try {
       }, { gameplayImage });
     }
 
+
+    if (name === 'stream-menu') {
+      await page.evaluate(({ streamMenuImage }) => {
+        document.getElementById('main-ui-layer').style.display = 'none';
+        document.getElementById('stream-transition-layer')?.remove();
+        const diagnostics = document.getElementById('stream-diagnostics-layer');
+        if (diagnostics) diagnostics.style.display = 'none';
+
+        // A still image stands in for the live video plane. The actual stream
+        // menu is opened below through toggleStreamMenuDialog(), not recreated.
+        const video = document.createElement('img');
+        video.id = 'screenshot-stream-menu-video';
+        video.src = streamMenuImage;
+        video.alt = '';
+        video.draggable = false;
+        video.style.cssText =
+          'position:fixed;inset:0;z-index:20;width:100vw;height:100vh;object-fit:cover;';
+        document.body.appendChild(video);
+
+        // Model the confirmed ESPlusPlayer session state consumed by the real
+        // stream-menu readiness checks. No player or host connection is started.
+        window._streamingEngineState = {
+          selected: 'ESPLUSPLAYER',
+          active: 'ESPLUSPLAYER',
+          confirmed: true,
+          videoReady: true
+        };
+        window._activeStreamingEngine = 'ESPLUSPLAYER';
+        window._activeStreamingEngineConfirmed = true;
+        window._streamConnectionEstablished = true;
+        window._streamTransitionHiddenForSession = true;
+        window._normalStreamVideoReady = true;
+        window._directSmartHubVideoReady = false;
+        window.isInGame = true;
+        window.moonlightVideoWindowOverlay = null;
+
+        // The menu's native input-blocking hook is inert in this screenshot-only
+        // session; all menu construction, navigation and styling remain real.
+        window.ESPlusPlayerTransport = window.ESPlusPlayerTransport || {};
+        window.ESPlusPlayerTransport.setStreamMenuInputBlocked = function() {};
+
+        if (typeof window.toggleStreamMenuDialog !== 'function') {
+          throw new Error('The production stream-menu entry point is unavailable.');
+        }
+        window.toggleStreamMenuDialog();
+      }, { streamMenuImage });
+
+      await page.waitForFunction(() => {
+        const dialog = document.getElementById('streamMenuDialog');
+        return !!dialog && dialog.open &&
+          dialog.querySelectorAll('button.stream-menu-option').length >= 10;
+      });
+
+      await page.evaluate(() => {
+        const dialog = document.getElementById('streamMenuDialog');
+        const target = document.getElementById('streamMenuToggleStats');
+        const items = Array.from(dialog.querySelectorAll('button'));
+        const targetIndex = items.indexOf(target);
+        if (!target || targetIndex < 0) {
+          throw new Error('The production Show performance stats option was not created.');
+        }
+        if (typeof Views !== 'undefined' && Views.StreamMenuDialog) {
+          Views.StreamMenuDialog.view.index = targetIndex;
+        }
+        dialog.querySelectorAll('.hovered').forEach((item) => item.classList.remove('hovered'));
+        target.classList.add('hovered');
+        if (typeof window.focusElement === 'function') {
+          window.focusElement(target);
+        } else {
+          target.focus();
+        }
+      });
+    }
+
     // Wait for fonts, then decode every cover/poster and background image.
     await page.evaluate(() => document.fonts.ready);
     const imageStatus = await page.evaluate(async () => {
@@ -1056,6 +1138,27 @@ try {
         const el = document.getElementById('screenshot-gameplay-background');
         return !!el && getComputedStyle(el).backgroundImage !== 'none';
       });
+    }
+
+
+    if (name === 'stream-menu') {
+      const streamMenuImageStatus = await page.evaluate(async (url) => {
+        const image = new Image();
+        image.src = url;
+        try {
+          await image.decode();
+          return { decoded: true, width: image.naturalWidth, height: image.naturalHeight };
+        } catch {
+          return { decoded: false, width: 0, height: 0 };
+        }
+      }, streamMenuImage);
+      if (!streamMenuImageStatus.decoded || streamMenuImageStatus.width < 1280) {
+        throw new Error(
+          'Could not decode a suitable stream-menu video background (' +
+          streamMenuImageStatus.width + 'x' + streamMenuImageStatus.height + '): ' +
+          streamMenuImage
+        );
+      }
     }
 
     const validation = await page.evaluate((name) => {
@@ -1213,6 +1316,24 @@ try {
           detail: 'local sound test dialog open; Play DOM focus ' +
             (playHasDomFocus ? 'yes' : 'no') + '; highlighted ' +
             (playHighlighted ? 'yes' : 'no') };
+      }
+      if (name === 'stream-menu') {
+        const background = document.getElementById('screenshot-stream-menu-video');
+        const dialog = document.getElementById('streamMenuDialog');
+        const options = dialog ? dialog.querySelectorAll('button.stream-menu-option') : [];
+        const statsOption = document.getElementById('streamMenuToggleStats');
+        const backgroundLoaded = !!background && background.complete &&
+          background.naturalWidth >= 1280 && visible(background);
+        const dialogVisible = !!dialog && dialog.open && visible(dialog);
+        const focusedOption = !!statsOption && document.activeElement === statsOption &&
+          statsOption.classList.contains('hovered');
+        return {
+          ok: backgroundLoaded && dialogVisible && options.length >= 10 && focusedOption,
+          detail: 'Zelda video background ' + (backgroundLoaded ? 'loaded' : 'missing') +
+            '; production stream menu ' + (dialogVisible ? 'open' : 'closed') +
+            '; ' + options.length + ' menu options; Show performance stats focused ' +
+            (focusedOption ? 'yes' : 'no')
+        };
       }
       if (name === 'gamepad') {
         const dialog = document.getElementById('gamepadTestDialog');
