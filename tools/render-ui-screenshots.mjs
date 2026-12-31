@@ -104,6 +104,37 @@ const games = [
   steamGame('Bioshock Infinite', 8870),
 ];
 
+const audioCatalogueTitles = [
+  'Sine Mora EX',
+  'Rise of the Tomb Raider',
+  'Rust',
+  'Dota 2',
+  'Lethal Company',
+  'No Man’s Sky',
+  'Death Stranding',
+  'Control Ultimate Edition',
+  'DOOM Eternal',
+  'Hades',
+  'Hollow Knight',
+  'Metro Exodus',
+  'Assassin’s Creed Valhalla',
+  'The Last of Us Part I',
+  'Bioshock Infinite'
+];
+const audioGames = audioCatalogueTitles.map((title) => {
+  const game = games.find((item) => item.title === title);
+  if (!game) throw new Error('Missing audio screenshot artwork for "' + title + '".');
+  return game;
+});
+// A seeded Fisher-Yates shuffle keeps the audio backdrop distinct and stable
+// between runs, while leaving the general Apps catalogue in its original order.
+let audioShuffleState = 0x6d6f6f6;
+for (let index = audioGames.length - 1; index > 0; index--) {
+  audioShuffleState = (Math.imul(audioShuffleState, 1664525) + 1013904223) >>> 0;
+  const swapIndex = audioShuffleState % (index + 1);
+  [audioGames[index], audioGames[swapIndex]] = [audioGames[swapIndex], audioGames[index]];
+}
+
 const gameplayImage =
   'https://i.ytimg.com/vi/7AoknT43HJQ/maxresdefault.jpg';
 const streamMenuImage =
@@ -529,7 +560,7 @@ try {
           if (typeof window.mark === 'function') window.mark(playButton);
           if (typeof window.focusElement === 'function') window.focusElement(playButton);
         }
-      }, { games, showDialog: name === 'audio' });
+      }, { games: name === 'audio' ? audioGames : games, showDialog: name === 'audio' });
     }
 
     if (name === 'hosts' || name === 'apps' || name === 'audio') {
@@ -1058,6 +1089,15 @@ try {
         window.isInGame = true;
         window.moonlightVideoWindowOverlay = null;
 
+        // Report multichannel input without reporting FFmpeg upmix availability.
+        // Production therefore inserts the real control in its normal position,
+        // with the native disabled state and no backend request path available.
+        if (typeof window.updateCachedSurroundUpmixStatus === 'function') {
+          window.updateCachedSurroundUpmixStatus(1);
+        } else {
+          throw new Error('The production surround-upmix status hook is unavailable.');
+        }
+
         // The menu's native input-blocking hook is inert in this screenshot-only
         // session; all menu construction, navigation and styling remain real.
         window.ESPlusPlayerTransport = window.ESPlusPlayerTransport || {};
@@ -1325,17 +1365,22 @@ try {
         const dialog = document.getElementById('streamMenuDialog');
         const options = dialog ? dialog.querySelectorAll('button.stream-menu-option') : [];
         const statsOption = document.getElementById('streamMenuToggleStats');
+        const surroundOption = document.getElementById('streamMenuToggleSurroundUpmix');
         const backgroundLoaded = !!background && background.complete &&
           background.naturalWidth >= 960 && visible(background);
         const dialogVisible = !!dialog && dialog.open && visible(dialog);
         const focusedOption = !!statsOption && document.activeElement === statsOption &&
           statsOption.classList.contains('hovered');
+        const surroundOptionDisabled = !!surroundOption && surroundOption.disabled &&
+          surroundOption.getAttribute('aria-disabled') !== 'false';
         return {
-          ok: backgroundLoaded && dialogVisible && options.length >= 10 && focusedOption,
+          ok: backgroundLoaded && dialogVisible && options.length >= 10 &&
+            focusedOption && surroundOptionDisabled,
           detail: 'Zelda video background ' + (backgroundLoaded ? 'loaded' : 'missing') +
             '; production stream menu ' + (dialogVisible ? 'open' : 'closed') +
             '; ' + options.length + ' menu options; Show performance stats focused ' +
-            (focusedOption ? 'yes' : 'no')
+            (focusedOption ? 'yes' : 'no') + '; Virtual Surround control present and disabled ' +
+            (surroundOptionDisabled ? 'yes' : 'no')
         };
       }
       if (name === 'gamepad') {
