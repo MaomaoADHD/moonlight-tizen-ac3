@@ -135,7 +135,7 @@ namespace MoonlightTvAudioDiagnosticsService
                 value = payload.Substring(start, end - start).Trim();
             }
             string availability = value == "null" || value == "<missing>"
-                ? "unavailable-or-rejected" : "read";
+                ? "unavailable-or-unknown" : "read";
             DebugLog("native field read field=" + key + " status=" + availability + " value=" + value);
         }
 
