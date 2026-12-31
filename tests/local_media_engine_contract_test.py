@@ -424,8 +424,7 @@ initial_window_setup = body(
     'static void *win_destroy_main(void *arg)')
 sync_check = initial_window_setup.find("if (ecore_wl2_display_sync)")
 size_check = initial_window_setup.find("if (ecore_wl2_display_screen_size_get)")
-require(sync_check >= 0 and size_check >= 0 and sync_check < size_check and
-        "if (ecore_wl2_display_screen_size_get) {\\n        if (ecore_wl2_display_sync)" not in initial_window_setup,
+require(sync_check >= 0 and size_check >= 0 and sync_check < size_check,
         "initial Wayland display sync must be checked independently of screen-size query availability")
 fake_ecore = (ROOT / "wmp/tests/local_test_esplus_fake_ecore.c").read_text()
 require("assert(x == 0 && y == 0);" in fake_ecore and
