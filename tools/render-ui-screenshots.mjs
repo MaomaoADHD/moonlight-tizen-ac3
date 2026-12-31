@@ -41,7 +41,7 @@ const platformStartupScript = [
   platformProbeSource,
   'window.MoonlightPlatformProbe.initializeApplicationBackend();'
 ].join('\n');
-const scenarios = ['settings', 'hosts', 'stream', 'stream-menu', 'stream-transition', 'apps', 'audio', 'gamepad'];
+const scenarios = ['settings', 'hosts', 'stream', 'stream-menu', 'stream-transition', 'apps', 'apps2', 'audio', 'gamepad'];
 if (scenario !== 'all' && !scenarios.includes(scenario)) {
   throw new Error('Unknown scenario "' + scenario + '". Use: all, ' + scenarios.join(', '));
 }
@@ -620,8 +620,68 @@ try {
       }, { games: name === 'audio' ? audioGames : games, showDialog: name === 'audio' });
     }
 
-    if (name === 'hosts' || name === 'apps' || name === 'audio' || name === 'gamepad') {
-      const wavePhaseOffsets = { hosts: 0, apps: 1000, audio: 2000, gamepad: 3000 };
+    // Apps2 is an independent, neutral Apps-list fixture: 25 cards, no selected/running
+    // card and no modal. It deliberately does not reuse the Apps scenario setup.
+    if (name === 'apps2') {
+      await page.evaluate((fixtureGames) => {
+        const main = document.getElementById('main-content');
+        if (main) main.scrollTop = 0;
+
+        document.getElementById('hosts-carousel-viewport').style.display = 'none';
+        document.getElementById('host-grid').style.display = 'none';
+        document.getElementById('settings-list').style.display = 'none';
+
+        const grid = document.getElementById('game-grid');
+        grid.replaceChildren();
+        grid.style.display = 'flex';
+        grid.style.visibility = 'visible';
+
+        fixtureGames.slice(0, 25).forEach((game, index) => {
+          const card = document.createElement('div');
+          card.id = 'game-container-apps2-' + (index + 1);
+          card.className = 'game-container mdl-card mdl-shadow--4dp';
+          card.setAttribute('role', 'link');
+          card.setAttribute('tabindex', '0');
+          card.setAttribute('aria-label', game.title);
+
+          const cell = document.createElement('div');
+          cell.id = 'game-apps2-' + (index + 1);
+          cell.className = 'mdl-card__title mdl-card--expand';
+          const title = document.createElement('div');
+          title.className = 'game-title mdl-card__title-text';
+          const text = document.createElement('span');
+          text.className = 'game-text';
+          text.textContent = game.title;
+          if (game.title.length <= 20) text.classList.add('disable-animation');
+          title.appendChild(text);
+          cell.appendChild(title);
+          card.appendChild(cell);
+
+          const image = document.createElement('img');
+          image.src = game.image;
+          image.alt = '';
+          image.className = 'fade-in';
+          if (game.objectPosition) image.style.objectPosition = game.objectPosition;
+          card.appendChild(image);
+          grid.appendChild(card);
+        });
+
+        document.getElementById('header-title').textContent = 'Apps in Gaming PC · Living Room';
+        document.getElementById('main-header').style.display = '';
+        ['settingsBtn', 'refreshHostsBtn', 'supportBtn', 'restoreDefaultsBtn'].forEach((id) => {
+          document.getElementById(id).style.display = 'none';
+        });
+        document.getElementById('regenerateAppImagesBtn').hidden = false;
+        document.getElementById('regenerateAppImagesBtn').style.display = '';
+        document.getElementById('gamepadTestBtn').hidden = false;
+        document.getElementById('gamepadTestBtn').style.display = '';
+        document.getElementById('localAudioTestBtn').hidden = false;
+        document.getElementById('localAudioTestBtn').style.display = '';
+      }, games);
+    }
+
+    if (name === 'hosts' || name === 'apps' || name === 'apps2' || name === 'audio' || name === 'gamepad') {
+      const wavePhaseOffsets = { hosts: 0, apps: 1000, apps2: 1500, audio: 2000, gamepad: 3000 };
       const waveResult = await page.evaluate(async (phaseOffsetMs) => {
         const main = document.getElementById('main-content');
         const mainLayer = document.getElementById('main-ui-layer');
@@ -672,7 +732,7 @@ try {
         waveResult.height + ')');
     }
 
-    if (['hosts', 'apps', 'gamepad', 'audio'].includes(name)) {
+    if (['hosts', 'apps', 'apps2', 'gamepad', 'audio'].includes(name)) {
       const summarySetup = await page.evaluate(() => {
         const preferences = {
           showConfigSummaryBar: 'bottom',
@@ -1360,7 +1420,7 @@ try {
     }
 
     const validation = await page.evaluate((name) => {
-      const summaryRequired = ['hosts', 'apps', 'gamepad', 'audio'].includes(name);
+      const summaryRequired = ['hosts', 'apps', 'apps2', 'gamepad', 'audio'].includes(name);
       const summaryBar = document.getElementById('configSummaryBar');
       const summaryRect = summaryBar && summaryBar.getBoundingClientRect();
       const summaryValues = {
@@ -1598,6 +1658,22 @@ try {
             (artworkValid ? 'yes' : 'no') + '; Desktop crop position ' +
             (desktopPositionValid ? 'valid' : 'invalid') + '; third card of second row selected/running ' +
             (active ? 'present' : 'missing') + summaryDetail };
+      }
+      if (name === 'apps2') {
+        const cards = Array.from(document.querySelectorAll('#game-grid > .game-container'));
+        const dimensionsValid = cards.length === 25 && cards.every((card) =>
+          Math.abs(card.offsetWidth - 215) <= 2 &&
+          Math.abs(card.offsetHeight - 275) <= 1);
+        const noSelection = cards.every((card) =>
+          !card.classList.contains('hovered') &&
+          !card.classList.contains('current-game-active'));
+        const firstTitle = cards[0]?.querySelector('.game-title')?.textContent.trim();
+        const twentyFifthTitle = cards[24]?.querySelector('.game-title')?.textContent.trim();
+        return { ok: dimensionsValid && noSelection && firstTitle === 'Desktop' &&
+            !!twentyFifthTitle && summaryBarValid,
+          detail: cards.length + ' simulated Apps cards at production dimensions (215x275); ' +
+            'no card selected or enlarged; bottom configuration summary ' +
+            (summaryBarValid ? 'visible and edge-aligned' : 'missing or incorrect') };
       }
       if (name === 'audio') {
         const dialog = document.getElementById('localAudioTestDialog');
