@@ -650,6 +650,59 @@ try {
         waveResult.height + ')');
     }
 
+    if (['hosts', 'apps', 'gamepad', 'audio'].includes(name)) {
+      const summarySetup = await page.evaluate(() => {
+        const preferences = {
+          showConfigSummaryBar: 'bottom',
+          resolution: '2560:1440',
+          frameRate: '60',
+          bitrate: '25',
+          optimizeBitrate: false,
+          hdrMode: true,
+          videoCodec: 'AV1',
+          ac3AudioMode: false,
+          gameMode: true
+        };
+        const snapshot = {
+          preferences,
+          streamingEngine: 'EMSS',
+          audioBackend: 'EMSS',
+          audioConfig: '5.1',
+          dolbyChannelLayout: 'Normal'
+        };
+
+        // Reuse the production summary renderer and its real DOM/CSS. These
+        // readiness flags stand in for the completed startup preference load.
+        window.configSummaryPreferenceLoaded = true;
+        window.configSummaryValuesReady = true;
+        window.configSummaryRevealReady = true;
+        window.configSummaryTemporarilyHidden = false;
+        window.configSummarySnapshot = snapshot;
+        if (typeof window.updateConfigSummaryBar !== 'function') {
+          throw new Error('The production configuration-summary renderer is unavailable.');
+        }
+        window.updateConfigSummaryBar(snapshot);
+
+        const bar = document.getElementById('configSummaryBar');
+        if (!bar) throw new Error('The production configuration-summary bar was not created.');
+        bar.classList.add('config-summary-bottom');
+        // Gamepad Test is a dialog over the Hosts view, but the strip must
+        // remain visible there too; the other scenarios follow production
+        // Hosts/Apps visibility rules.
+        bar.style.display = 'flex';
+        return {
+          exists: true,
+          position: bar.classList.contains('config-summary-bottom') ? 'bottom' : 'other',
+          display: getComputedStyle(bar).display
+        };
+      });
+      if (!summarySetup.exists || summarySetup.position !== 'bottom' ||
+          summarySetup.display !== 'flex') {
+        throw new Error('Could not prepare the production configuration summary bar: ' +
+          JSON.stringify(summarySetup));
+      }
+    }
+
     if (name === 'stream') {
       await page.evaluate(({ gameplayImage }) => {
         document.getElementById('main-ui-layer').style.display = 'none';
@@ -1245,6 +1298,36 @@ try {
     }
 
     const validation = await page.evaluate((name) => {
+      const summaryRequired = ['hosts', 'apps', 'gamepad', 'audio'].includes(name);
+      const summaryBar = document.getElementById('configSummaryBar');
+      const summaryRect = summaryBar && summaryBar.getBoundingClientRect();
+      const summaryValues = {
+        engine: document.getElementById('summaryPlaybackEngine')?.textContent.trim(),
+        resolution: document.getElementById('summaryResolution')?.textContent.trim(),
+        bitrate: document.getElementById('summaryBitrate')?.textContent.trim(),
+        hdr: document.getElementById('summaryHdr')?.textContent.trim(),
+        codec: document.getElementById('summaryCodec')?.textContent.trim(),
+        audio: document.getElementById('summaryAudio')?.textContent.trim(),
+        gameMode: document.getElementById('summaryGameMode')?.textContent.trim()
+      };
+      const summaryBarValid = !summaryRequired || (
+        !!summaryBar && getComputedStyle(summaryBar).display === 'flex' &&
+        summaryBar.classList.contains('config-summary-bottom') &&
+        !!summaryRect && summaryRect.height > 0 &&
+        summaryRect.bottom >= innerHeight - 2 &&
+        summaryValues.engine === 'EMSS' &&
+        summaryValues.resolution === '2560x1440 (QHD)' &&
+        summaryValues.bitrate === '25 Mbps' &&
+        summaryValues.hdr === 'on' &&
+        summaryValues.codec === 'AV1' &&
+        summaryValues.audio === '5.1' &&
+        summaryValues.gameMode === 'on'
+      );
+      const summaryDetail = summaryRequired
+        ? '; bottom configuration summary ' + (summaryBarValid
+          ? 'visible with 2K/HDR/Game Mode/5.1/AV1/EMSS/25 Mbps'
+          : 'missing or incorrect (' + JSON.stringify(summaryValues) + ')')
+        : '';
       const visible = (element) => {
         if (!element) return false;
         const rect = element.getBoundingClientRect();
@@ -1387,7 +1470,7 @@ try {
           return !!button && !visible(button);
         });
         const headerButtonsValid = visibleButtonsValid && hiddenButtonsValid;
-        return { ok: dimensionsValid && statesValid && focusedHostValid && headerButtonsValid,
+        return { ok: dimensionsValid && statesValid && focusedHostValid && headerButtonsValid && summaryBarValid,
           detail: cards.length + ' host cards including the first Add Host card; ' +
             '285x235 dimensions ' + (cardDimensionsValid ? 'valid' : 'invalid') +
             '; carousel clip ' + (clipGeometryValid ? 'valid' : 'invalid') +
@@ -1396,7 +1479,7 @@ try {
             '; header buttons Settings/Rescan/Gamepad Test/Local Sound Test/Support ' +
             (visibleButtonsValid ? 'visible' : 'incorrect') +
             '; Regenerate Images/Restore Defaults ' + (hiddenButtonsValid ? 'hidden' : 'incorrect') +
-            '; Gaming PC focused and enlarged ' + (focusedHostValid ? 'yes' : 'no') };
+            '; Gaming PC focused and enlarged ' + (focusedHostValid ? 'yes' : 'no') + summaryDetail };
       }
       if (name === 'apps') {
         const cards = Array.from(document.querySelectorAll('#game-grid > .game-container'));
@@ -1435,13 +1518,13 @@ try {
         const desktopPositionValid = !!desktopImage &&
           getComputedStyle(desktopImage).objectPosition === '25% 65%';
         const catalogueValid = catalogueTitlesValid && artworkValid && desktopPositionValid;
-        return { ok: dimensionsValid && visibleCards.length >= 12 && active && catalogueValid,
+        return { ok: dimensionsValid && visibleCards.length >= 12 && active && catalogueValid && summaryBarValid,
           detail: cards.length + ' cards at production dimensions (215x275); ' +
             visibleCards.length + ' fully visible in the 1080p viewport; catalogue titles ' +
             (catalogueTitlesValid ? 'valid' : 'invalid') + '; target artwork loaded ' +
             (artworkValid ? 'yes' : 'no') + '; Desktop crop position ' +
             (desktopPositionValid ? 'valid' : 'invalid') + '; third card of second row selected/running ' +
-            (active ? 'present' : 'missing') };
+            (active ? 'present' : 'missing') + summaryDetail };
       }
       if (name === 'audio') {
         const dialog = document.getElementById('localAudioTestDialog');
@@ -1452,11 +1535,11 @@ try {
         const cards = Array.from(document.querySelectorAll('#game-grid > .game-container'));
         const titles = cards.map((card) => card.querySelector('.game-title')?.textContent.trim());
         const catalogueValid = cards.length === 15 && new Set(titles).size === 15;
-        return { ok: !!dialog && dialog.open && visible(dialog) && playFocused && catalogueValid,
+        return { ok: !!dialog && dialog.open && visible(dialog) && playFocused && catalogueValid && summaryBarValid,
           detail: 'local sound test dialog open; 15 unique audio-only cards ' +
             (catalogueValid ? 'present' : 'invalid') + '; Play DOM focus ' +
             (playHasDomFocus ? 'yes' : 'no') + '; highlighted ' +
-            (playHighlighted ? 'yes' : 'no') };
+            (playHighlighted ? 'yes' : 'no') + summaryDetail };
       }
       if (name === 'stream-menu') {
         const background = document.getElementById('screenshot-stream-menu-video');
@@ -1491,10 +1574,10 @@ try {
           /L\s+\d/.test(arrow.getAttribute('d') || '');
         const valid = !!dialog && dialog.open && visible(dialog) &&
           psDiagram && !!activeButton && stickMoved;
-        return { ok: valid, detail: 'PlayStation controller dialog ' +
+        return { ok: valid && summaryBarValid, detail: 'PlayStation controller dialog ' +
           (psDiagram ? 'present' : 'missing') + '; active face button ' +
           (activeButton ? 'shown' : 'missing') + '; diagonal left-stick indicator ' +
-          (stickMoved ? 'shown' : 'missing') };
+          (stickMoved ? 'shown' : 'missing') + summaryDetail };
       }
       const background = document.getElementById('screenshot-gameplay-background');
       const stats = document.getElementById('performance-stats');
