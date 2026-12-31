@@ -58,9 +58,10 @@ static int read_spdif(int *value) {
 
 static const char *optical_selected_json(int has_speaker, int speaker) {
     /* AVOC firmware analysis: sound_tv_output_route_e values 0..12;
-     * value 1 resolves to AUDIO_ROUTE_TYPE_SPDIF. Unknown values stay null. */
+     * values 1, 9 and 11 resolve to AUDIO_ROUTE_TYPE_SPDIF.
+     * Unknown values stay null. */
     if (!has_speaker || speaker < 0 || speaker > 12) return "null";
-    return speaker == 1 ? "true" : "false";
+    return speaker == 1 || speaker == 9 || speaker == 11 ? "true" : "false";
 }
 
 /* Returns zero only when the JSON snapshot could not be written. Individual
