@@ -195,13 +195,16 @@ try {
         const viewport = document.getElementById('hosts-carousel-viewport');
         viewport.style.display = 'flex';
         viewport.style.visibility = 'visible';
+        const clip = document.getElementById('hosts-carousel-clip');
+        clip.style.display = 'flex';
+        clip.style.flex = '0 0 auto';
+        clip.style.height = '100%';
         const grid = document.getElementById('host-grid');
         grid.replaceChildren();
-        grid.classList.remove('host-grid-locked');
+        grid.classList.remove('host-grid-locked', 'host-grid-overflow-left', 'host-grid-overflow-right');
         grid.style.display = 'flex';
-        grid.style.width = '100%';
         grid.style.height = '100%';
-        grid.style.justifyContent = 'center';
+        grid.style.justifyContent = 'flex-start';
         grid.style.alignItems = 'center';
         grid.style.transform = 'none';
 
@@ -254,6 +257,27 @@ try {
           card.appendChild(icon);
           grid.appendChild(card);
         });
+
+        // Reproduce updateHostsCarousel() after replacing the real host nodes.
+        // The clip and track must have explicit measured widths: a percentage
+        // width on the flex track leaves the clip with a zero intrinsic width.
+        const cards = Array.from(grid.children);
+        const firstCard = cards[0];
+        const firstCardStyle = getComputedStyle(firstCard);
+        const step = firstCard.offsetWidth +
+          (parseFloat(firstCardStyle.marginLeft) || 0) +
+          (parseFloat(firstCardStyle.marginRight) || 0);
+        const viewportStyle = getComputedStyle(viewport);
+        const horizontalPadding =
+          (parseFloat(viewportStyle.paddingLeft) || 0) +
+          (parseFloat(viewportStyle.paddingRight) || 0);
+        const usableWidth = Math.max(0, viewport.clientWidth - horizontalPadding);
+        const visibleCount = Math.min(4, Math.max(1, Math.floor(usableWidth / step)));
+        const pageWidth = Math.min(cards.length, visibleCount) * step;
+        clip.style.width = (pageWidth + 8) + 'px';
+        grid.style.width = (cards.length * step) + 'px';
+        grid.style.transform = 'translate3d(4px, 0, 0)';
+        grid.dataset.carouselStart = '0';
 
         document.getElementById('header-title').textContent = 'Hosts';
         document.getElementById('main-header').style.display = '';
