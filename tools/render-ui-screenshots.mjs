@@ -1152,7 +1152,7 @@ try {
           return { decoded: false, width: 0, height: 0 };
         }
       }, streamMenuImage);
-      if (!streamMenuImageStatus.decoded || streamMenuImageStatus.width < 1280) {
+      if (!streamMenuImageStatus.decoded || streamMenuImageStatus.width < 960) {
         throw new Error(
           'Could not decode a suitable stream-menu video background (' +
           streamMenuImageStatus.width + 'x' + streamMenuImageStatus.height + '): ' +
@@ -1323,7 +1323,7 @@ try {
         const options = dialog ? dialog.querySelectorAll('button.stream-menu-option') : [];
         const statsOption = document.getElementById('streamMenuToggleStats');
         const backgroundLoaded = !!background && background.complete &&
-          background.naturalWidth >= 1280 && visible(background);
+          background.naturalWidth >= 960 && visible(background);
         const dialogVisible = !!dialog && dialog.open && visible(dialog);
         const focusedOption = !!statsOption && document.activeElement === statsOption &&
           statsOption.classList.contains('hovered');
