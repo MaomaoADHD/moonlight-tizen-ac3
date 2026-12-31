@@ -83,11 +83,9 @@ const gameplayImage =
 const browser = await chromium.launch({ headless: true });
 try {
   for (const name of (scenario === 'all' ? scenarios : [scenario])) {
-    // The Apps catalogue needs a little more vertical and horizontal room to
-    // show 25 original-size cards without shrinking or restyling the real UI.
-    const viewport = name === 'apps'
-      ? { width: 3200, height: 1800 }
-      : { width: 1920, height: 1080 };
+    // Use the standard 1080p viewport for every scenario so Apps cards retain
+    // the dimensions produced by the real catalogue CSS at a normal TV size.
+    const viewport = { width: 1920, height: 1080 };
     const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
     page.setDefaultTimeout(20000);
 
@@ -199,7 +197,9 @@ try {
         clip.style.flex = '0 0 auto';
         clip.style.height = '100%';
         const grid = document.getElementById('host-grid');
+        const addHostCard = document.getElementById('addHostContainer');
         grid.replaceChildren();
+        if (addHostCard) grid.appendChild(addHostCard);
         grid.classList.remove('host-grid-locked', 'host-grid-overflow-left', 'host-grid-overflow-right');
         grid.style.display = 'flex';
         grid.style.height = '100%';
@@ -851,10 +851,13 @@ try {
           visible(document.getElementById('settings-right-pane')), detail: 'interface settings pane visible' };
       }
       if (name === 'hosts') {
-        const cards = Array.from(document.querySelectorAll('#host-grid > .host-container'));
+        const cards = Array.from(document.querySelectorAll(
+          '#host-grid > #addHostContainer, #host-grid > .host-container'));
+        const hostCards = cards.filter((card) => card.classList.contains('host-container'));
         const clip = document.getElementById('hosts-carousel-clip');
+        const addHostFirst = cards.length === 5 && cards[0].id === 'addHostContainer';
         const dimensionsValid = !!clip && clip.getBoundingClientRect().width > 0 &&
-          cards.length === 4 && cards.every((card) => {
+          addHostFirst && cards.every((card) => {
             const rect = card.getBoundingClientRect();
             return rect.width >= 280 && rect.height >= 230 &&
               rect.left >= 0 && rect.right <= innerWidth;
@@ -862,9 +865,9 @@ try {
         const statuses = ['host-center-icon--connected', 'host-center-icon--unpaired',
           'host-center-icon--disconnected'];
         const statesValid = statuses.every((cls) =>
-          cards.some((card) => card.querySelector('.' + cls)));
+          hostCards.some((card) => card.querySelector('.' + cls)));
         return { ok: dimensionsValid && statesValid,
-          detail: cards.length + ' host cards; carousel clip and card dimensions ' +
+          detail: cards.length + ' host cards including the first Add Host card; carousel clip and card dimensions ' +
             (dimensionsValid ? 'valid' : 'invalid') + '; requested states ' +
             (statesValid ? 'present' : 'missing') };
       }
@@ -875,10 +878,16 @@ try {
           return rect.width > 0 && rect.height > 0 && rect.top >= 0 &&
             rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
         });
+        const dimensionsValid = cards.length >= 25 && cards.every((card) => {
+          const rect = card.getBoundingClientRect();
+          return Math.abs(rect.width - 215) <= 2 && Math.abs(rect.height - 275) <= 1;
+        });
         const active = cards.some((card) => card.classList.contains('current-game-active') &&
           card.classList.contains('hovered'));
-        return { ok: cards.length >= 25 && visibleCards.length >= 25 && active,
-          detail: cards.length + ' cards, ' + visibleCards.length + ' fully visible; selected/running marker ' + (active ? 'present' : 'missing') };
+        return { ok: dimensionsValid && visibleCards.length >= 12 && active,
+          detail: cards.length + ' cards at production dimensions (215x275); ' +
+            visibleCards.length + ' fully visible in the 1080p viewport; selected/running marker ' +
+            (active ? 'present' : 'missing') };
       }
       if (name === 'audio') {
         const dialog = document.getElementById('localAudioTestDialog');
@@ -915,7 +924,7 @@ try {
     if (name === 'apps') {
       const count = await page.locator('#game-grid > .game-container').count();
       if (count < 25) throw new Error('Apps screenshot fixture has only ' + count + ' cards.');
-      console.log('Apps fixture: ' + count + ' cards; first card is selected and marked as running.');
+      console.log('Apps fixture: ' + count + ' cards at production CSS dimensions; first card is selected and marked as running.');
     }
     await page.close();
   }
