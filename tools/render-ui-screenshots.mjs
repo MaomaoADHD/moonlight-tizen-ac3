@@ -745,7 +745,7 @@ try {
           const style = getComputedStyle(element);
           return {
             className: typeof element.className === 'string' ? element.className : element.tagName,
-            text: (element.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 100),
+            text: (element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 100),
             rect: rect(element),
             paddingTop: style.paddingTop,
             paddingBottom: style.paddingBottom,
