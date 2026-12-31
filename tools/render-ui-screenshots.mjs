@@ -1359,6 +1359,72 @@ try {
       });
     }
 
+    // Wait until screenshot-relevant resources and layout have settled. This is
+    // deliberately harness-only: production CSS and application code are untouched.
+    await page.evaluate(async () => {
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+
+      const images = Array.from(document.images);
+      await Promise.all(images.map((image) => {
+        if (image.complete) return Promise.resolve();
+        return new Promise((resolve) => {
+          image.addEventListener('load', resolve, { once: true });
+          image.addEventListener('error', resolve, { once: true });
+        });
+      }));
+
+      const selectors = [
+        'html',
+        'body',
+        '#main-content',
+        '#game-grid',
+        '#configSummaryBar',
+        '#main-header',
+        '.ambient-wave-wrapper'
+      ];
+      const sample = () => {
+        const elements = selectors.flatMap((selector) =>
+          Array.from(document.querySelectorAll(selector)));
+        elements.push(...document.querySelectorAll(
+          '#game-grid > .game-container, #host-grid > .host-container'
+        ));
+        return JSON.stringify({
+          scrollX: window.scrollX,
+          scrollY: window.scrollY,
+          elements: elements.map((element) => {
+            const rect = element.getBoundingClientRect();
+            return [
+              element.id || element.className || element.tagName,
+              rect.x, rect.y, rect.width, rect.height,
+              element.scrollTop, element.scrollLeft,
+              element.scrollHeight, element.scrollWidth
+            ].map((value) => typeof value === 'number'
+              ? Math.round(value * 100) / 100 : value);
+          })
+        });
+      };
+
+      let previous = null;
+      let stableFrames = 0;
+      for (let frame = 0; frame < 180; frame++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const current = sample();
+        if (current === previous) {
+          stableFrames++;
+          if (stableFrames >= 6) return;
+        } else {
+          previous = current;
+          stableFrames = 0;
+        }
+      }
+      throw new Error(
+        'Screenshot layout did not remain stable for six consecutive animation frames. ' +
+        'Final geometry: ' + sample()
+      );
+    });
+
     const validation = await page.evaluate((name) => {
       const summaryRequired = ['hosts', 'apps', 'gamepad', 'audio'].includes(name);
       const summaryBar = document.getElementById('configSummaryBar');
