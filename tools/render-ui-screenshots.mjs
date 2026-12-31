@@ -15,7 +15,7 @@
  *   node tools/render-ui-screenshots.mjs --scenario apps --theme original
  *   node tools/render-ui-screenshots.mjs --output /tmp/moonlight-shots
  *
- * Scenarios: all, settings, hosts, stream, stream-menu, apps, audio, gamepad.
+ * Scenarios: all, settings, hosts, stream, stream-menu, stream-transition, apps, audio, gamepad.
  */
 import { chromium } from 'playwright';
 import { resolve } from 'node:path';
@@ -41,7 +41,7 @@ const platformStartupScript = [
   platformProbeSource,
   'window.MoonlightPlatformProbe.initializeApplicationBackend();'
 ].join('\n');
-const scenarios = ['settings', 'hosts', 'stream', 'stream-menu', 'apps', 'audio', 'gamepad'];
+const scenarios = ['settings', 'hosts', 'stream', 'stream-menu', 'stream-transition', 'apps', 'audio', 'gamepad'];
 if (scenario !== 'all' && !scenarios.includes(scenario)) {
   throw new Error('Unknown scenario "' + scenario + '". Use: all, ' + scenarios.join(', '));
 }
@@ -178,12 +178,12 @@ try {
     }
 
     await page.goto(indexUrl, { waitUntil: 'networkidle' });
-    await page.evaluate(({ theme }) => {
-      document.body.dataset.colorTheme = theme;
+    await page.evaluate(({ theme, preserveStreamTransition }) => {
+      document.body.dataset.colorTheme = preserveStreamTransition ? 'black-orange' : theme;
       document.documentElement.classList.remove('app-starting');
       document.documentElement.classList.add('normal-launch-background-ready');
       document.getElementById('html-launch-splash')?.remove();
-      document.getElementById('stream-transition-layer')?.remove();
+      if (!preserveStreamTransition) document.getElementById('stream-transition-layer')?.remove();
       document.getElementById('settings-transition-overlay')?.remove();
 
       const mainLayer = document.getElementById('main-ui-layer');
@@ -212,16 +212,36 @@ try {
 
       // Keep the repository's own theme variables, typography, MDL controls,
       // spacing, shadows, borders and state styles. Only stop motion for stills.
-      const freeze = document.createElement('style');
-      freeze.id = 'screenshot-motion-freeze';
-      freeze.textContent = `*, *::before, *::after {
-        animation: none !important;
-        transition: none !important;
-        caret-color: transparent !important;
-      }`;
-      document.head.appendChild(freeze);
-    }, { theme });
+      if (!preserveStreamTransition) {
+        const freeze = document.createElement('style');
+        freeze.id = 'screenshot-motion-freeze';
+        freeze.textContent = '* , *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }';
+        document.head.appendChild(freeze);
+      }
+    }, { theme, preserveStreamTransition: name === 'stream-transition' });
 
+    if (name === 'stream-transition') {
+      await page.evaluate(() => {
+        const mainLayer = document.getElementById('main-ui-layer');
+        if (mainLayer) {
+          mainLayer.style.display = 'none';
+          mainLayer.setAttribute('aria-hidden', 'true');
+        }
+        const transitionLayer = document.getElementById('stream-transition-layer');
+        if (!transitionLayer) throw new Error('The production stream-transition layer is unavailable.');
+        const title = document.getElementById('loadingSpinnerTitle');
+        const message = document.getElementById('loadingSpinnerMessage');
+        if (!title || !message || typeof window.showStreamTransitionBackground !== 'function' ||
+            typeof window.renderStreamEncryptionStatus !== 'function') {
+          throw new Error('The production stream-transition hooks are unavailable.');
+        }
+        title.textContent = 'Retrobat';
+        message.textContent = t('Requesting stream from host...');
+        window.renderStreamEncryptionStatus(3, ['streamEncryptionStatus']);
+        window.showStreamTransitionBackground(null, false, false);
+      });
+      await page.waitForTimeout(1100);
+    }
     if (name === 'settings') {
       await page.evaluate(() => {
         const main = document.getElementById('main-content');
@@ -1211,7 +1231,32 @@ try {
         return style.display !== 'none' && style.visibility !== 'hidden' &&
           rect.width > 0 && rect.height > 0;
       };
-      if (name === 'settings') {
+      if (name === 'stream-transition') {
+        const layer = document.getElementById('stream-transition-layer');
+        const canvas = document.getElementById('stream-transition-frame');
+        const spinner = document.getElementById('loadingSpinner');
+        const primaryBar = spinner && spinner.querySelector('.loading-spinner-bar--primary');
+        const title = document.getElementById('loadingSpinnerTitle');
+        const message = document.getElementById('loadingSpinnerMessage');
+        const encryption = document.getElementById('streamEncryptionStatus');
+        const encryptionIcon = document.getElementById('streamEncryptionIcon');
+        const encryptionMessage = document.getElementById('streamEncryptionMessage');
+        const valid = !!layer && getComputedStyle(layer).display !== 'none' &&
+          !!canvas && canvas.width >= 1280 && canvas.height >= 720 &&
+          !!spinner && visible(spinner) && !!primaryBar &&
+          getComputedStyle(primaryBar).animationName !== 'none' &&
+          !!title && title.textContent.trim() === 'Retrobat' &&
+          !!message && message.textContent.trim() === 'Requesting stream from host...' &&
+          !!encryption && visible(encryption) && encryption.classList.contains('encrypted') &&
+          !!encryptionIcon && encryptionIcon.textContent.trim() === 'lock' &&
+          !!encryptionMessage && encryptionMessage.textContent.trim() === 'Using a secure connection';
+        return { ok: valid, detail: 'production starfield ' +
+          (canvas && canvas.width >= 1280 ? 'initialized' : 'missing') +
+          '; Black & Orange theme; animated progress bar ' +
+          (primaryBar && getComputedStyle(primaryBar).animationName !== 'none' ? 'active' : 'inactive') +
+          '; Retrobat title and real startup status present; encrypted connection indicator ' +
+          (encryption && encryption.classList.contains('encrypted') ? 'green' : 'missing') };
+      }      if (name === 'settings') {
         const paneVisible = visible(document.getElementById('interfaceSettings')) &&
           visible(document.getElementById('settings-right-pane'));
         const selector = document.getElementById('themeSelector');
