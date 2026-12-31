@@ -389,7 +389,7 @@ try {
         const stats = document.getElementById('performance-stats');
         stats.replaceChildren();
         stats.style.display = 'block';
-        stats.style.width = '560px';
+        stats.style.width = 'max-content';
         stats.style.maxWidth = 'calc(100vw - 20px)';
         stats.style.background = 'rgba(0, 0, 0, 0.85)';
 
@@ -413,7 +413,16 @@ try {
           if (activePills.has(id)) pill.classList.add('is-active');
           pills.appendChild(pill);
         });
+        // Keep every indicator on one line and size the panel to their full
+        // intrinsic width, including the overlay's horizontal padding.
+        pills.style.flexWrap = 'nowrap';
+        pills.style.maxWidth = 'none';
         stats.appendChild(pills);
+        const statsStyle = getComputedStyle(stats);
+        const horizontalPadding =
+          (parseFloat(statsStyle.paddingLeft) || 0) +
+          (parseFloat(statsStyle.paddingRight) || 0);
+        stats.style.width = (pills.scrollWidth + horizontalPadding) + 'px';
 
         const slowOpus = document.createElement('div');
         slowOpus.className = 'performance-stats-slow-opus';
@@ -428,7 +437,8 @@ try {
         engineLabel.textContent = 'Motor:';
         const engineValue = document.createElement('span');
         engineValue.className = 'performance-stats-value';
-        engineValue.textContent = 'Native';
+        // Mirror updatePerformanceStatsTvCpu() in messages.js.
+        engineValue.textContent = 'Native [CPU: 27%]';
         engine.append(engineLabel, engineValue);
         stats.appendChild(engine);
 
