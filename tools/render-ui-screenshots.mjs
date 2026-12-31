@@ -367,6 +367,53 @@ try {
       }, { games, showDialog: name === 'audio' });
     }
 
+    if (name === 'hosts' || name === 'apps') {
+      const waveResult = await page.evaluate(async () => {
+        const main = document.getElementById('main-content');
+        const mainLayer = document.getElementById('main-ui-layer');
+        if (!main || !mainLayer || !window.AmbientWavesWebGL) {
+          return { started: false, reason: 'Waves renderer or main UI container unavailable' };
+        }
+
+        // Recreate the production ambient layer and use the exact Waves WebGL
+        // renderer shipped with the application, not a screenshot-only drawing.
+        const wrapper = document.createElement('div');
+        wrapper.className = 'ambient-wave-wrapper';
+        wrapper.setAttribute('aria-hidden', 'true');
+        wrapper.style.display = 'block';
+        main.insertBefore(wrapper, main.firstChild);
+        mainLayer.dataset.ambientBackground = 'waves';
+        mainLayer.classList.add('waves-active');
+
+        const started = window.AmbientWavesWebGL.start(wrapper);
+        if (!started) {
+          wrapper.remove();
+          mainLayer.classList.remove('waves-active');
+          delete mainLayer.dataset.ambientBackground;
+          return { started: false, reason: 'Waves WebGL renderer failed to start' };
+        }
+
+        // Wait for the first production render, then stop animation for the still.
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        window.AmbientWavesWebGL.pause();
+        const canvas = wrapper.querySelector('canvas.ambient-wave-webgl');
+        const rect = wrapper.getBoundingClientRect();
+        return {
+          started: !!canvas && canvas.width > 0 && canvas.height > 0 &&
+            window.AmbientWavesWebGL.isActive(),
+          width: canvas ? canvas.width : 0,
+          height: canvas ? canvas.height : 0,
+          wrapperHeight: rect.height
+        };
+      });
+      if (!waveResult.started) {
+        throw new Error('Could not render the production Waves background: ' +
+          (waveResult.reason || 'empty WebGL frame'));
+      }
+      console.log('Prepared static Waves background (' + waveResult.width + 'x' +
+        waveResult.height + ')');
+    }
+
     if (name === 'stream') {
       await page.evaluate(({ gameplayImage }) => {
         document.getElementById('main-ui-layer').style.display = 'none';
@@ -849,6 +896,17 @@ try {
       if (name === 'settings') {
         return { ok: visible(document.getElementById('interfaceSettings')) &&
           visible(document.getElementById('settings-right-pane')), detail: 'interface settings pane visible' };
+      }
+      if (name === 'hosts' || name === 'apps') {
+        const wave = document.querySelector('#main-content > .ambient-wave-wrapper');
+        const waveCanvas = wave && wave.querySelector('canvas.ambient-wave-webgl');
+        const waveRect = wave && wave.getBoundingClientRect();
+        const waveVisible = !!wave && !!waveCanvas && waveCanvas.width > 0 &&
+          waveCanvas.height > 0 && getComputedStyle(wave).display !== 'none' &&
+          waveRect.height > 0;
+        if (!waveVisible) {
+          return { ok: false, detail: 'production Waves background missing or not visible' };
+        }
       }
       if (name === 'hosts') {
         const cards = Array.from(document.querySelectorAll(
