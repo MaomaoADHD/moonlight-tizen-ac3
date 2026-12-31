@@ -64,7 +64,7 @@ const games = [
   },
   {
     title: 'Castlevania: Lords of Shadow – Ultimate Edition',
-    image: 'https://cdn2.steamgriddb.com/grid/0b352414e83c92b3d5fa2ecdf5895e40.png'
+    image: 'https://cdn2.steamgriddb.com/grid/7b4eaedc069fb12ccde4ebe79d494dbc.png'
   },
   steamGame('Grand Theft Auto V', 271590),
   steamGame('Sekiro: Shadows Die Twice', 814380),
