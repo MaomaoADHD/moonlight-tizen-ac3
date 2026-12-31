@@ -240,15 +240,15 @@ try {
         window.renderStreamEncryptionStatus(3, ['streamEncryptionStatus']);
         window.showStreamTransitionBackground(null, false, false);
 
-        // Freeze only the production progress bars at a deterministic 70% phase.
-        // The primary bar reaches 70% at 41.2% of its 2s animation cycle, while
+        // Freeze only the production progress bars at a deterministic 80% phase.
+        // The primary bar reaches 80% at 47.1% of its 2s animation cycle, while
         // its leading glow is fully illuminated. Keep the starfield animated.
         const progressFreeze = document.createElement('style');
         progressFreeze.id = 'screenshot-stream-progress-freeze';
         progressFreeze.textContent = [
           '#loadingSpinner .loading-spinner-bar,',
           '#loadingSpinner .loading-spinner-bar::after {',
-          '  -webkit-animation-delay: -824ms !important;',
+          '  -webkit-animation-delay: -941ms !important;',
           '  animation-delay: -824ms !important;',
           '  -webkit-animation-play-state: paused !important;',
           '  animation-play-state: paused !important;',
@@ -1417,7 +1417,7 @@ try {
         const progressFrozen = !!primaryStyle &&
           primaryStyle.animationName !== 'none' &&
           primaryStyle.animationPlayState === 'paused' &&
-          Math.abs(progressRatio - 0.70) <= 0.03 &&
+          Math.abs(progressRatio - 0.80) <= 0.03 &&
           !!glowStyle && parseFloat(glowStyle.opacity) >= 0.9;
         const valid = !!layer && getComputedStyle(layer).display !== 'none' &&
           !!canvas && canvas.width >= 1280 && canvas.height >= 720 &&
