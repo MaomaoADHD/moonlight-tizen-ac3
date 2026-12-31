@@ -22,6 +22,7 @@ def body(source, start, end):
 
 emss = (ROOT / "wasm/local_test_emss.cpp").read_text()
 esplus = (ROOT / "wmp/engine/mlclient/local_test_esplus.c").read_text()
+esplus_player = (ROOT / "wmp/engine/mlclient/esplus_player.c").read_text()
 opus_renderer = (ROOT / "wmp/engine/mlclient/audio_opus.c").read_text()
 sdp_generator = (ROOT / "moonlight-common-c/src/SdpGenerator.c").read_text()
 feeder = (ROOT / "common/local_test_feeder.c").read_text()
@@ -417,6 +418,14 @@ roi_adapter = body(
 require("raw_status == 0" in roi_adapter and "raw_status < 0" in roi_adapter and
         "wmp_esplus_normalize_lifecycle_result" not in roi_adapter,
         "ESPlus display ROI must use its zero-success native return convention independently of SET/ADD stream ABI")
+initial_window_setup = body(
+    esplus_player,
+    'static void *win_create_main(void *arg)',
+    'static void *win_destroy_main(void *arg)')
+sync_check = initial_window_setup.find("if (ecore_wl2_display_sync)")
+size_check = initial_window_setup.find("if (ecore_wl2_display_screen_size_get)")
+require(sync_check >= 0 and size_check >= 0 and sync_check < size_check,
+        "initial Wayland display sync must be checked independently of screen-size query availability")
 fake_ecore = (ROOT / "wmp/tests/local_test_esplus_fake_ecore.c").read_text()
 require("assert(x == 0 && y == 0);" in fake_ecore and
         "assert(width == 640 && height == 360);" in fake_ecore,

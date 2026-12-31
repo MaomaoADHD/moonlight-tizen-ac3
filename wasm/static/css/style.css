@@ -3848,6 +3848,9 @@ html:not(.streaming-active) body * {
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: break-word;
+    padding: 8px 10px;
+    border: 1px solid #d32f2f;
+    border-radius: 3px;
     color: var(--theme-error, #d32f2f);
     font-family: monospace;
     font-size: 1rem;

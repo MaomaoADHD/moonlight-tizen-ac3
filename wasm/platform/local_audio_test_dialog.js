@@ -3,6 +3,7 @@
   var dialog, overlay, videoSpinner, spinnerOverlay, codecButton, infoButton, infoPanel, playButton, stopButton, closeButton, errorPanel, audioWarning;
   var opened = false, busy = false, startPromise = null, monitorTimer = null;
   var operationPromise = null, closeRequested = false;
+  var navigationAudioClosedForTest = false, navigationAudioRestorePromise = null;
 
   function t(key) { return typeof global.t === 'function' ? global.t(key) : key; }
   function hideInfoPanel() {
@@ -39,6 +40,44 @@
     closeButton.disabled = false;
   }
   function delay(ms) { return new Promise(function(resolve) { global.setTimeout(resolve, ms); }); }
+
+  // Keep the Web Audio navigation context out of the system mixer during local playback.
+  // Await the close before handing control to EMSS, WMP or ESPlus Player.
+  function closeNavigationAudioForTest() {
+    if (typeof global.closeNavigationAudioEngine !== 'function') {
+      return Promise.reject(new Error('The local navigation audio engine cannot be closed.'));
+    }
+    return Promise.resolve().then(function() {
+      return global.closeNavigationAudioEngine();
+    }).then(function() {
+      navigationAudioClosedForTest = true;
+    });
+  }
+
+  function restoreNavigationAudioAfterTest() {
+    if (!navigationAudioClosedForTest) return Promise.resolve(false);
+    if (navigationAudioRestorePromise) return navigationAudioRestorePromise;
+
+    navigationAudioClosedForTest = false;
+    var restoreEnabled = typeof global.navigationSoundPreferenceEnabled === 'boolean'
+      ? global.navigationSoundPreferenceEnabled : true;
+    var restorePromise = Promise.resolve().then(function() {
+      if (typeof global.setNavigationSoundEnabled !== 'function') return false;
+      return global.setNavigationSoundEnabled(restoreEnabled);
+    }).catch(function(error) {
+      // Restoration is best-effort: a failure leaves navigation sounds unavailable
+      // until the application is restarted, but must not interrupt the dialog.
+      if (global.console && typeof global.console.error === 'function') {
+        global.console.error('[local_audio_test_dialog] Could not restore navigation audio:', error);
+      }
+      return false;
+    }).then(function(result) {
+      navigationAudioRestorePromise = null;
+      return result;
+    });
+    navigationAudioRestorePromise = restorePromise;
+    return restorePromise;
+  }
 
   function pollUntilStopped(deadline) {
     return global.MoonlightLocalAudioTest.state().then(function(result) {
@@ -85,6 +124,8 @@
         return result;
       });
     }).then(function(result) {
+      return restoreNavigationAudioAfterTest().then(function() { return result; });
+    }).then(function(result) {
       startPromise = null;
       if (result.state === 5 || result.error) showError(result.error || t('The local sound test could not be completed.'));
       else clearError();
@@ -93,10 +134,12 @@
       else focusNavigationControl(2);
       return result;
     }).catch(function(error) {
-      showError(error);
-      setBusy(false);
-      focusNavigationControl(startPromise ? 3 : 2);
-      throw error;
+      return restoreNavigationAudioAfterTest().then(function() {
+        showError(error);
+        setBusy(false);
+        focusNavigationControl(startPromise ? 3 : 2);
+        throw error;
+      });
     }).then(function(result) {
       operationPromise = null;
       return result;
@@ -153,21 +196,31 @@
       viewportWidth: root.clientWidth || global.innerWidth,
       viewportHeight: root.clientHeight || global.innerHeight
     };
-    startPromise = global.MoonlightLocalAudioTest.startFromPersistedPreferences(
-      codecButton.getAttribute('data-value'), presentation);
+    startPromise = closeNavigationAudioForTest().then(function() {
+      return global.MoonlightLocalAudioTest.startFromPersistedPreferences(
+        codecButton.getAttribute('data-value'), presentation);
+    });
     startPromise.then(function() {
       if (!opened) return;
       setBusy(false); stopButton.disabled = false; codecButton.disabled = true;
       focusNavigationControl(3);
       monitorPlayback();
     }).catch(function(error) {
-      startPromise = null; setBusy(false); setSpinner(false); codecButton.disabled = false; showError(error);
-      focusNavigationControl(2);
+      restoreNavigationAudioAfterTest().then(function() {
+        startPromise = null; setBusy(false); setSpinner(false); codecButton.disabled = false; showError(error);
+        focusNavigationControl(2);
+      });
     });
   }
 
   function close() {
     if (operationPromise) { closeRequested = true; return; }
+    // Closing an idle dialog must not stop a backend or recreate an audio
+    // context that was never destroyed (or was already restored by Stop).
+    if (!navigationAudioClosedForTest && !startPromise) {
+      finishClose();
+      return;
+    }
     stopPlayback(true).catch(function() {});
   }
 
