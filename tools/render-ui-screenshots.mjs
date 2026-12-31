@@ -668,7 +668,7 @@ try {
     }
 
     if (['hosts', 'apps', 'gamepad', 'audio'].includes(name)) {
-      const summarySetup = await page.evaluate((scenarioName) => {
+      const summarySetup = await page.evaluate(() => {
         const preferences = {
           showConfigSummaryBar: 'bottom',
           resolution: '2560:1440',
@@ -711,10 +711,9 @@ try {
         bar.style.position = 'fixed';
         bar.style.top = 'auto';
         bar.style.right = '0';
-        // The Apps capture can expose a few pixels below the layout viewport;
-        // bleed the strip past the screenshot edge so no background seam remains.
-        const bottomBleed = scenarioName === 'apps' ? 4 : 0;
-        bar.style.bottom = '-' + bottomBleed + 'px';
+        // Keep the entire production strip inside the screenshot viewport,
+        // with its lower edge exactly aligned to the viewport's lower edge.
+        bar.style.bottom = '0px';
         bar.style.left = '0';
         bar.style.width = '100%';
         bar.style.margin = '0';
@@ -724,7 +723,7 @@ try {
           exists: true,
           position: bar.classList.contains('config-summary-bottom') ? 'bottom' : 'other',
           display: getComputedStyle(bar).display,
-          bottomBleed
+          bottom: getComputedStyle(bar).bottom
         };
       }, name);
       if (!summarySetup.exists || summarySetup.position !== 'bottom' ||
@@ -1375,7 +1374,9 @@ try {
         summaryBar.classList.contains('config-summary-bottom') &&
         !!summaryRect && summaryRect.height > 0 &&
         getComputedStyle(summaryBar).position === 'fixed' &&
-        Math.abs(summaryRect.bottom - (innerHeight + (name === 'apps' ? 4 : 0))) <= 0.5 &&
+        summaryRect.top >= -0.5 &&
+        summaryRect.bottom <= innerHeight + 0.5 &&
+        Math.abs(summaryRect.bottom - innerHeight) <= 0.5 &&
         Math.abs(summaryRect.left) <= 0.5 &&
         Math.abs(summaryRect.right - innerWidth) <= 0.5 &&
         summaryValues.engine === 'EMSS' &&
