@@ -367,7 +367,7 @@ try {
       }, { games, showDialog: name === 'audio' });
     }
 
-    if (name === 'hosts' || name === 'apps') {
+    if (name === 'hosts' || name === 'apps' || name === 'audio') {
       const waveResult = await page.evaluate(async () => {
         const main = document.getElementById('main-content');
         const mainLayer = document.getElementById('main-ui-layer');
@@ -897,7 +897,7 @@ try {
         return { ok: visible(document.getElementById('interfaceSettings')) &&
           visible(document.getElementById('settings-right-pane')), detail: 'interface settings pane visible' };
       }
-      if (name === 'hosts' || name === 'apps') {
+      if (name === 'hosts' || name === 'apps' || name === 'audio') {
         const wave = document.querySelector('#main-content > .ambient-wave-wrapper');
         const waveCanvas = wave && wave.querySelector('canvas.ambient-wave-webgl');
         const waveRect = wave && wave.getBoundingClientRect();
