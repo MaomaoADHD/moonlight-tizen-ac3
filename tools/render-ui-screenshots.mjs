@@ -321,6 +321,23 @@ try {
       const gamepadDiagnostics = await page.evaluate(() => {
         document.getElementById('settings-list').style.display = 'none';
         document.getElementById('game-grid').style.display = 'none';
+        document.getElementById('main-header').style.display = '';
+        // Match the Hosts header exactly: same DOM order, visibility and
+        // hidden utility actions while the Gamepad Test dialog is open.
+        ['settingsBtn', 'refreshHostsBtn', 'gamepadTestBtn',
+          'localAudioTestBtn', 'supportBtn'].forEach((id) => {
+          const button = document.getElementById(id);
+          if (!button) throw new Error('Missing Hosts header button: ' + id);
+          button.hidden = false;
+          button.style.display = '';
+        });
+        ['regenerateAppImagesBtn', 'restoreDefaultsBtn'].forEach((id) => {
+          const button = document.getElementById(id);
+          if (!button) throw new Error('Missing hidden Hosts header button: ' + id);
+          button.hidden = id === 'regenerateAppImagesBtn';
+          button.style.display = 'none';
+        });
+        document.getElementById('game-grid').style.display = 'none';
         // The platform probe was initialized before application scripts ran,
         // so attachListeners() can safely complete the normal UI setup even
         // though this fixture bypasses the launch-splash completion callback.
@@ -1566,6 +1583,20 @@ try {
         };
       }
       if (name === 'gamepad') {
+        const expectedVisibleButtons = [
+          'settingsBtn', 'refreshHostsBtn', 'gamepadTestBtn',
+          'localAudioTestBtn', 'supportBtn'
+        ];
+        const expectedHiddenButtons = ['regenerateAppImagesBtn', 'restoreDefaultsBtn'];
+        const visibleButtonsValid = expectedVisibleButtons.every((id) => {
+          const button = document.getElementById(id);
+          return !!button && !button.hidden && visible(button);
+        });
+        const hiddenButtonsValid = expectedHiddenButtons.every((id) => {
+          const button = document.getElementById(id);
+          return !!button && !visible(button);
+        });
+        const headerButtonsValid = visibleButtonsValid && hiddenButtonsValid;
         const dialog = document.getElementById('gamepadTestDialog');
         const svg = dialog && dialog.querySelector('#gamepadTestSvg');
         const activeButton = dialog && dialog.querySelector('#gamepadTestA.gamepad-test-active');
@@ -1575,10 +1606,13 @@ try {
           /L\s+\d/.test(arrow.getAttribute('d') || '');
         const valid = !!dialog && dialog.open && visible(dialog) &&
           psDiagram && !!activeButton && stickMoved;
-        return { ok: valid && summaryBarValid, detail: 'PlayStation controller dialog ' +
+        return { ok: valid && summaryBarValid && headerButtonsValid, detail: 'PlayStation controller dialog ' +
           (psDiagram ? 'present' : 'missing') + '; active face button ' +
           (activeButton ? 'shown' : 'missing') + '; diagonal left-stick indicator ' +
-          (stickMoved ? 'shown' : 'missing') + summaryDetail };
+          (stickMoved ? 'shown' : 'missing') + '; Hosts header buttons Settings/Rescan/Gamepad Test/Local Sound Test/Support ' +
+          (visibleButtonsValid ? 'visible' : 'incorrect') +
+          '; Regenerate Images/Restore Defaults ' + (hiddenButtonsValid ? 'hidden' : 'incorrect') +
+          summaryDetail };
       }
       const background = document.getElementById('screenshot-gameplay-background');
       const stats = document.getElementById('performance-stats');
