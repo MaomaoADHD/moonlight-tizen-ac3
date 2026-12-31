@@ -1361,7 +1361,7 @@ try {
         hdr: document.getElementById('summaryHdr')?.textContent.trim(),
         codec: document.getElementById('summaryCodec')?.textContent.trim(),
         audio: document.getElementById('summaryAudio')?.textContent.trim(),
-        dolby: document.getElementById('summaryDolby')?.textContent.trim(),
+        dolby: document.querySelector('#summaryDolby .config-summary-toggle-text')?.textContent.trim(),
         gameMode: document.getElementById('summaryGameMode')?.textContent.trim(),
         gameModeLabel: document.querySelector('[data-summary-id="summaryGameMode"] .config-summary-label')?.textContent.trim(),
         gameModeLabelKey: document.querySelector('[data-summary-id="summaryGameMode"] .config-summary-label')?.getAttribute('data-i18n')
