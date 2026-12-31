@@ -253,7 +253,7 @@ try {
           '  -webkit-animation-play-state: paused !important;',
           '  animation-play-state: paused !important;',
           '}'
-        ].join('\\n');
+        ].join(' ');
         document.head.appendChild(progressFreeze);
       });
       await page.waitForTimeout(1100);
