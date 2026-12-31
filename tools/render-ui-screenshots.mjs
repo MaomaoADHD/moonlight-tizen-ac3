@@ -58,7 +58,7 @@ const games = [
   },
   steamGame('Red Dead Redemption 2', 1174180),
   steamGame('Prince of Persia: The Forgotten Sands', 33320),
-  steamGame('Castlevania - Lords of Shadow UE', 234080),
+  steamGame('Castlevania: Lords of Shadow – Ultimate Edition', 234080),
   steamGame('Grand Theft Auto V', 271590),
   steamGame('Sekiro: Shadows Die Twice', 814380),
   steamGame('Hogwarts Legacy', 990080),
@@ -1007,7 +1007,7 @@ try {
         const titles = cards.map((card) => card.querySelector('.game-title')?.textContent.trim());
         const catalogueValid = firstTitle === 'Desktop' && fourthTitle === 'Retrobat' &&
           !titles.includes('Cyberpunk 2077') &&
-          ['Castlevania - Lords of Shadow UE', 'Prince of Persia The Forgotten Sands',
+          ['Castlevania: Lords of Shadow – Ultimate Edition', 'Prince of Persia: The Forgotten Sands',
             'Rise of the Tomb Raider', 'Sine Mora EX'].every((title) => titles.includes(title));
         return { ok: dimensionsValid && visibleCards.length >= 12 && active && catalogueValid,
           detail: cards.length + ' cards at production dimensions (215x275); ' +
