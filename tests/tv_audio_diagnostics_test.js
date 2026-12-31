@@ -174,6 +174,11 @@ function create(audioBackend, audioConfig, outputMode, options) {
   r=create('EMSS','71Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:8,opticalOutputSelected:true}});
   r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'WRONG');
+  r=create('EMSS','71Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{
+    avocAudioFormat:8,speakerSelection:0,opticalOutputSelected:false
+  }});
+  r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(r.api.getState(),'OK','7.1 must not be rejected when the selected route is not SPDIF');
   r=create('EMSS','51Surround','DOLBY',{engine:'ESPLUSPLAYER',nativePayload:{avocAudioFormat:8}});
   r.api.audioStarted('ESPLUSPLAYER'); r.runTimer(0); await Promise.resolve(); await Promise.resolve();
   assert.strictEqual(r.api.getState(),'OK','AUTO alone does not establish the active output format');
