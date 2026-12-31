@@ -21,16 +21,28 @@ for configuration in release debug; do
     exit 1
   fi
 done
-if strings "$tmp/libmoonlight_tv_audio_diagnostics-release.so" | grep -q 'tvSidNativeDiagnostics'; then
-  echo "Release native library must not contain TV SID debug instrumentation." >&2
+if grep -qE 'TV_SID_|tvSid(AudioOut|Optical|Native)' "$ROOT/tv-audio-diagnostics/native/tv_audio_diagnostics.c"; then
+  echo "Native diagnostics must not query TV_SID localization identifiers." >&2
   exit 1
 fi
-strings "$tmp/libmoonlight_tv_audio_diagnostics-debug.so" |
-  grep -q 'tvSidNativeDiagnostics'
-for field in dlopenOk dlsymOk returnCode rawValue accepted; do
-  grep -q "$field" "$ROOT/tv-audio-diagnostics/native/tv_audio_diagnostics.c"
-done
+grep -q 'optical_selected_json' "$ROOT/tv-audio-diagnostics/native/tv_audio_diagnostics.c"
+cat > "$tmp/route_selection_test.c" <<EOF
+#include "$ROOT/tv-audio-diagnostics/native/tv_audio_diagnostics.c"
+#include <assert.h>
+int main(void) {
+  assert(strcmp(optical_selected_json(1, 1), "true") == 0);
+  assert(strcmp(optical_selected_json(1, 0), "false") == 0);
+  assert(strcmp(optical_selected_json(1, 2), "false") == 0);
+  assert(strcmp(optical_selected_json(1, 12), "false") == 0);
+  assert(strcmp(optical_selected_json(1, 13), "null") == 0);
+  assert(strcmp(optical_selected_json(0, 1), "null") == 0);
+  return 0;
+}
+EOF
+cc -std=c99 -O2 -Wall -Wextra -Werror "$tmp/route_selection_test.c" \
+  -o "$tmp/route_selection_test" -ldl -pthread
+"$tmp/route_selection_test"
 package_script="$ROOT/scripts/package-hybrid-wgt.sh"
 grep -q 'DEBUG_DIAGNOSTICS=1 bash tv-audio-diagnostics/native/build.sh' "$package_script"
 grep -q 'DOTNET_BUILD_CONFIGURATION" == "Debug"' "$package_script"
-echo "PASS: native diagnostics compile in both configurations; TV SID tracing is absent from Release."
+echo "PASS: native diagnostics compile in both configurations; selected SPDIF route mapping and unknown-state handling pass."
