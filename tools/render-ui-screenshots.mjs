@@ -724,13 +724,86 @@ try {
         bar.style.margin = '0';
         bar.style.zIndex = '41';
         bar.style.display = 'flex';
+
+        // Capture geometry and computed styles without changing presentation.
+        // Comparing these measurements across scenarios identifies whether
+        // the apparent lower clipping comes from bar padding, content metrics,
+        // viewport geometry, or an unexpected transformed containing block.
+        const barStyle = getComputedStyle(bar);
+        const rect = (element) => {
+          const box = element.getBoundingClientRect();
+          return {
+            top: Number(box.top.toFixed(2)),
+            right: Number(box.right.toFixed(2)),
+            bottom: Number(box.bottom.toFixed(2)),
+            left: Number(box.left.toFixed(2)),
+            width: Number(box.width.toFixed(2)),
+            height: Number(box.height.toFixed(2))
+          };
+        };
+        const describeElement = (element) => {
+          const style = getComputedStyle(element);
+          return {
+            className: typeof element.className === 'string' ? element.className : element.tagName,
+            text: (element.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 100),
+            rect: rect(element),
+            paddingTop: style.paddingTop,
+            paddingBottom: style.paddingBottom,
+            marginTop: style.marginTop,
+            marginBottom: style.marginBottom,
+            fontSize: style.fontSize,
+            lineHeight: style.lineHeight,
+            display: style.display,
+            transform: style.transform
+          };
+        };
+        const items = Array.from(bar.querySelectorAll('.config-summary-item'));
+        const contentBottom = items.reduce((bottom, item) =>
+          Math.max(bottom, item.getBoundingClientRect().bottom), bar.getBoundingClientRect().top);
+        const geometry = {
+          viewport: {
+            innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
+            documentClientWidth: document.documentElement.clientWidth,
+            documentClientHeight: document.documentElement.clientHeight,
+            bodyRect: rect(document.body),
+            mainContentRect: document.getElementById('main-content')
+              ? rect(document.getElementById('main-content')) : null
+          },
+          bar: {
+            rect: rect(bar),
+            offsetHeight: bar.offsetHeight,
+            clientHeight: bar.clientHeight,
+            scrollHeight: bar.scrollHeight,
+            boxSizing: barStyle.boxSizing,
+            position: barStyle.position,
+            top: barStyle.top,
+            bottom: barStyle.bottom,
+            paddingTop: barStyle.paddingTop,
+            paddingBottom: barStyle.paddingBottom,
+            borderTopWidth: barStyle.borderTopWidth,
+            borderBottomWidth: barStyle.borderBottomWidth,
+            lineHeight: barStyle.lineHeight,
+            alignItems: barStyle.alignItems,
+            transform: barStyle.transform,
+            contentBottomGap: Number((bar.getBoundingClientRect().bottom - contentBottom).toFixed(2)),
+            viewportBottomGap: Number((window.innerHeight - bar.getBoundingClientRect().bottom).toFixed(2))
+          },
+          items: items.map((item) => ({
+            ...describeElement(item),
+            children: Array.from(item.children).map(describeElement)
+          }))
+        };
         return {
           exists: true,
           position: bar.classList.contains('config-summary-bottom') ? 'bottom' : 'other',
-          display: getComputedStyle(bar).display,
-          bottom: getComputedStyle(bar).bottom
+          display: barStyle.display,
+          bottom: barStyle.bottom,
+          geometry
         };
       }, name);
+      console.log('Configuration summary geometry (' + name + '): ' +
+        JSON.stringify(summarySetup.geometry));
       if (!summarySetup.exists || summarySetup.position !== 'bottom' ||
           summarySetup.display !== 'flex') {
         throw new Error('Could not prepare the production configuration summary bar: ' +
