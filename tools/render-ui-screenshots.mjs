@@ -15,7 +15,7 @@
  *   node tools/render-ui-screenshots.mjs --scenario apps --theme original
  *   node tools/render-ui-screenshots.mjs --output /tmp/moonlight-shots
  *
- * Scenarios: all, settings, hosts, stream, stream-menu, stream-transition, apps, audio, gamepad.
+ * Scenarios: all, settings, hosts, stream, stream-menu, stream-transition, apps, apps2, audio, gamepad.
  */
 import { chromium } from 'playwright';
 import { resolve } from 'node:path';
@@ -1530,7 +1530,7 @@ try {
             '; Black & Orange focused without selection ' +
             (blackOrangeFocused && blackOrangeNotSelected ? 'yes' : 'no') };
       }
-      if (name === 'hosts' || name === 'apps' || name === 'audio' || name === 'gamepad') {
+      if (name === 'hosts' || name === 'apps' || name === 'apps2' || name === 'audio' || name === 'gamepad') {
         const wave = document.querySelector('#main-content > .ambient-wave-wrapper');
         const waveCanvas = wave && wave.querySelector('canvas.ambient-wave-webgl');
         const waveRect = wave && wave.getBoundingClientRect();
