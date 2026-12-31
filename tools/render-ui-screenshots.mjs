@@ -78,8 +78,7 @@ const games = [
 }));
 
 const gameplayImage =
-  'https://cdn.cloudflare.steamstatic.com/steam/apps/1091500/' +
-  'ss_0002f18563d313bdd1d82c725d411408ebf762b0.1920x1080.jpg?t=1695308476';
+  'https://cdn.mos.cms.futurecdn.net/svbGAeLJbFtivVbjYfXqrK.jpg';
 
 const browser = await chromium.launch({ headless: true });
 try {
@@ -386,79 +385,262 @@ try {
         layer.style.inset = '0';
         layer.style.zIndex = '30';
         layer.style.pointerEvents = 'none';
+
         const stats = document.getElementById('performance-stats');
         stats.replaceChildren();
         stats.style.display = 'block';
-        // Let the application's own #performance-stats rules determine the
-        // overlay position, typography, spacing and transparent background.
+        stats.style.width = '560px';
+        stats.style.maxWidth = 'calc(100vw - 20px)';
 
+        // Mirror the production indicator definitions and order in messages.js.
+        const pillDefinitions = [
+          ['emss', 'EMSS'], ['wmp', 'WMP nat.'], ['h264', 'H264'], ['hevc', 'HEVC'],
+          ['av1', 'AV1'], ['hdr', 'HDR'], ['opus', 'OPUS'], ['dd', 'DD'],
+          ['ddplus', 'DD+'], ['pcm', 'PCM'], ['harddec', 'Hard dec.'], ['softdec', 'Soft dec.'],
+          ['stereo', 'Stereo'], ['51', '5.1'], ['71', '7.1'], ['wifi', 'WiFi'],
+          ['eth', 'Eth.'], ['game', 'Game']
+        ];
+        const activePills = new Set(['wmp', 'hevc', 'hdr', 'ddplus', 'harddec', '51', 'eth', 'game']);
         const pills = document.createElement('div');
         pills.className = 'performance-stats-pills';
-        [
-          ['HEVC', true], ['HDR', true], ['E-AC-3', true], ['5.1', true],
-          ['HW DEC', true], ['FEC', false]
-        ].forEach(([label, active]) => {
+        pills.setAttribute('aria-label', 'Stream feature indicators');
+        pillDefinitions.forEach(([id, label]) => {
           const pill = document.createElement('span');
-          pill.className = 'performance-stats-pill' + (active ? ' is-active' : '');
+          pill.className = 'performance-stats-pill';
+          pill.dataset.pill = id;
           pill.textContent = label;
+          if (activePills.has(id)) pill.classList.add('is-active');
           pills.appendChild(pill);
         });
         stats.appendChild(pills);
 
+        const slowOpus = document.createElement('div');
+        slowOpus.className = 'performance-stats-slow-opus';
+        slowOpus.textContent = 'SLOW OPUS ACTIVE';
+        slowOpus.style.display = 'none';
+        stats.appendChild(slowOpus);
+
+        const engine = document.createElement('div');
+        engine.className = 'performance-stats-row performance-stats-engine';
+        const engineLabel = document.createElement('span');
+        engineLabel.className = 'performance-stats-label';
+        engineLabel.textContent = 'Motor:';
+        const engineValue = document.createElement('span');
+        engineValue.className = 'performance-stats-value';
+        engineValue.textContent = 'Native';
+        engine.append(engineLabel, engineValue);
+        stats.appendChild(engine);
+
         const text = document.createElement('div');
         text.className = 'performance-stats-text';
-        const rows = [
-          ['Streaming engine:', 'ESPlusPlayer'],
-          ['Resolution:', '2560 × 1440 (1440p) @ 60 FPS'],
-          ['Video stream:', 'HEVC (Main10), HDR10'],
-          ['Audio stream:', 'E-AC-3 (5.1, 6 channels, 768 kbps) [Hardware]'],
-          ['Network:', 'Ethernet · 1 Gbps'],
-          ['Bitrate:', '48.0 Mbps'],
-          ['Incoming frame rate:', '60 FPS'],
-          ['Average network latency:', '4.8 ms'],
-          ['Average decoding time:', '2.1 ms'],
-          ['Frames dropped by network:', '0 (0.00%)'],
-          ['Frames dropped by decoder:', '0 (0.00%)']
+        const rowData = [
+          ['videoStream', 'Video stream:', '2560x1440 (Codec: HEVC Main 10 L5.0)', 'video'],
+          ['audioStream', 'Audio stream:', 'E-AC-3', 'audio'],
+          ['videoFps', 'Video FPS:', '60.00', 'other'],
+          ['audioBitrate', 'Audio bitrate:', '768 kbps', 'other'],
+          ['audioFec', 'Audio FEC:', '0 recovered · 0 failed · 0 out-of-order', 'fec'],
+          ['frameRates', 'Frame rates:', '60.00 Recv | 60.00 Dec | 60.00 Accepted', 'other'],
+          ['incomingBitrate', 'Incoming bitrate from network:', '48.00 Mbps', 'other'],
+          ['framesMissing', 'Frames missing from stream:', '0.00%', 'other'],
+          ['networkLatency', 'Average network latency:', '5 ms (variance: 2 ms)', 'other'],
+          ['decodingTime', 'Average processing time:', '2.10 ms', 'other'],
+          ['frameQueueDelay', 'Average frame queue delay:', '1.40 ms', 'other'],
+          ['rendererSubmitTime', 'Average renderer submit time:', '0.60 ms', 'other'],
+          ['captureTiming', 'Host-client latency:', '1.20 ms', 'other']
         ];
-        rows.forEach(([label, value]) => {
+        rowData.forEach(([id, label, value, kind]) => {
+          const separator = document.createElement('div');
+          separator.className = 'performance-stats-separator';
+          separator.setAttribute('aria-hidden', 'true');
+          separator.style.display = id === 'framesMissing' ? '' : 'none';
+          text.appendChild(separator);
+
           const row = document.createElement('div');
           row.className = 'performance-stats-row';
+          row.dataset.row = id;
+          if (kind === 'fec') row.classList.add('performance-stats-audio-fec', 'performance-stats-audio-fec--normal');
+
           const labelNode = document.createElement('span');
           labelNode.className = 'performance-stats-label';
-          labelNode.textContent = label + ' ';
+          labelNode.textContent = label;
           const valueNode = document.createElement('span');
           valueNode.className = 'performance-stats-value';
-          valueNode.textContent = value;
+
+          if (kind === 'video') {
+            valueNode.appendChild(document.createTextNode(value + ' '));
+            const hdr = document.createElement('span');
+            hdr.className = 'performance-stats-hdr-rainbow';
+            hdr.textContent = 'HDR';
+            valueNode.appendChild(hdr);
+          } else if (kind === 'audio') {
+            valueNode.appendChild(document.createTextNode(value + ' '));
+            const mode = document.createElement('span');
+            mode.className = 'performance-stats-audio-mode-group';
+            mode.appendChild(document.createTextNode('['));
+            const icon = document.createElement('i');
+            icon.className = 'material-icons performance-stats-audio-mode-icon performance-stats-audio-mode-icon--hardware';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = 'check_circle';
+            mode.appendChild(icon);
+            mode.appendChild(document.createTextNode(' Hardware] (5.1, 6 channels)'));
+            valueNode.appendChild(mode);
+          } else {
+            valueNode.textContent = value;
+          }
           row.append(labelNode, valueNode);
           text.appendChild(row);
         });
         stats.appendChild(text);
 
-        const graph = document.createElement('canvas');
-        graph.id = 'performance-stats-graph';
-        graph.width = 560;
-        graph.height = 116;
-        graph.style.cssText = 'display:block;width:100%;height:116px;margin-top:16px;';
-        stats.appendChild(graph);
-        const ctx = graph.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = 'rgba(255,255,255,.05)';
-          ctx.fillRect(0, 0, graph.width, graph.height);
-          ctx.strokeStyle = 'rgba(255,255,255,.14)';
-          ctx.lineWidth = 1;
-          for (let y = 20; y < graph.height; y += 24) {
-            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(graph.width, y); ctx.stroke();
+        function makeGraph(id, ariaLabel, height, title, series) {
+          const canvas = document.createElement('canvas');
+          canvas.id = id;
+          canvas.setAttribute('role', 'img');
+          canvas.setAttribute('aria-label', ariaLabel);
+          canvas.width = 520;
+          canvas.height = height;
+          canvas.style.display = 'block';
+          canvas.style.width = '0px';
+          canvas.style.minWidth = '100%';
+          canvas.style.height = height + 'px';
+          canvas.style.marginTop = '16px';
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.font = '12px sans-serif';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = 'rgba(255,255,255,0.95)';
+            ctx.fillText(title, 4, 10);
+            const top = 29;
+            const bottom = height - 8;
+            ctx.strokeStyle = 'rgba(255,255,255,0.20)';
+            ctx.lineWidth = 1;
+            [top, (top + bottom) / 2, bottom].forEach((y) => {
+              ctx.beginPath(); ctx.moveTo(34, y); ctx.lineTo(516, y); ctx.stroke();
+            });
+            ctx.font = '10px sans-serif';
+            ctx.fillStyle = 'rgba(255,255,255,0.82)';
+            ctx.fillText('20', 7, top);
+            ctx.fillText('10', 7, (top + bottom) / 2);
+            ctx.fillText('0', 13, bottom);
+            series.forEach((item, index) => {
+              ctx.strokeStyle = item.color;
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              for (let x = 0; x <= 480; x += 5) {
+                const wave = Math.sin((x + index * 17) / (19 + index * 5)) * (2 + index);
+                const y = bottom - (item.base + wave) / 25 * (bottom - top);
+                if (x === 0) ctx.moveTo(34 + x, y);
+                else ctx.lineTo(34 + x, y);
+              }
+              ctx.stroke();
+              ctx.fillStyle = item.color;
+              ctx.fillRect(40 + index * 125, 18, 8, 8);
+              ctx.fillStyle = 'rgba(255,255,255,0.92)';
+              ctx.fillText(item.label, 52 + index * 125, 22);
+            });
           }
-          ctx.strokeStyle = '#35c879';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          for (let x = 0; x < graph.width; x += 8) {
-            const y = 48 + Math.sin(x / 28) * 7 + Math.sin(x / 9) * 2 +
-              (x > 310 && x < 340 ? 8 : 0);
-            if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-          }
-          ctx.stroke();
+          return canvas;
         }
+
+        function makeGauge(id, label, value) {
+          const item = document.createElement('div');
+          item.className = 'performance-stats-hardware-gauge';
+          item.dataset.metric = id;
+          const canvas = document.createElement('canvas');
+          canvas.className = 'performance-stats-hardware-gauge-canvas';
+          canvas.width = 96;
+          canvas.height = 56;
+          canvas.setAttribute('role', 'img');
+          canvas.setAttribute('aria-label', label);
+          const number = document.createElement('div');
+          number.className = 'performance-stats-hardware-gauge-value';
+          number.textContent = value + '%';
+          const caption = document.createElement('div');
+          caption.className = 'performance-stats-hardware-gauge-label';
+          caption.textContent = label;
+          item.append(canvas, number, caption);
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            const percent = Math.max(0, Math.min(100, value));
+            const color = percent >= 90 ? '#ff4d4f' : percent >= 70 ? '#f2cc45' : '#35c879';
+            ctx.lineWidth = 14;
+            ctx.lineCap = 'butt';
+            ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+            ctx.beginPath(); ctx.arc(48, 47, 34, Math.PI, Math.PI * 2, false); ctx.stroke();
+            if (percent > 0) {
+              ctx.strokeStyle = color;
+              ctx.beginPath();
+              ctx.arc(48, 47, 34, Math.PI, Math.PI + Math.PI * percent / 100, false);
+              ctx.stroke();
+            }
+          }
+          return item;
+        }
+
+        // Match the production DOM order: capture-timing graph, host gauges,
+        // network graph, host-processing graph, then encryption status.
+        const captureGraph = makeGraph(
+          'performance-stats-capture-graph', 'Host-client latency', 80,
+          'Host-client latency', [{ label: 'Capture timing', color: '#35c879', base: 6 }]
+        );
+        captureGraph.style.border = '1px solid rgba(53, 200, 121, 0.20)';
+        stats.appendChild(captureGraph);
+
+        const hardware = document.createElement('div');
+        hardware.id = 'performance-stats-hardware-metrics';
+        hardware.className = 'performance-stats-hardware-metrics';
+        const hardwareTitle = document.createElement('div');
+        hardwareTitle.className = 'performance-stats-hardware-metrics-title';
+        hardwareTitle.textContent = 'Current host usage status - NVIDIA GeForce RTX 4080 (67º)';
+        const gauges = document.createElement('div');
+        gauges.className = 'performance-stats-hardware-gauges';
+        gauges.append(
+          makeGauge('cpu', 'CPU Usage', 38),
+          makeGauge('gpu', 'GPU Usage', 72),
+          makeGauge('encoder', 'Encoder usage', 24),
+          makeGauge('vram', 'VRAM Usage', 61)
+        );
+        hardware.append(hardwareTitle, gauges);
+        stats.appendChild(hardware);
+
+        stats.appendChild(makeGraph(
+          'performance-stats-graph', 'Network latency (RTT, ms)', 160,
+          'Network latency (RTT, ms)', [
+            { label: '<5 ms', color: '#35c879', base: 5 },
+            { label: '5–9 ms', color: '#f2cc45', base: 8 }
+          ]
+        ));
+        stats.appendChild(makeGraph(
+          'performance-stats-host-graph', 'Host processing latency (ms)', 160,
+          'Host processing latency (ms)', [
+            { label: 'CPU', color: '#35c879', base: 7 },
+            { label: 'GPU', color: '#f2cc45', base: 10 },
+            { label: 'Encoder', color: '#69a9ff', base: 6 }
+          ]
+        ));
+
+        const encryptionSlot = document.createElement('div');
+        encryptionSlot.className = 'performance-stats-encryption-slot';
+        encryptionSlot.style.height = '1.3em';
+        encryptionSlot.style.minHeight = '1.3em';
+        encryptionSlot.style.marginTop = '12px';
+        encryptionSlot.style.overflow = 'hidden';
+        const encryption = document.createElement('div');
+        encryption.id = 'performanceStatsEncryptionStatus';
+        encryption.className = 'stream-encryption-status performance-stats-encryption-status';
+        encryption.setAttribute('aria-live', 'polite');
+        const lock = document.createElement('i');
+        lock.id = 'performanceStatsEncryptionIcon';
+        lock.className = 'stream-encryption-icon material-icons';
+        lock.setAttribute('aria-hidden', 'true');
+        lock.textContent = 'lock';
+        const encryptionText = document.createElement('span');
+        encryptionText.id = 'performanceStatsEncryptionMessage';
+        encryptionText.textContent = 'Encrypted connection';
+        encryption.append(lock, encryptionText);
+        encryptionSlot.appendChild(encryption);
+        stats.appendChild(encryptionSlot);
       }, { gameplayImage });
     }
 
@@ -542,9 +724,22 @@ try {
       }
       const background = document.getElementById('screenshot-gameplay-background');
       const stats = document.getElementById('performance-stats');
-      return { ok: visible(background) && visible(stats) &&
-        stats.querySelectorAll('.performance-stats-row').length >= 8,
-        detail: 'gameplay background and populated statistics overlay visible' };
+      const pills = stats.querySelectorAll('.performance-stats-pill');
+      const gauges = stats.querySelectorAll('.performance-stats-hardware-gauge');
+      const graphs = ['#performance-stats-capture-graph', '#performance-stats-graph',
+        '#performance-stats-host-graph'];
+      const graphSetValid = graphs.every((selector) => visible(stats.querySelector(selector)));
+      const codecRows = Array.from(stats.querySelectorAll('.performance-stats-row')).map((row) => row.textContent).join(' ');
+      const complete = pills.length === 18 && gauges.length === 4 &&
+        stats.querySelectorAll('.performance-stats-row').length === 14 &&
+        graphSetValid && /HEVC/.test(codecRows) && /E-AC-3/.test(codecRows) &&
+        !!stats.querySelector('.performance-stats-hdr-rainbow') &&
+        stats.querySelector('.performance-stats-pill[data-pill="hdr"].is-active') &&
+        stats.querySelector('.performance-stats-pill[data-pill="ddplus"].is-active');
+      return { ok: visible(background) && visible(stats) && complete,
+        detail: pills.length + ' pills, ' + gauges.length + ' host gauges, ' +
+          (graphSetValid ? 'three graphs' : 'missing graphs') +
+          '; HEVC/HDR/E-AC-3 markers ' + (complete ? 'present' : 'incomplete') };
     }, name);
     if (!validation.ok) {
       throw new Error('Screenshot scenario "' + name + '" did not meet its visual checks: ' + validation.detail);
