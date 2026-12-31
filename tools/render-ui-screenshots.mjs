@@ -432,6 +432,11 @@ try {
             dialog.showModal();
           }
           document.getElementById('localAudioTestStop').disabled = true;
+          const playButton = document.getElementById('localAudioTestPlay');
+          // Match the production dialog's default navigation selection: Play is
+          // the active control when the local sound-test dialog opens.
+          if (typeof window.mark === 'function') window.mark(playButton);
+          if (typeof window.focusElement === 'function') window.focusElement(playButton);
         }
       }, { games, showDialog: name === 'audio' });
     }
@@ -1096,7 +1101,12 @@ try {
       }
       if (name === 'audio') {
         const dialog = document.getElementById('localAudioTestDialog');
-        return { ok: !!dialog && dialog.open && visible(dialog), detail: 'local sound test dialog open' };
+        const playButton = document.getElementById('localAudioTestPlay');
+        const playFocused = !!playButton && playButton.classList.contains('hovered') &&
+          document.activeElement === playButton;
+        return { ok: !!dialog && dialog.open && visible(dialog) && playFocused,
+          detail: 'local sound test dialog open; Play focused and highlighted ' +
+            (playFocused ? 'yes' : 'no') };
       }
       if (name === 'gamepad') {
         const dialog = document.getElementById('gamepadTestDialog');
