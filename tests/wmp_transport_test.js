@@ -1509,6 +1509,7 @@ vm.runInNewContext(source, transportContext);
     mouseEmulation: true,
     mouseEmulationStick: 'right',
     selectHoldStreamMenu: true,
+    guideCombo: true,
     audioConfig: '51Surround',
     opticalOutputEnabled: true,
     videoCodec: 'H264',
@@ -1677,6 +1678,33 @@ vm.runInNewContext(source, transportContext);
     pendingMessages.filter(message => message.command === 'toggle_stats').length,
     statsRequestsBeforeUnreservedCombos,
     'the undocumented gamepad statistics combination must not be intercepted');
+
+  // X + Y + LB + RB must hold Guide, hide its own buttons and leave the other controls alone.
+  assert.strictEqual(startMessage.arg_guideCombo, undefined,
+    'the Guide combination must remain a WebApp-side setting, not extend the native service protocol');
+  const lastGamepadState = () => gamepadStateMessages()[gamepadStateMessages().length - 1];
+  const sendButtons = (pressed, axes) => {
+    const buttons = nativeNeutralButtons.slice();
+    pressed.forEach(button => { buttons[button] = 1; });
+    window.dispatchEvent({
+      type: 'esplusgamepadstate',
+      detail: {gamepadIndex: 0, buttons: buttons, axes: axes || [0, 0, 0, 0]}
+    });
+  };
+  sendButtons([2, 3, 4]);
+  assert.strictEqual(Number(lastGamepadState().arg_buttons), 0x4000 | 0x8000 | 0x0100,
+    'an incomplete Guide combination must reach the host unchanged');
+  sendButtons([2, 3, 4, 5], [0, 0, 0.9, 0]);
+  assert.strictEqual(Number(lastGamepadState().arg_buttons), 0x0400,
+    'the whole combination must be replaced by Guide');
+  assert.strictEqual(Number(lastGamepadState().arg_rsX), Math.round(0.9 * 32767),
+    'the sticks must keep working while Guide is held');
+  sendButtons([0, 2, 3, 4, 5]);
+  assert.strictEqual(Number(lastGamepadState().arg_buttons), 0x0400 | 0x1000,
+    'another button must reach the host together with Guide');
+  sendButtons([]);
+  assert.strictEqual(Number(lastGamepadState().arg_buttons), 0,
+    'releasing the combination must release Guide');
 
   // Native Select long-press must open the existing stream menu.
   window.dispatchEvent({

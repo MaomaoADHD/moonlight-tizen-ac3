@@ -2146,7 +2146,7 @@ const Views = {
     },
   },
   InputSettings: {
-    view: new ListView(() => ['rumbleFeedbackBtn','mouseEmulationBtn','selectMouseEmulationStick','selectHoldStreamMenuBtn','flipABfaceButtonsBtn','flipXYfaceButtonsBtn','selectLeftStickDeadzone','selectRightStickDeadzone']),
+    view: new ListView(() => ['rumbleFeedbackBtn','mouseEmulationBtn','selectMouseEmulationStick','selectHoldStreamMenuBtn','guideComboBtn','flipABfaceButtonsBtn','flipXYfaceButtonsBtn','selectLeftStickDeadzone','selectRightStickDeadzone']),
     up: function() { this.view.prevOption(); focusElement(this.view.current()); },
     down: function() { this.view.nextOption(); focusElement(this.view.current()); },
     left: function() {},

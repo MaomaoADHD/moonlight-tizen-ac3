@@ -1984,6 +1984,10 @@
   var mouseEmulationEnabled = false;
   var mouseEmulationStick = 'right';
   var selectHoldStreamMenuEnabled = false;
+  var guideComboEnabled = false;
+  // X + Y + LB + RB, for controllers whose Home button never reaches the app.
+  var GUIDE_COMBO_FLAGS = 0x4000 | 0x8000 | 0x0100 | 0x0200;
+  var GUIDE_FLAG = 0x0400;
   var mouseEmulationActive = false;
   var mouseEmulationOwner = null;
   var mouseEmulationTimer = null;
@@ -2312,7 +2316,7 @@
     lastSentGamepadTriggers[index] = undefined;
     if (browserGamepadInputActive() && !streamMenuInputBlocked) {
       sendGamepadArrival(index, nativeGamepadMask, controllerType(detail.id),
-        supportedButtons(Number(detail.buttonCount) || 0),
+        supportedButtons(Number(detail.buttonCount) || 0) | (guideComboEnabled ? GUIDE_FLAG : 0),
         Number(detail.buttonCount) > 7 ? 1 : 0);
     }
   }
@@ -2370,6 +2374,12 @@
     if (gamepadNeutralRequired[index]) {
       if (!isNeutralGamepadState(flags, buttons, normalizedAxes)) return;
       delete gamepadNeutralRequired[index];
+    }
+
+    // Hold Guide for as long as the whole combination is held. Its own buttons are
+    // hidden from the host; the sticks, triggers and other buttons keep working.
+    if (guideComboEnabled && (flags & GUIDE_COMBO_FLAGS) === GUIDE_COMBO_FLAGS) {
+      flags = (flags & ~GUIDE_COMBO_FLAGS) | GUIDE_FLAG;
     }
 
     var dz=typeof global.getGamepadDeadzoneSettings==='function'?global.getGamepadDeadzoneSettings():{left:0,right:0};
@@ -3047,6 +3057,7 @@
       mouseEmulationEnabled = parameters && parameters.mouseEmulation === true;
       mouseEmulationStick = parameters && parameters.mouseEmulationStick === 'left' ? 'left' : 'right';
       selectHoldStreamMenuEnabled = parameters && parameters.selectHoldStreamMenu === true;
+      guideComboEnabled = parameters && parameters.guideCombo === true;
       mouseEmulationActive = false;
       mouseEmulationOwner = null;
       mouseButtonsState = {left: false, middle: false, right: false};
@@ -3056,6 +3067,7 @@
           if (key !== 'mouseEmulationStick') requestParameters[key] = parameters[key];
         });
       }
+      delete requestParameters.guideCombo; // applied here, before the state reaches the service
       requestParameters.debugMode = global.DEBUG_MODE === true;
       requestParameters.sessionId = Number(parameters && parameters.sessionId) || (fallbackStatsSessionId = fallbackStatsSessionId >= 2147483646 ? 1 : fallbackStatsSessionId + 1);
       // Every WMP stream must remain alive after its worker terminates so the

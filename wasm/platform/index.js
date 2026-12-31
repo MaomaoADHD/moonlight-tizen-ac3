@@ -1407,6 +1407,7 @@ function attachListeners() {
   $('.mouseEmulationStickMenu li').on('click', saveMouseEmulationStick);
   $('#leftStickDeadzoneSlider, #rightStickDeadzoneSlider').on('input', saveGamepadDeadzone);
   $('#selectHoldStreamMenuSwitch').on('click', saveSelectHoldStreamMenu);
+  $('#guideComboSwitch').on('click', saveGuideCombo);
   $('#flipABfaceButtonsSwitch').on('click', saveFlipABfaceButtons);
   $('#flipXYfaceButtonsSwitch').on('click', saveFlipXYfaceButtons);
   $('.audioBackendMenu li').on('click', saveAudioPlaybackMode);
@@ -8875,7 +8876,7 @@ function startGame(host, appID, appDetails, startupContext) {
             streamSettings.audioPlaybackMode || 'EMSS_OPUS_HARDWARE',
             hostUsageStats,
             streamSettings.leftStickDeadzone, streamSettings.rightStickDeadzone, videoSync,
-            streamSettings.legacyMode, streamSettings.videoWindowPriority
+            streamSettings.legacyMode, streamSettings.videoWindowPriority, streamSettings.guideCombo
           ]);
         }, async function(failedResumeApp) {
           await abortPreparedNativeService();
@@ -8959,7 +8960,7 @@ function startGame(host, appID, appDetails, startupContext) {
           streamSettings.audioPlaybackMode || 'EMSS_OPUS_HARDWARE',
           hostUsageStats,
           streamSettings.leftStickDeadzone, streamSettings.rightStickDeadzone, videoSync,
-          streamSettings.legacyMode, streamSettings.videoWindowPriority
+          streamSettings.legacyMode, streamSettings.videoWindowPriority, streamSettings.guideCombo
         ]);
       }, async function(failedLaunchApp) {
         await abortPreparedNativeService();
@@ -11399,6 +11400,14 @@ function saveSelectHoldStreamMenu() {
   }, 100);
 }
 
+function saveGuideCombo() {
+  setTimeout(() => {
+    const enabled = $('#guideComboSwitch').prop('checked');
+    console.log('%c[index.js, saveGuideCombo]', 'color: green;', 'Saving Guide combination state: ' + enabled);
+    storeData('guideCombo', enabled, null);
+  }, 100);
+}
+
 function saveFlipABfaceButtons() {
   setTimeout(() => {
     const chosenFlipABfaceButtons = $('#flipABfaceButtonsSwitch').prop('checked');
@@ -12298,6 +12307,10 @@ function restoreDefaultsSettingsValues() {
   document.querySelector('#selectHoldStreamMenuBtn').MaterialSwitch.on();
   storeData('selectHoldStreamMenu', defaultSelectHoldStreamMenu, null);
 
+  const defaultGuideCombo = false;
+  document.querySelector('#guideComboBtn').MaterialSwitch.off();
+  storeData('guideCombo', defaultGuideCombo, null);
+
   const defaultStreamTransitionBackground = true;
   streamTransitionBackgroundEnabled = defaultStreamTransitionBackground;
   document.querySelector('#streamTransitionBackgroundBtn').MaterialSwitch.on();
@@ -13027,7 +13040,7 @@ var configSummaryRevision = 0;
 // This list only controls configuration-summary refreshes; it is not a preference-loading list.
 var CONFIG_SUMMARY_PREFERENCE_KEYS = [
   'resolution', 'frameRate', 'bitrate', 'framePacing', 'optimizeGames',
-  'rumbleFeedback', 'mouseEmulation', 'mouseEmulationStick', 'selectHoldStreamMenu', 'flipABfaceButtons',
+  'rumbleFeedback', 'mouseEmulation', 'mouseEmulationStick', 'selectHoldStreamMenu', 'guideCombo', 'flipABfaceButtons',
   'flipXYfaceButtons', 'audioPlaybackMode', 'audioConfig', 'ac3AudioMode', 'audioSync',
   'audioJitter', 'playHostAudio', 'decryptHostAudio', 'videoCodec',
   'hdrMode', 'fullRange', 'gameMode', 'legacyMode', 'disableWarnings', 'performanceStats', 'hostUsageStats',
@@ -13099,7 +13112,7 @@ function readStreamingSettingsSnapshot() {
       framePacing: true, optimizeGames: true, rumbleFeedback: true,
       mouseEmulation: false, mouseEmulationStick: 'right',
       leftStickDeadzone: 0, rightStickDeadzone: 0,
-      selectHoldStreamMenu: true, flipABfaceButtons: false,
+      selectHoldStreamMenu: true, guideCombo: false, flipABfaceButtons: false,
       flipXYfaceButtons: false, audioPlaybackMode: 'EMSS_OPUS_HARDWARE', audioConfig: 'Stereo',
       ac3AudioMode: false, audioSync: false, audioJitter: 100,
       playHostAudio: false, decryptHostAudio: false, videoCodec: 'H264',
@@ -13210,6 +13223,7 @@ function readStreamingSettingsSnapshot() {
       leftStickDeadzone: values.leftStickDeadzone,
       rightStickDeadzone: values.rightStickDeadzone,
       selectHoldStreamMenu: boolValue(values.selectHoldStreamMenu, true) ? 1 : 0,
+      guideCombo: boolValue(values.guideCombo, false) ? 1 : 0,
       flipABfaceButtons: boolValue(values.flipABfaceButtons, false) ? 1 : 0,
       flipXYfaceButtons: boolValue(values.flipXYfaceButtons, false) ? 1 : 0,
       dolbyEnabled: ac3Enabled,
@@ -13562,6 +13576,15 @@ function loadUserDataCb() {
       document.querySelector('#selectHoldStreamMenuBtn').MaterialSwitch.on();
     } else {
       document.querySelector('#selectHoldStreamMenuBtn').MaterialSwitch.off();
+    }
+  });
+
+  console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored Guide combination preferences.');
+  getData('guideCombo', function(previousValue) {
+    if (previousValue.guideCombo === true) {
+      document.querySelector('#guideComboBtn').MaterialSwitch.on();
+    } else {
+      document.querySelector('#guideComboBtn').MaterialSwitch.off();
     }
   });
 

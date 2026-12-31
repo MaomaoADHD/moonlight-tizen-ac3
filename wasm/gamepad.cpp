@@ -132,6 +132,10 @@ std::atomic<bool> streamMenuInputBlocked{false};
 // Bitmask for gamepad combo buttons to stop the streaming session
 const short STOP_STREAM_BUTTONS = BACK_FLAG | PLAY_FLAG | LB_FLAG | RB_FLAG;
 
+// Bitmask for gamepad combo buttons that hold Guide, for controllers whose Home
+// button never reaches the app
+const int GUIDE_COMBO_BUTTONS = X_FLAG | Y_FLAG | LB_FLAG | RB_FLAG;
+
 // Bitmask for gamepad combo buttons to toggle the performance stats overlay
 
 // Flag for gamepad to track controller rumble state
@@ -151,6 +155,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE int resetGamepadMouseEmulation() {
   return wasActive ? 1 : 0;
 }
 bool selectHoldStreamMenuSwitch = false;
+// Flag for gamepad to track the Guide combination state
+bool guideComboSwitch = false;
 std::map<int, std::chrono::steady_clock::time_point> selectPressTimes;
 std::map<int, bool> selectMenuTriggered;
 std::map<int, bool> selectButtonConsumed;
@@ -296,7 +302,7 @@ static int GetButtonFlags(const EmscriptenGamepadEvent& gamepad) {
 }
 
 // Function to handle the gamepad input state
-void MoonlightInstance::HandleGamepadInputState(bool rumbleFeedback, bool mouseEmulation, bool mouseEmulationUseLeftStickSetting, bool selectHoldStreamMenu, bool flipABfaceButtons, bool flipXYfaceButtons, int leftDeadzonePercent, int rightDeadzonePercent) {
+void MoonlightInstance::HandleGamepadInputState(bool rumbleFeedback, bool mouseEmulation, bool mouseEmulationUseLeftStickSetting, bool selectHoldStreamMenu, bool flipABfaceButtons, bool flipXYfaceButtons, int leftDeadzonePercent, int rightDeadzonePercent, bool guideCombo) {
   controllerTracker.reset();
   selectPressTimes.clear();
   selectMenuTriggered.clear();
@@ -306,6 +312,7 @@ void MoonlightInstance::HandleGamepadInputState(bool rumbleFeedback, bool mouseE
   mouseEmulationSwitch = mouseEmulation;
   mouseEmulationUseLeftStick = mouseEmulationUseLeftStickSetting;
   selectHoldStreamMenuSwitch = selectHoldStreamMenu;
+  guideComboSwitch = guideCombo;
   flipABfaceButtonsSwitch = flipABfaceButtons;
   flipXYfaceButtonsSwitch = flipXYfaceButtons;
   leftStickDeadzone=std::max(0,std::min(50,leftDeadzonePercent))/100.0f;
@@ -372,7 +379,8 @@ void MoonlightInstance::PollGamepads() {
     const auto& gamepad = events[i];
     const auto type = gamepad_identity::controllerType(samples[i].id);
     const auto buttons = gamepad_identity::supportedButtons(
-        gamepad.numButtons, flipABfaceButtonsSwitch, flipXYfaceButtonsSwitch);
+        gamepad.numButtons, flipABfaceButtonsSwitch, flipXYfaceButtonsSwitch) |
+        (guideComboSwitch ? SPECIAL_FLAG : 0);
     uint16_t capabilities = gamepad.numButtons > 7 ? LI_CCAP_ANALOG_TRIGGERS : 0;
     // The browser Gamepad API does not expose motion, battery, RGB or touchpad
     // data. Only advertise rumble when our existing feedback path can use it.
@@ -420,6 +428,12 @@ void MoonlightInstance::PollGamepads() {
       // Terminate the connection. This is the only reserved gamepad button combination.
       stopStream();
       return;
+    }
+
+    // Hold Guide for as long as the whole combination is held. Its own buttons are
+    // hidden from the host; the sticks, triggers and other buttons keep working.
+    if (guideComboSwitch && (buttonFlags & GUIDE_COMBO_BUTTONS) == GUIDE_COMBO_BUTTONS) {
+      buttonFlags = (buttonFlags & ~GUIDE_COMBO_BUTTONS) | SPECIAL_FLAG;
     }
 
     // Hold Select locally until the gesture is known: a short press is replayed as a
