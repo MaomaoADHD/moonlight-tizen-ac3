@@ -139,11 +139,10 @@ namespace MoonlightTvAudioDiagnosticsService
             DebugLog("native key read key=" + key + " status=" + availability + " value=" + value);
         }
 
-        private static void DebugLogTvSidReadings(string payload)
+        private static void DebugLogSpeakerRouteReadings(string payload)
         {
-            DebugLogJsonField(payload, "tvSidAudioOutOptical");
-            DebugLogJsonField(payload, "tvSidOptical");
-            DebugLogJsonField(payload, "tvSidAudioOut");
+            DebugLogJsonField(payload, "speakerSelection");
+            DebugLogJsonField(payload, "opticalOutputSelected");
         }
 #endif
 
@@ -234,7 +233,7 @@ namespace MoonlightTvAudioDiagnosticsService
                     DebugLog("native query " + (nativeOk ? "completed" : "failed") +
                         " id=" + id + " session=" + sessionId + " detail=" + detail +
                         " payload=" + payload);
-                    DebugLogTvSidReadings(payload);
+                    DebugLogSpeakerRouteReadings(payload);
 #else
                     payload = TvAudioDiagnosticsNative.QueryJson(channels);
 #endif
