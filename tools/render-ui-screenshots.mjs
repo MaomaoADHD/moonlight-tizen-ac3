@@ -620,7 +620,7 @@ try {
       }, { games: name === 'audio' ? audioGames : games, showDialog: name === 'audio' });
     }
 
-    if (name === 'hosts' || name === 'apps' || name === 'audio') {
+    if (name === 'hosts' || name === 'apps' || name === 'audio' || name === 'gamepad') {
       const waveResult = await page.evaluate(async () => {
         const main = document.getElementById('main-content');
         const mainLayer = document.getElementById('main-ui-layer');
