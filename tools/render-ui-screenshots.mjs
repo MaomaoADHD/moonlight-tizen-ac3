@@ -57,8 +57,8 @@ const games = [
     image: 'https://www.retrobat.org/wp-content/uploads/2026/04/retrobat_wizard.webp'
   },
   steamGame('Red Dead Redemption 2', 1174180),
-  steamGame('Baldur’s Gate 3', 1086940),
-  steamGame('Elden Ring', 1245620),
+  steamGame('Prince of Persia: The Forgotten Sands', 33320),
+  steamGame('Castlevania - Lords of Shadow UE', 234080),
   steamGame('Grand Theft Auto V', 271590),
   steamGame('Sekiro: Shadows Die Twice', 814380),
   steamGame('Hogwarts Legacy', 990080),
@@ -67,8 +67,8 @@ const games = [
   steamGame('Horizon Zero Dawn', 1151640),
   steamGame('Marvel’s Spider-Man Remastered', 1817070),
   steamGame('Starfield', 1716740),
-  steamGame('Apex Legends', 1172470),
-  steamGame('Destiny 2', 1085660),
+  steamGame('Sine Mora EX', 606730),
+  steamGame('Rise of the Tomb Raider', 391220),
   steamGame('Rust', 252490),
   steamGame('Dota 2', 570),
   steamGame('Lethal Company', 1966720),
@@ -83,10 +83,6 @@ const games = [
   steamGame('The Last of Us Part I', 1888930),
   steamGame('Final Fantasy VII Remake', 1462040),
   steamGame('Bioshock Infinite', 8870),
-  steamGame('Castlevania - Lords of Shadow UE', 234080),
-  steamGame('Prince of Persia The Forgotten Sands', 33320),
-  steamGame('Rise of the Tomb Raider', 391220),
-  steamGame('Sine Mora EX', 606730)
 ];
 
 const gameplayImage =
