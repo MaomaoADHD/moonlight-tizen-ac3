@@ -325,13 +325,20 @@ try {
           overlay.style.display = 'flex';
           overlay.style.visibility = 'visible';
           const warning = document.getElementById('localAudioTestAudioWarning');
-          warning.hidden = false;
+          warning.hidden = true;
           const info = document.getElementById('localAudioTestInfoPanel');
-          info.hidden = false;
+          info.hidden = true;
           const video = document.getElementById('localAudioTestVideo');
           video.pause();
           // The repository poster is the real local test media preview.
-          if (!dialog.open) dialog.showModal();
+          if (typeof window.fadeInUiElement === 'function' && window.jQuery) {
+            window.fadeInUiElement(window.jQuery(overlay), 'flex');
+          }
+          if (typeof window.showUiDialog === 'function') {
+            window.showUiDialog(dialog);
+          } else if (!dialog.open) {
+            dialog.showModal();
+          }
           document.getElementById('localAudioTestStop').disabled = true;
         }
       }, { games, showDialog: name === 'audio' });
@@ -358,12 +365,8 @@ try {
         const stats = document.getElementById('performance-stats');
         stats.replaceChildren();
         stats.style.display = 'block';
-        stats.style.width = '620px';
-        stats.style.maxWidth = 'calc(100vw - 32px)';
-        stats.style.padding = '20px';
-        stats.style.background = 'rgba(0, 0, 0, 0.58)';
-        stats.style.textShadow = '0 1px 3px rgba(0,0,0,.9)';
-        stats.style.backdropFilter = 'blur(3px)';
+        // Let the application's own #performance-stats rules determine the
+        // overlay position, typography, spacing and transparent background.
 
         const pills = document.createElement('div');
         pills.className = 'performance-stats-pills';
