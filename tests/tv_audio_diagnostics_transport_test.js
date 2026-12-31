@@ -133,10 +133,10 @@ async function rejected(promise) {
   assert.ok(/-42$/.test(debugRequest.sessionId),'debug requests carry a unique playback session token');
   assert.ok(events(r).indexOf('service response received') !== -1);
 
-  r = create({debug:false,launchSuccess:true,remotePortError:true});
-  const silentPending = r.transport.getTvAudioDiagnostics(6);
-  for (let i=0;i<39;i++) r.runDelay(100);
-  await rejected(silentPending);
+  r = create({debug:false,launchSuccess:true,response:true,responsePayload:'{}'});
+  const releaseResponse = await r.transport.getTvAudioDiagnostics(6);
+  assert.strictEqual(releaseResponse.status,'ok','release transport requests must complete normally');
+  assert.strictEqual(r.sentMessages.length,1,'release transport must send a service request');
   const releaseRequest = {};
   r.sentMessages[0].forEach(function(item) { releaseRequest[item.key] = item.value; });
   assert.strictEqual(releaseRequest.sessionId,undefined,'release requests must not carry debug-only session metadata');
