@@ -621,7 +621,8 @@ try {
     }
 
     if (name === 'hosts' || name === 'apps' || name === 'audio' || name === 'gamepad') {
-      const waveResult = await page.evaluate(async () => {
+      const wavePhaseOffsets = { hosts: 0, apps: 1000, audio: 2000, gamepad: 3000 };
+      const waveResult = await page.evaluate(async (phaseOffsetMs) => {
         const main = document.getElementById('main-content');
         const mainLayer = document.getElementById('main-ui-layer');
         if (!main || !mainLayer || !window.AmbientWavesWebGL) {
@@ -646,7 +647,11 @@ try {
           return { started: false, reason: 'Waves WebGL renderer failed to start' };
         }
 
-        // Wait for the first production render, then stop animation for the still.
+        // Give each scenario a deterministic position in the four-second Waves
+        // cycle, then freeze the production renderer for a reproducible still.
+        if (phaseOffsetMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, phaseOffsetMs));
+        }
         await new Promise((resolve) => requestAnimationFrame(resolve));
         window.AmbientWavesWebGL.pause();
         const canvas = wrapper.querySelector('canvas.ambient-wave-webgl');
@@ -658,7 +663,7 @@ try {
           height: canvas ? canvas.height : 0,
           wrapperHeight: rect.height
         };
-      });
+      }, wavePhaseOffsets[name]);
       if (!waveResult.started) {
         throw new Error('Could not render the production Waves background: ' +
           (waveResult.reason || 'empty WebGL frame'));
