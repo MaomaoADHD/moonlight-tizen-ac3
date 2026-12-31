@@ -132,10 +132,12 @@
       else focusNavigationControl(2);
       return result;
     }).catch(function(error) {
-      showError(error);
-      setBusy(false);
-      focusNavigationControl(startPromise ? 3 : 2);
-      throw error;
+      return restoreNavigationAudioAfterTest().then(function() {
+        showError(error);
+        setBusy(false);
+        focusNavigationControl(startPromise ? 3 : 2);
+        throw error;
+      });
     }).then(function(result) {
       operationPromise = null;
       return result;
