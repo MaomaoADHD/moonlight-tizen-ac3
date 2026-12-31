@@ -902,13 +902,25 @@ try {
       failed.forEach((item) => console.warn('  ' + item.src));
     }
     if (name === 'stream') {
-      const gameplayLoaded = await page.evaluate(async (url) => {
+      const gameplayImageStatus = await page.evaluate(async (url) => {
         const image = new Image();
         image.src = url;
-        try { await image.decode(); return image.naturalWidth >= 1920; }
-        catch { return false; }
+        try {
+          await image.decode();
+          return { decoded: true, width: image.naturalWidth };
+        } catch {
+          return { decoded: false, width: 0 };
+        }
       }, gameplayImage);
-      if (!gameplayLoaded) throw new Error('Could not decode the gameplay background image: ' + gameplayImage);
+      if (!gameplayImageStatus.decoded) {
+        throw new Error('Could not decode the gameplay background image: ' + gameplayImage);
+      }
+      if (gameplayImageStatus.width < 1280) {
+        throw new Error(
+          'Gameplay background image is too narrow (' + gameplayImageStatus.width +
+          'px; minimum 1280px): ' + gameplayImage
+        );
+      }
       await page.waitForFunction(() => {
         const el = document.getElementById('screenshot-gameplay-background');
         return !!el && getComputedStyle(el).backgroundImage !== 'none';
