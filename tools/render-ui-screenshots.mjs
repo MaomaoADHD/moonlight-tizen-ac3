@@ -855,21 +855,49 @@ try {
           '#host-grid > #addHostContainer, #host-grid > .host-container'));
         const hostCards = cards.filter((card) => card.classList.contains('host-container'));
         const clip = document.getElementById('hosts-carousel-clip');
+        const viewport = document.getElementById('hosts-carousel-viewport');
         const addHostFirst = cards.length === 5 && cards[0].id === 'addHostContainer';
-        const dimensionsValid = !!clip && clip.getBoundingClientRect().width > 0 &&
-          addHostFirst && cards.every((card) => {
-            const rect = card.getBoundingClientRect();
-            return rect.width >= 280 && rect.height >= 230 &&
-              rect.left >= 0 && rect.right <= innerWidth;
-          });
+        const clipRect = clip && clip.getBoundingClientRect();
+        const viewportRect = viewport && viewport.getBoundingClientRect();
+        const cardDimensionsValid = cards.length === 5 && cards.every((card) =>
+          card.offsetWidth === 285 && card.offsetHeight === 235);
+        const clipGeometryValid = !!clipRect && !!viewportRect &&
+          clipRect.width > 0 && clipRect.left >= viewportRect.left &&
+          clipRect.right <= viewportRect.right;
+        // Only the first carousel page must be inside the clip. Later cards
+        // intentionally extend beyond it and are revealed by carousel paging.
+        const firstPageCards = cards.filter((card) => {
+          const rect = card.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= clipRect.left - 1 &&
+            rect.right <= clipRect.right + 1;
+        });
+        const viewportStyle = viewport && getComputedStyle(viewport);
+        const horizontalPadding = viewportStyle
+          ? (parseFloat(viewportStyle.paddingLeft) || 0) +
+            (parseFloat(viewportStyle.paddingRight) || 0)
+          : 0;
+        const firstCardStyle = cards[0] && getComputedStyle(cards[0]);
+        const step = cards[0] ? cards[0].offsetWidth +
+          (parseFloat(firstCardStyle.marginLeft) || 0) +
+          (parseFloat(firstCardStyle.marginRight) || 0) : 0;
+        const expectedFirstPageCount = step > 0 && viewport
+          ? Math.min(4, cards.length, Math.max(1,
+            Math.floor((viewport.clientWidth - horizontalPadding) / step)))
+          : 0;
+        const clippingValid = expectedFirstPageCount > 0 &&
+          firstPageCards.length === expectedFirstPageCount;
+        const dimensionsValid = addHostFirst && cardDimensionsValid &&
+          clipGeometryValid && clippingValid;
         const statuses = ['host-center-icon--connected', 'host-center-icon--unpaired',
           'host-center-icon--disconnected'];
         const statesValid = statuses.every((cls) =>
           hostCards.some((card) => card.querySelector('.' + cls)));
         return { ok: dimensionsValid && statesValid,
-          detail: cards.length + ' host cards including the first Add Host card; carousel clip and card dimensions ' +
-            (dimensionsValid ? 'valid' : 'invalid') + '; requested states ' +
-            (statesValid ? 'present' : 'missing') };
+          detail: cards.length + ' host cards including the first Add Host card; ' +
+            '285x235 dimensions ' + (cardDimensionsValid ? 'valid' : 'invalid') +
+            '; carousel clip ' + (clipGeometryValid ? 'valid' : 'invalid') +
+            '; first page ' + firstPageCards.length + '/' + expectedFirstPageCount +
+            ' cards visible; requested states ' + (statesValid ? 'present' : 'missing') };
       }
       if (name === 'apps') {
         const cards = Array.from(document.querySelectorAll('#game-grid > .game-container'));
