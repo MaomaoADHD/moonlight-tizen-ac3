@@ -15,7 +15,7 @@
  *   node tools/render-ui-screenshots.mjs --scenario apps --theme original
  *   node tools/render-ui-screenshots.mjs --output /tmp/moonlight-shots
  *
- * Scenarios: all, settings, hosts, stream, apps, audio.
+ * Scenarios: all, settings, hosts, stream, apps, audio, gamepad.
  */
 import { chromium } from 'playwright';
 import { resolve } from 'node:path';
@@ -32,7 +32,7 @@ const scenario = option('--scenario', 'all').toLowerCase();
 const theme = option('--theme', 'original');
 const outputDir = resolve(option('--output', 'artifacts/ui-screenshots'));
 const indexUrl = pathToFileURL(resolve('wasm/index.html')).href;
-const scenarios = ['settings', 'hosts', 'stream', 'apps', 'audio'];
+const scenarios = ['settings', 'hosts', 'stream', 'apps', 'audio', 'gamepad'];
 if (scenario !== 'all' && !scenarios.includes(scenario)) {
   throw new Error('Unknown scenario "' + scenario + '". Use: all, ' + scenarios.join(', '));
 }
@@ -115,6 +115,29 @@ try {
         }
       };
     });
+    if (name === 'gamepad') {
+      await page.addInitScript(() => {
+        const buttons = Array.from({ length: 18 }, (_, index) => ({
+          pressed: index === 0,
+          touched: index === 0,
+          value: index === 0 ? 1 : 0
+        }));
+        const playStationPad = {
+          id: 'Sony Interactive Entertainment Wireless Controller',
+          index: 0,
+          connected: true,
+          mapping: 'standard',
+          axes: [0.65, 0.65, 0, 0],
+          buttons,
+          timestamp: 1,
+          vibrationActuator: null
+        };
+        Object.defineProperty(navigator, 'getGamepads', {
+          configurable: true,
+          value: () => [playStationPad]
+        });
+      });
+    }
 
     await page.goto(indexUrl, { waitUntil: 'networkidle' });
     await page.evaluate(({ theme }) => {
@@ -200,6 +223,22 @@ try {
         });
         document.getElementById('restoreDefaultsBtn').style.display = '';
         document.getElementById('goBackBtn').style.display = '';
+      });
+    }
+
+    if (name === 'gamepad') {
+      await page.evaluate(() => {
+        document.getElementById('settings-list').style.display = 'none';
+        document.getElementById('game-grid').style.display = 'none';
+        const gamepadButton = document.getElementById('gamepadTestBtn');
+        gamepadButton.hidden = false;
+        gamepadButton.style.display = '';
+        gamepadButton.click();
+      });
+      await page.waitForFunction(() => {
+        const dialog = document.getElementById('gamepadTestDialog');
+        const arrow = document.getElementById('gamepadTestLeftStickArrow');
+        return !!dialog && dialog.open && !!arrow && arrow.getAttribute('opacity') === '1';
       });
     }
 
@@ -1058,6 +1097,21 @@ try {
       if (name === 'audio') {
         const dialog = document.getElementById('localAudioTestDialog');
         return { ok: !!dialog && dialog.open && visible(dialog), detail: 'local sound test dialog open' };
+      }
+      if (name === 'gamepad') {
+        const dialog = document.getElementById('gamepadTestDialog');
+        const svg = dialog && dialog.querySelector('#gamepadTestSvg');
+        const activeButton = dialog && dialog.querySelector('#gamepadTestA.gamepad-test-active');
+        const arrow = dialog && dialog.querySelector('#gamepadTestLeftStickArrow');
+        const psDiagram = !!svg && /PlayStation/.test(svg.getAttribute('aria-label') || '');
+        const stickMoved = !!arrow && arrow.getAttribute('opacity') === '1' &&
+          /L\s+\d/.test(arrow.getAttribute('d') || '');
+        const valid = !!dialog && dialog.open && visible(dialog) &&
+          psDiagram && !!activeButton && stickMoved;
+        return { ok: valid, detail: 'PlayStation controller dialog ' +
+          (psDiagram ? 'present' : 'missing') + '; active face button ' +
+          (activeButton ? 'shown' : 'missing') + '; diagonal left-stick indicator ' +
+          (stickMoved ? 'shown' : 'missing') };
       }
       const background = document.getElementById('screenshot-gameplay-background');
       const stats = document.getElementById('performance-stats');
