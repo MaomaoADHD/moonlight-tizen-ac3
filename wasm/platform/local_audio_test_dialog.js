@@ -215,6 +215,12 @@
 
   function close() {
     if (operationPromise) { closeRequested = true; return; }
+    // Closing an idle dialog must not stop a backend or recreate an audio
+    // context that was never destroyed (or was already restored by Stop).
+    if (!navigationAudioClosedForTest && !startPromise) {
+      finishClose();
+      return;
+    }
     stopPlayback(true).catch(function() {});
   }
 
