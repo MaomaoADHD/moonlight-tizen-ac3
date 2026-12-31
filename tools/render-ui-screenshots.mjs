@@ -48,7 +48,7 @@ const steamGame = (title, appId) => ({
 const games = [
   {
     title: 'Desktop',
-    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Ubuntu_24.04_LTS_default_desktop_-_English.png'
+    image: 'https://www.techspot.com/articles-info/3211/images/2026-12-16-image-3.jpg'
   },
   steamGame('The Witcher 3: Wild Hunt', 292030),
   steamGame('Forza Horizon 5', 1551360),
