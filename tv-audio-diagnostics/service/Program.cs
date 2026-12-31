@@ -136,7 +136,7 @@ namespace MoonlightTvAudioDiagnosticsService
             }
             string availability = value == "null" || value == "<missing>"
                 ? "unavailable-or-rejected" : "read";
-            DebugLog("native key read key=" + key + " status=" + availability + " value=" + value);
+            DebugLog("native field read field=" + key + " status=" + availability + " value=" + value);
         }
 
         private static void DebugLogSpeakerRouteReadings(string payload)
