@@ -31,6 +31,8 @@ cat > "$tmp/route_selection_test.c" <<EOF
 #include <assert.h>
 int main(void) {
   assert(strcmp(optical_selected_json(1, 1), "true") == 0);
+  assert(strcmp(optical_selected_json(1, 9), "true") == 0);
+  assert(strcmp(optical_selected_json(1, 11), "true") == 0);
   assert(strcmp(optical_selected_json(1, 0), "false") == 0);
   assert(strcmp(optical_selected_json(1, 2), "false") == 0);
   assert(strcmp(optical_selected_json(1, 12), "false") == 0);
