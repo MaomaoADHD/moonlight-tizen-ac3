@@ -1315,6 +1315,32 @@ try {
       }
     }
 
+    if (name === 'hosts' || name === 'gamepad') {
+      // Reassert the Hosts header after application startup and dialog setup.
+      await page.evaluate(() => {
+        const header = document.getElementById('main-header');
+        const row = header && header.querySelector('.mdl-layout__header-row');
+        const navigation = header && header.querySelector('.mdl-navigation');
+        if (!header || !row || !navigation) throw new Error('Hosts header structure is incomplete.');
+        header.style.display = '';
+        row.style.display = 'flex';
+        navigation.style.display = 'flex';
+        ['settingsBtn', 'refreshHostsBtn', 'gamepadTestBtn', 'localAudioTestBtn', 'supportBtn'].forEach((id) => {
+          const button = document.getElementById(id);
+          if (!button) throw new Error('Missing Hosts header button: ' + id);
+          button.hidden = false;
+          button.style.display = 'inline-flex';
+          button.style.visibility = 'visible';
+        });
+        ['regenerateAppImagesBtn', 'restoreDefaultsBtn'].forEach((id) => {
+          const button = document.getElementById(id);
+          if (!button) throw new Error('Missing hidden Hosts header button: ' + id);
+          button.hidden = true;
+          button.style.display = 'none';
+        });
+      });
+    }
+
     const validation = await page.evaluate((name) => {
       const summaryRequired = ['hosts', 'apps', 'gamepad', 'audio'].includes(name);
       const summaryBar = document.getElementById('configSummaryBar');
