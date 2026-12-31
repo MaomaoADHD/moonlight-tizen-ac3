@@ -1464,7 +1464,7 @@ try {
             '; Black & Orange focused without selection ' +
             (blackOrangeFocused && blackOrangeNotSelected ? 'yes' : 'no') };
       }
-      if (name === 'hosts' || name === 'apps' || name === 'audio') {
+      if (name === 'hosts' || name === 'apps' || name === 'audio' || name === 'gamepad') {
         const wave = document.querySelector('#main-content > .ambient-wave-wrapper');
         const waveCanvas = wave && wave.querySelector('canvas.ambient-wave-webgl');
         const waveRect = wave && wave.getBoundingClientRect();
