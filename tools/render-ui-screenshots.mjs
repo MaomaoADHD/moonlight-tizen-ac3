@@ -617,7 +617,7 @@ try {
           if (typeof window.mark === 'function') window.mark(playButton);
           if (typeof window.focusElement === 'function') window.focusElement(playButton);
         }
-      }, { games: name === 'audio' ? audioGames : games, showDialog: name === 'audio' });
+      }, { games: name === 'audio' ? audioGames : (name === 'apps' ? games.slice(0, 12) : games), showDialog: name === 'audio' });
     }
 
     if (name === 'hosts' || name === 'apps' || name === 'audio' || name === 'gamepad') {
@@ -1699,8 +1699,8 @@ try {
     console.log('Rendered ' + output + ' (' + viewport.width + 'x' + viewport.height + ')');
     if (name === 'apps') {
       const count = await page.locator('#game-grid > .game-container').count();
-      if (count < 25) throw new Error('Apps screenshot fixture has only ' + count + ' cards.');
-      console.log('Apps fixture: ' + count + ' cards at production CSS dimensions; third card of the second row is selected and marked as running.');
+      if (count !== 12) throw new Error('Apps screenshot fixture has ' + count + ' cards; expected exactly 12 for the repaint isolation test.');
+      console.log('Apps fixture: exactly 12 cards at production CSS dimensions; third card of the second row is selected and marked as running.');
     }
     await page.close();
   }
