@@ -235,10 +235,26 @@ try {
             typeof window.renderStreamEncryptionStatus !== 'function') {
           throw new Error('The production stream-transition hooks are unavailable.');
         }
-        title.textContent = 'Retrobat';
+        title.textContent = t('Starting') + ' Retrobat';
         message.textContent = t('Requesting stream from host...');
         window.renderStreamEncryptionStatus(3, ['streamEncryptionStatus']);
         window.showStreamTransitionBackground(null, false, false);
+
+        // Freeze only the production progress bars at a deterministic 70% phase.
+        // The primary bar reaches 70% at 41.2% of its 2s animation cycle, while
+        // its leading glow is fully illuminated. Keep the starfield animated.
+        const progressFreeze = document.createElement('style');
+        progressFreeze.id = 'screenshot-stream-progress-freeze';
+        progressFreeze.textContent = [
+          '#loadingSpinner .loading-spinner-bar,',
+          '#loadingSpinner .loading-spinner-bar::after {',
+          '  -webkit-animation-delay: -824ms !important;',
+          '  animation-delay: -824ms !important;',
+          '  -webkit-animation-play-state: paused !important;',
+          '  animation-play-state: paused !important;',
+          '}'
+        ].join('\\n');
+        document.head.appendChild(progressFreeze);
       });
       await page.waitForTimeout(1100);
     }
@@ -1241,20 +1257,32 @@ try {
         const encryption = document.getElementById('streamEncryptionStatus');
         const encryptionIcon = document.getElementById('streamEncryptionIcon');
         const encryptionMessage = document.getElementById('streamEncryptionMessage');
+        const track = spinner && spinner.querySelector('.loading-spinner-track');
+        const trackRect = track && track.getBoundingClientRect();
+        const primaryRect = primaryBar && primaryBar.getBoundingClientRect();
+        const progressRatio = trackRect && trackRect.width > 0
+          ? primaryRect.width / trackRect.width : 0;
+        const primaryStyle = primaryBar && getComputedStyle(primaryBar);
+        const glowStyle = primaryBar && getComputedStyle(primaryBar, '::after');
+        const progressFrozen = !!primaryStyle &&
+          primaryStyle.animationName !== 'none' &&
+          primaryStyle.animationPlayState === 'paused' &&
+          Math.abs(progressRatio - 0.70) <= 0.03 &&
+          !!glowStyle && parseFloat(glowStyle.opacity) >= 0.9;
         const valid = !!layer && getComputedStyle(layer).display !== 'none' &&
           !!canvas && canvas.width >= 1280 && canvas.height >= 720 &&
-          !!spinner && visible(spinner) && !!primaryBar &&
-          getComputedStyle(primaryBar).animationName !== 'none' &&
-          !!title && title.textContent.trim() === 'Retrobat' &&
+          !!spinner && visible(spinner) && progressFrozen &&
+          !!title && title.textContent.trim() === 'Starting Retrobat' &&
           !!message && message.textContent.trim() === 'Requesting stream from host...' &&
           !!encryption && visible(encryption) && encryption.classList.contains('encrypted') &&
           !!encryptionIcon && encryptionIcon.textContent.trim() === 'lock' &&
           !!encryptionMessage && encryptionMessage.textContent.trim() === 'Using a secure connection';
         return { ok: valid, detail: 'production starfield ' +
           (canvas && canvas.width >= 1280 ? 'initialized' : 'missing') +
-          '; Black & Orange theme; animated progress bar ' +
-          (primaryBar && getComputedStyle(primaryBar).animationName !== 'none' ? 'active' : 'inactive') +
-          '; Retrobat title and real startup status present; encrypted connection indicator ' +
+          '; Black & Orange theme; progress bar paused at ' +
+          Math.round(progressRatio * 100) + '% with leading glow ' +
+          (glowStyle && parseFloat(glowStyle.opacity) >= 0.9 ? 'illuminated' : 'dim') +
+          '; Starting Retrobat title and real startup status present; encrypted connection indicator ' +
           (encryption && encryption.classList.contains('encrypted') ? 'green' : 'missing') };
       }      if (name === 'settings') {
         const paneVisible = visible(document.getElementById('interfaceSettings')) &&
