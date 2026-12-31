@@ -18,7 +18,7 @@
  * Scenarios: all, settings, hosts, stream, apps, audio.
  */
 import { chromium } from 'playwright';
-import { resolve, dirname } from 'node:path';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mkdir } from 'node:fs/promises';
 
@@ -469,6 +469,52 @@ try {
         return !!el && getComputedStyle(el).backgroundImage !== 'none';
       });
     }
+
+    const validation = await page.evaluate((name) => {
+      const visible = (element) => {
+        if (!element) return false;
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return style.display !== 'none' && style.visibility !== 'hidden' &&
+          rect.width > 0 && rect.height > 0;
+      };
+      if (name === 'settings') {
+        return { ok: visible(document.getElementById('interfaceSettings')) &&
+          visible(document.getElementById('settings-right-pane')), detail: 'interface settings pane visible' };
+      }
+      if (name === 'hosts') {
+        const cards = Array.from(document.querySelectorAll('#host-grid > .host-container'));
+        const statuses = ['host-center-icon--connected', 'host-center-icon--unpaired',
+          'host-center-icon--disconnected'];
+        return { ok: cards.length === 4 && statuses.every((cls) =>
+          cards.some((card) => card.querySelector('.' + cls))), detail: cards.length + ' host cards with all requested states' };
+      }
+      if (name === 'apps') {
+        const cards = Array.from(document.querySelectorAll('#game-grid > .game-container'));
+        const visibleCards = cards.filter((card) => {
+          const rect = card.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && rect.top >= 0 &&
+            rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
+        });
+        const active = cards.some((card) => card.classList.contains('current-game-active') &&
+          card.classList.contains('hovered'));
+        return { ok: cards.length >= 25 && visibleCards.length >= 25 && active,
+          detail: cards.length + ' cards, ' + visibleCards.length + ' fully visible; selected/running marker ' + (active ? 'present' : 'missing') };
+      }
+      if (name === 'audio') {
+        const dialog = document.getElementById('localAudioTestDialog');
+        return { ok: !!dialog && dialog.open && visible(dialog), detail: 'local sound test dialog open' };
+      }
+      const background = document.getElementById('screenshot-gameplay-background');
+      const stats = document.getElementById('performance-stats');
+      return { ok: visible(background) && visible(stats) &&
+        stats.querySelectorAll('.performance-stats-row').length >= 8,
+        detail: 'gameplay background and populated statistics overlay visible' };
+    }, name);
+    if (!validation.ok) {
+      throw new Error('Screenshot scenario "' + name + '" did not meet its visual checks: ' + validation.detail);
+    }
+    console.log('Validated ' + name + ': ' + validation.detail);
 
     await mkdir(outputDir, { recursive: true });
     const output = resolve(outputDir, 'moonlight-' + name + '.png');
