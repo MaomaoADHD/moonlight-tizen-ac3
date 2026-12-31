@@ -96,7 +96,7 @@ const games = [
 ];
 
 const gameplayImage =
-  'https://cdn.mos.cms.futurecdn.net/svbGAeLJbFtivVbjYfXqrK.jpg';
+  'https://i.ytimg.com/vi/7AoknT43HJQ/maxresdefault.jpg';
 
 const browser = await chromium.launch({ headless: true });
 try {
