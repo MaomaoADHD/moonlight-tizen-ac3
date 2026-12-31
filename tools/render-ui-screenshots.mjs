@@ -48,7 +48,8 @@ const steamGame = (title, appId) => ({
 const games = [
   {
     title: 'Desktop',
-    image: 'https://www.techspot.com/articles-info/3211/images/2026-12-16-image-3.jpg'
+    image: 'https://www.techspot.com/articles-info/3211/images/2026-12-16-image-3.jpg',
+    objectPosition: '25% 65%'
   },
   steamGame('The Witcher 3: Wild Hunt', 292030),
   steamGame('Forza Horizon 5', 1551360),
@@ -57,8 +58,14 @@ const games = [
     image: 'https://www.retrobat.org/wp-content/uploads/2026/04/retrobat_wizard.webp'
   },
   steamGame('Red Dead Redemption 2', 1174180),
-  steamGame('Prince of Persia: The Forgotten Sands', 33320),
-  steamGame('Castlevania: Lords of Shadow – Ultimate Edition', 234080),
+  {
+    title: 'Prince of Persia: The Forgotten Sands',
+    image: 'https://cdn2.steamgriddb.com/grid/bf09e894923f07692435e793d24d6fb9.png'
+  },
+  {
+    title: 'Castlevania: Lords of Shadow – Ultimate Edition',
+    image: 'https://cdn2.steamgriddb.com/grid/0b352414e83c92b3d5fa2ecdf5895e40.png'
+  },
   steamGame('Grand Theft Auto V', 271590),
   steamGame('Sekiro: Shadows Die Twice', 814380),
   steamGame('Hogwarts Legacy', 990080),
@@ -67,7 +74,10 @@ const games = [
   steamGame('Horizon Zero Dawn', 1151640),
   steamGame('Marvel’s Spider-Man Remastered', 1817070),
   steamGame('Starfield', 1716740),
-  steamGame('Sine Mora EX', 606730),
+  {
+    title: 'Sine Mora EX',
+    image: 'https://cdn2.steamgriddb.com/grid/4d13d13df1d5f05fb6f3f4d682d80b1a.png'
+  },
   steamGame('Rise of the Tomb Raider', 391220),
   steamGame('Rust', 252490),
   steamGame('Dota 2', 570),
@@ -333,6 +343,7 @@ try {
           image.src = game.image;
           image.alt = '';
           image.className = 'fade-in';
+          if (game.objectPosition) image.style.objectPosition = game.objectPosition;
           card.appendChild(image);
           grid.appendChild(card);
         });
@@ -1005,14 +1016,27 @@ try {
         const firstTitle = cards[0]?.querySelector('.game-title')?.textContent.trim();
         const fourthTitle = cards[3]?.querySelector('.game-title')?.textContent.trim();
         const titles = cards.map((card) => card.querySelector('.game-title')?.textContent.trim());
-        const catalogueValid = firstTitle === 'Desktop' && fourthTitle === 'Retrobat' &&
+        const catalogueTitlesValid = firstTitle === 'Desktop' && fourthTitle === 'Retrobat' &&
           !titles.includes('Cyberpunk 2077') &&
           ['Castlevania: Lords of Shadow – Ultimate Edition', 'Prince of Persia: The Forgotten Sands',
             'Rise of the Tomb Raider', 'Sine Mora EX'].every((title) => titles.includes(title));
+        const artworkTitles = ['Desktop', 'Castlevania: Lords of Shadow – Ultimate Edition',
+          'Prince of Persia: The Forgotten Sands', 'Sine Mora EX'];
+        const artworkValid = artworkTitles.every((title) => {
+          const card = cards.find((item) => item.querySelector('.game-title')?.textContent.trim() === title);
+          const image = card && card.querySelector('img');
+          return !!image && image.complete && image.naturalWidth > 0;
+        });
+        const desktopImage = cards[0]?.querySelector('img');
+        const desktopPositionValid = !!desktopImage &&
+          getComputedStyle(desktopImage).objectPosition === '25% 65%';
+        const catalogueValid = catalogueTitlesValid && artworkValid && desktopPositionValid;
         return { ok: dimensionsValid && visibleCards.length >= 12 && active && catalogueValid,
           detail: cards.length + ' cards at production dimensions (215x275); ' +
-            visibleCards.length + ' fully visible in the 1080p viewport; Desktop/Retrobat and requested catalogue ' +
-            (catalogueValid ? 'valid' : 'invalid') + '; third card of second row selected/running ' +
+            visibleCards.length + ' fully visible in the 1080p viewport; catalogue titles ' +
+            (catalogueTitlesValid ? 'valid' : 'invalid') + '; target artwork loaded ' +
+            (artworkValid ? 'yes' : 'no') + '; Desktop crop position ' +
+            (desktopPositionValid ? 'valid' : 'invalid') + '; third card of second row selected/running ' +
             (active ? 'present' : 'missing') };
       }
       if (name === 'audio') {
