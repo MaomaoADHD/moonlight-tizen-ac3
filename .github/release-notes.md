@@ -1,3 +1,7 @@
 ## Highlights
 
-- A new priority mode has been created for the video window, designed to improve compatibility with certain Tizen firmware versions that might detect occlusion in the window if it is sent behind the Moonlight interface. The toggle can be found in the advanced settings section, associated with the native engine, and is disabled by default.
+- Improved compatibility with certain Samsung TVs when using the native playback engine, including a new optional setting to help resolve video display issues.
+- The application list now loads and updates more smoothly, with fewer interruptions while using Moonlight.
+- Reduced the application's size and memory usage, making it lighter on your TV.
+- Improved surround sound compatibility by better identifying TV audio settings that may interfere with proper audio output.
+- Fixed issues with application status updates and the 5.1 surround sound speaker test.
