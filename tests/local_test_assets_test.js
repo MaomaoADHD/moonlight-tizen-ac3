@@ -465,6 +465,9 @@ async function main() {
     'the spinner must remain visible after engine initialization while native playback is still starting');
   assert.strictEqual(dialogElements.localAudioTestSpinnerOverlay.hidden, false,
     'the dark overlay must remain visible together with the spinner');
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
   assert.strictEqual(typeof dialogMonitorCallback, 'function',
     'the dialog must continue polling the native playback state after engine initialization');
   dialogPlaybackState = 2;
