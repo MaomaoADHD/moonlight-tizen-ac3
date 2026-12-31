@@ -391,6 +391,7 @@ try {
         stats.style.display = 'block';
         stats.style.width = '560px';
         stats.style.maxWidth = 'calc(100vw - 20px)';
+        stats.style.background = 'rgba(0, 0, 0, 0.85)';
 
         // Mirror the production indicator definitions and order in messages.js.
         const pillDefinitions = [
@@ -492,12 +493,13 @@ try {
         });
         stats.appendChild(text);
 
-        function makeGraph(id, ariaLabel, height, title, series) {
+        function makeGraph(id, type, ariaLabel, height) {
           const canvas = document.createElement('canvas');
           canvas.id = id;
           canvas.setAttribute('role', 'img');
           canvas.setAttribute('aria-label', ariaLabel);
-          canvas.width = 520;
+          const width = 520;
+          canvas.width = width;
           canvas.height = height;
           canvas.style.display = 'block';
           canvas.style.width = '0px';
@@ -505,40 +507,201 @@ try {
           canvas.style.height = height + 'px';
           canvas.style.marginTop = '16px';
           const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            ctx.font = '12px sans-serif';
-            ctx.textBaseline = 'middle';
-            ctx.fillStyle = 'rgba(255,255,255,0.95)';
-            ctx.fillText(title, 4, 10);
-            const top = 29;
-            const bottom = height - 8;
-            ctx.strokeStyle = 'rgba(255,255,255,0.20)';
-            ctx.lineWidth = 1;
-            [top, (top + bottom) / 2, bottom].forEach((y) => {
-              ctx.beginPath(); ctx.moveTo(34, y); ctx.lineTo(516, y); ctx.stroke();
+          if (!ctx) return canvas;
+
+          const white = 'rgba(255,255,255,0.95)';
+          const softWhite = 'rgba(255,255,255,0.85)';
+          const grid = 'rgba(255,255,255,0.20)';
+          const left = 34;
+          const right = width - 4;
+          const plotWidth = right - left;
+          ctx.clearRect(0, 0, width, height);
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+          ctx.font = '12px sans-serif';
+          ctx.fillStyle = white;
+
+          if (type === 'network') {
+            const title = 'Network latency (RTT, ms)';
+            ctx.fillText(title, 4, 9);
+            const legend = [
+              { color: '#35c879', label: '<5' },
+              { color: '#f2cc45', label: '5–9' },
+              { color: '#ff9638', label: '10–19' },
+              { color: '#ff4d4f', label: '20+ !' }
+            ];
+            let legendX = 4 + ctx.measureText(title).width + 14;
+            legend.forEach((item) => {
+              ctx.fillStyle = item.color;
+              ctx.fillRect(legendX, 5, 8, 8);
+              ctx.fillStyle = 'rgba(255,255,255,0.92)';
+              ctx.fillText(item.label, legendX + 12, 9);
+              legendX += 22 + ctx.measureText(item.label).width;
             });
+            ctx.fillStyle = 'rgba(255,255,255,0.92)';
+            ctx.fillText('|', legendX + 2, 9);
+            legendX += ctx.measureText('|').width + 16;
+            [
+              { color: '#f2cc45', label: 'FEC recovery' },
+              { color: '#ff4d4f', label: 'FEC error' }
+            ].forEach((item) => {
+              ctx.beginPath();
+              ctx.fillStyle = item.color;
+              ctx.arc(legendX + 3, 9, 3, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = 'rgba(255,255,255,0.92)';
+              ctx.fillText(item.label, legendX + 10, 9);
+              legendX += 22 + ctx.measureText(item.label).width;
+            });
+
+            const top = 35;
+            const bottom = 138;
+            const plotHeight = bottom - top;
+            const scaleMaximum = 30;
             ctx.font = '10px sans-serif';
-            ctx.fillStyle = 'rgba(255,255,255,0.82)';
-            ctx.fillText('20', 7, top);
-            ctx.fillText('10', 7, (top + bottom) / 2);
-            ctx.fillText('0', 13, bottom);
-            series.forEach((item, index) => {
+            ctx.fillStyle = softWhite;
+            ctx.save();
+            ctx.textAlign = 'right';
+            ctx.fillText(String(scaleMaximum), 30, top);
+            ctx.fillText(String(scaleMaximum / 2), 30, top + plotHeight / 2);
+            ctx.fillText('0', 30, bottom);
+            ctx.restore();
+            ctx.strokeStyle = grid;
+            ctx.lineWidth = 1;
+            [top + 0.5, top + plotHeight / 2 + 0.5, bottom + 0.5].forEach((y) => {
+              ctx.beginPath();
+              ctx.moveTo(left, y);
+              ctx.lineTo(right, y);
+              ctx.stroke();
+            });
+
+            const samples = Array.from({ length: 60 }, (_, index) => {
+              const value = 4 + Math.abs(Math.sin(index * 0.37)) * 4 +
+                (index % 17 === 0 ? 13 : 0) + (index % 29 === 0 ? 8 : 0);
+              return {
+                rtt: Math.min(29, value),
+                droppedFrames: index % 23 === 0 ? 1 : 0,
+                audioFecRecovered: index % 19 === 0 ? 1 : 0,
+                audioFecFailed: index === 46 ? 1 : 0
+              };
+            });
+            const slotWidth = plotWidth / 60;
+            const barWidth = Math.max(1, Math.floor(slotWidth * 0.72));
+            samples.forEach((sample, index) => {
+              const rtt = Math.max(0, Math.min(scaleMaximum, sample.rtt));
+              let barHeight = sample.rtt > 0 ? Math.max(2, rtt / scaleMaximum * plotHeight) : 2;
+              if (sample.droppedFrames > 0) barHeight = Math.max(4, barHeight);
+              const x = left + index * slotWidth + (slotWidth - barWidth) / 2;
+              const color = sample.rtt >= 20 ? '#ff4d4f' :
+                sample.rtt >= 10 ? '#ff9638' :
+                sample.rtt >= 5 ? '#f2cc45' :
+                sample.rtt <= 0 ? '#858b96' : '#35c879';
+              ctx.fillStyle = color;
+              ctx.fillRect(Math.round(x), Math.round(bottom - barHeight), barWidth, Math.ceil(barHeight));
+              if (sample.audioFecRecovered > 0 || sample.audioFecFailed > 0) {
+                ctx.beginPath();
+                ctx.fillStyle = sample.audioFecFailed > 0 ? '#ff4d4f' : '#f2cc45';
+                ctx.arc(left + (index + 0.5) * slotWidth, 149, 3, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            });
+          } else if (type === 'host') {
+            const title = 'Host processing latency (ms)';
+            ctx.fillText(title, 4, 9);
+            const series = [
+              { label: 'Host latency minimum', color: '#4fc3f7', base: 2.2, amplitude: 0.8 },
+              { label: 'Host latency maximum', color: '#ff7043', base: 6.8, amplitude: 1.8 },
+              { label: 'Host latency average', color: '#c084fc', base: 4.1, amplitude: 1.2 }
+            ];
+            let legendX = 4 + ctx.measureText(title).width + 14;
+            series.forEach((item) => {
+              ctx.fillStyle = item.color;
+              ctx.fillRect(legendX, 5, 8, 8);
+              ctx.fillStyle = 'rgba(255,255,255,0.92)';
+              ctx.fillText(item.label, legendX + 12, 9);
+              legendX += 22 + ctx.measureText(item.label).width;
+            });
+            const top = 35;
+            const bottom = 149;
+            const plotHeight = bottom - top;
+            const scaleMaximum = 10;
+            ctx.font = '10px sans-serif';
+            ctx.fillStyle = softWhite;
+            ctx.save();
+            ctx.textAlign = 'right';
+            ctx.fillText(String(scaleMaximum), 30, top);
+            ctx.fillText(String(scaleMaximum / 2), 30, top + plotHeight / 2);
+            ctx.fillText('0', 30, bottom);
+            ctx.restore();
+            ctx.strokeStyle = grid;
+            ctx.lineWidth = 1;
+            [top + 0.5, top + plotHeight / 2 + 0.5, bottom + 0.5].forEach((y) => {
+              ctx.beginPath();
+              ctx.moveTo(left, y);
+              ctx.lineTo(right, y);
+              ctx.stroke();
+            });
+            series.forEach((item, seriesIndex) => {
+              ctx.beginPath();
               ctx.strokeStyle = item.color;
               ctx.lineWidth = 2;
-              ctx.beginPath();
-              for (let x = 0; x <= 480; x += 5) {
-                const wave = Math.sin((x + index * 17) / (19 + index * 5)) * (2 + index);
-                const y = bottom - (item.base + wave) / 25 * (bottom - top);
-                if (x === 0) ctx.moveTo(34 + x, y);
-                else ctx.lineTo(34 + x, y);
+              let hasPrevious = false;
+              for (let index = 0; index < 60; index++) {
+                const value = item.base + Math.sin((index + seriesIndex * 7) / 5.2) * item.amplitude +
+                  Math.cos(index / 8.5) * item.amplitude * 0.35;
+                const x = left + (index + 0.5) * (plotWidth / 60);
+                const y = bottom - (Math.max(0, Math.min(scaleMaximum, value)) / scaleMaximum) * plotHeight;
+                if (hasPrevious) ctx.lineTo(x, y);
+                else ctx.moveTo(x, y);
+                hasPrevious = true;
               }
               ctx.stroke();
-              ctx.fillStyle = item.color;
-              ctx.fillRect(40 + index * 125, 18, 8, 8);
-              ctx.fillStyle = 'rgba(255,255,255,0.92)';
-              ctx.fillText(item.label, 52 + index * 125, 22);
             });
+          } else if (type === 'capture') {
+            ctx.fillText('Host-client latency', 4, 9);
+            const top = 24;
+            const bottom = 69;
+            const plotHeight = bottom - top;
+            const scaleMaximum = 5;
+            ctx.font = '10px sans-serif';
+            ctx.fillStyle = softWhite;
+            ctx.save();
+            ctx.textAlign = 'right';
+            ctx.fillText(String(scaleMaximum), 30, top);
+            ctx.fillText(String(Math.round(scaleMaximum / 2)), 30, top + plotHeight / 2);
+            ctx.fillText('0', 30, bottom);
+            ctx.restore();
+            ctx.strokeStyle = 'rgba(53,200,121,0.20)';
+            ctx.lineWidth = 1;
+            [0, 0.25, 0.5, 0.75, 1].forEach((fraction) => {
+              const y = top + plotHeight * fraction + 0.5;
+              ctx.beginPath();
+              ctx.moveTo(left, y);
+              ctx.lineTo(right, y);
+              ctx.stroke();
+            });
+            ctx.beginPath();
+            ctx.strokeStyle = '#35c879';
+            ctx.lineWidth = 2;
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            let previousX = 0;
+            let previousY = 0;
+            for (let index = 0; index < 60; index++) {
+              const value = 1.1 + Math.sin(index / 6) * 0.22 + Math.cos(index / 11) * 0.12;
+              const x = left + (index + 0.5) * (plotWidth / 60);
+              const y = bottom - (Math.max(0, Math.min(scaleMaximum, value)) / scaleMaximum) * plotHeight;
+              if (index === 0) ctx.moveTo(x, y);
+              else {
+                const midpointX = (previousX + x) / 2;
+                const midpointY = (previousY + y) / 2;
+                ctx.quadraticCurveTo(previousX, previousY, midpointX, midpointY);
+              }
+              previousX = x;
+              previousY = y;
+            }
+            ctx.lineTo(previousX, previousY);
+            ctx.stroke();
           }
           return canvas;
         }
@@ -581,10 +744,8 @@ try {
         // Match the production DOM order: capture-timing graph, host gauges,
         // network graph, host-processing graph, then encryption status.
         const captureGraph = makeGraph(
-          'performance-stats-capture-graph', 'Host-client latency', 80,
-          'Host-client latency', [{ label: 'Capture timing', color: '#35c879', base: 6 }]
+          'performance-stats-capture-graph', 'capture', 'Host-client latency', 80
         );
-        captureGraph.style.border = '1px solid rgba(53, 200, 121, 0.20)';
         stats.appendChild(captureGraph);
 
         const hardware = document.createElement('div');
@@ -605,19 +766,10 @@ try {
         stats.appendChild(hardware);
 
         stats.appendChild(makeGraph(
-          'performance-stats-graph', 'Network latency (RTT, ms)', 160,
-          'Network latency (RTT, ms)', [
-            { label: '<5 ms', color: '#35c879', base: 5 },
-            { label: '5–9 ms', color: '#f2cc45', base: 8 }
-          ]
+          'performance-stats-graph', 'network', 'Network latency (RTT, ms)', 160
         ));
         stats.appendChild(makeGraph(
-          'performance-stats-host-graph', 'Host processing latency (ms)', 160,
-          'Host processing latency (ms)', [
-            { label: 'CPU', color: '#35c879', base: 7 },
-            { label: 'GPU', color: '#f2cc45', base: 10 },
-            { label: 'Encoder', color: '#69a9ff', base: 6 }
-          ]
+          'performance-stats-host-graph', 'host', 'Host processing latency (ms)', 160
         ));
 
         const encryptionSlot = document.createElement('div');
