@@ -2449,12 +2449,12 @@ static void *win_create_main(void *arg)
         return NULL;
     }
 
+    if (ecore_wl2_display_sync) {
+        WINDOW_DIAG("before_initial_display_sync");
+        ecore_wl2_display_sync(s_disp);
+        WINDOW_DIAG("after_initial_display_sync");
+    }
     if (ecore_wl2_display_screen_size_get) {
-        if (ecore_wl2_display_sync) {
-            WINDOW_DIAG("before_initial_display_sync");
-            ecore_wl2_display_sync(s_disp);
-            WINDOW_DIAG("after_initial_display_sync");
-        }
         WINDOW_DIAG("before_screen_size_get");
         ecore_wl2_display_screen_size_get(s_disp, &sw, &sh);
         MLT("window_diag stage=after_screen_size_get size=%dx%d", sw, sh);
