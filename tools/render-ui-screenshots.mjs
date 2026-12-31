@@ -878,10 +878,9 @@ try {
           return rect.width > 0 && rect.height > 0 && rect.top >= 0 &&
             rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
         });
-        const dimensionsValid = cards.length >= 25 && cards.every((card) => {
-          const rect = card.getBoundingClientRect();
-          return Math.abs(rect.width - 215) <= 2 && Math.abs(rect.height - 275) <= 1;
-        });
+        const dimensionsValid = cards.length >= 25 && cards.every((card) =>
+          Math.abs(card.offsetWidth - 215) <= 2 &&
+          Math.abs(card.offsetHeight - 275) <= 1);
         const active = cards.some((card) => card.classList.contains('current-game-active') &&
           card.classList.contains('hovered'));
         return { ok: dimensionsValid && visibleCards.length >= 12 && active,
