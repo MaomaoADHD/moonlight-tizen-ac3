@@ -359,6 +359,7 @@ async function main() {
   const dialogMenu = {parentNode: dialogMenuContainer};
   const dialogListeners = {};
   const dialogFocusCalls = [];
+  const dialogAudioLifecycle = [];
   let capturedNavigationView = null;
   let dialogPlaybackState = 1;
   let dialogMonitorCallback = null;
@@ -388,8 +389,11 @@ async function main() {
     focusElement: function(id) { dialogFocusCalls.push(id); },
     mark: function() {}, unmark: function() {},
     t: function(key) { return key; },
+    navigationSoundPreferenceEnabled: true,
+    closeNavigationAudioEngine: function() { dialogAudioLifecycle.push('close'); return Promise.resolve(true); },
+    setNavigationSoundEnabled: function(enabled) { dialogAudioLifecycle.push('restore:' + enabled); return Promise.resolve(true); },
     MoonlightLocalAudioTest: {
-      startFromPersistedPreferences: function() { return Promise.resolve({}); },
+      startFromPersistedPreferences: function() { dialogAudioLifecycle.push('start'); return Promise.resolve({}); },
       state: function() { return Promise.resolve({state: dialogPlaybackState, error: ''}); },
       stop: function() { return Promise.resolve({stopping: false}); }
     },
@@ -452,6 +456,11 @@ async function main() {
     'the centered spinner must appear while the local engine starts');
   await Promise.resolve();
   await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepStrictEqual(dialogAudioLifecycle, ['close', 'start'],
+    'the navigation audio context must be fully closed before the local playback backend starts');
   assert.strictEqual(dialogElements.localAudioTestSpinner.hidden, false,
     'the spinner must remain visible after engine initialization while native playback is still starting');
   assert.strictEqual(dialogElements.localAudioTestSpinnerOverlay.hidden, false,
@@ -478,6 +487,8 @@ async function main() {
     'action buttons must follow DOM order so left/right navigation matches their visual positions');
   assert.ok(/\.local-audio-test-dialog\s*>\s*\.mdl-dialog__actions\s*>\s*button\.mdl-button--icon\s*\{[^}]*margin:\s*0 12px;/.test(dialogCss),
     'action buttons must have equal horizontal margins without flex gap');
+  assert.ok(/\.local-audio-test-error\s*\{[^}]*border:\s*1px solid #d32f2f;/.test(dialogCss),
+    'local sound test errors must be displayed with a visible red border');
   assert.ok(dialogCss.includes('.local-audio-test-spinner[hidden]'),
     'the spinner must be hidden outside startup');
   assert.ok(dialogCss.includes('@keyframes local-audio-test-spin'),
