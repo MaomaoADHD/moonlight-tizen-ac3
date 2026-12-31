@@ -291,7 +291,7 @@ try {
           arrowExists: !!arrow,
           arrowOpacity: arrow ? arrow.getAttribute('opacity') : null,
           arrowPath,
-          arrowPathHasLine: /L\\s+\\d/.test(arrowPath),
+          arrowPathHasLine: /L\s+\d/.test(arrowPath),
           state: state ? {
             controllerType: state.controllerType,
             gamepadIndex: state.gamepadIndex,
@@ -1056,8 +1056,29 @@ try {
           rect.width > 0 && rect.height > 0;
       };
       if (name === 'settings') {
-        return { ok: visible(document.getElementById('interfaceSettings')) &&
-          visible(document.getElementById('settings-right-pane')), detail: 'interface settings pane visible' };
+        const paneVisible = visible(document.getElementById('interfaceSettings')) &&
+          visible(document.getElementById('settings-right-pane'));
+        const selector = document.getElementById('themeSelector');
+        const original = selector && selector.querySelector('[data-theme="original"]');
+        const blackOrange = selector && selector.querySelector('[data-theme="black-orange"]');
+        const originalCheck = original && original.querySelector('.theme-card-check');
+        const originalSelected = !!original && original.classList.contains('is-selected') &&
+          original.getAttribute('aria-pressed') === 'true';
+        const originalCheckVisible = !!originalCheck &&
+          getComputedStyle(originalCheck).display !== 'none';
+        const blackOrangeFocused = !!selector && !!blackOrange &&
+          document.activeElement === selector &&
+          blackOrange.classList.contains('is-focused-theme');
+        const blackOrangeNotSelected = !!blackOrange &&
+          !blackOrange.classList.contains('is-selected') &&
+          blackOrange.getAttribute('aria-pressed') === 'false';
+        const themeStatesValid = originalSelected && originalCheckVisible &&
+          blackOrangeFocused && blackOrangeNotSelected;
+        return { ok: paneVisible && themeStatesValid,
+          detail: 'interface settings pane visible; Original selected/check ' +
+            (originalSelected && originalCheckVisible ? 'yes' : 'no') +
+            '; Black & Orange focused without selection ' +
+            (blackOrangeFocused && blackOrangeNotSelected ? 'yes' : 'no') };
       }
       if (name === 'hosts' || name === 'apps' || name === 'audio') {
         const wave = document.querySelector('#main-content > .ambient-wave-wrapper');
