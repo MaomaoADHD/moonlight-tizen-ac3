@@ -617,7 +617,7 @@ try {
           if (typeof window.mark === 'function') window.mark(playButton);
           if (typeof window.focusElement === 'function') window.focusElement(playButton);
         }
-      }, { games: name === 'audio' ? audioGames : (name === 'apps' ? games.slice(0, 12) : games), showDialog: name === 'audio' });
+      }, { games: name === 'audio' ? audioGames : (name === 'apps' ? games.filter((game) => ['Desktop', 'The Witcher 3: Wild Hunt', 'Forza Horizon 5', 'Retrobat', 'Red Dead Redemption 2', 'Prince of Persia: The Forgotten Sands', 'Castlevania: Lords of Shadow – Ultimate Edition', 'Grand Theft Auto V', 'Sekiro: Shadows Die Twice', 'Sine Mora EX', 'Rise of the Tomb Raider', 'Rust'].includes(game.title)) : games), showDialog: name === 'audio' });
     }
 
     if (name === 'hosts' || name === 'apps' || name === 'audio' || name === 'gamepad') {
@@ -1561,7 +1561,7 @@ try {
           return rect.width > 0 && rect.height > 0 && rect.top >= 0 &&
             rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
         });
-        const dimensionsValid = cards.length >= 25 && cards.every((card) =>
+        const dimensionsValid = cards.length === 12 && cards.every((card) =>
           Math.abs(card.offsetWidth - 215) <= 2 &&
           Math.abs(card.offsetHeight - 275) <= 1);
         const rowOffsets = Array.from(new Set(cards.map((card) => card.offsetTop))).sort((a, b) => a - b);
