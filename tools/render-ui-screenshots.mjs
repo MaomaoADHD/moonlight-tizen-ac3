@@ -87,7 +87,7 @@ try {
     // The Apps catalogue needs a little more vertical and horizontal room to
     // show 25 original-size cards without shrinking or restyling the real UI.
     const viewport = name === 'apps'
-      ? { width: 2560, height: 1440 }
+      ? { width: 3200, height: 1800 }
       : { width: 1920, height: 1080 };
     const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
     page.setDefaultTimeout(20000);
@@ -125,7 +125,10 @@ try {
       }
       document.getElementById('background-layer')?.style.setProperty('display', 'none');
       document.getElementById('screensaver-overlay')?.style.setProperty('display', 'none');
-      document.getElementById('popup-layer')?.style.setProperty('display', 'none');
+      document.getElementById('popup-layer')?.style.setProperty('display', '');
+      document.querySelectorAll('#popup-layer .mdl-tooltip').forEach((item) => {
+        item.style.display = 'none';
+      });
       document.getElementById('wasmSpinner')?.style.setProperty('display', 'none');
       document.getElementById('listener')?.style.setProperty('display', 'none');
       document.querySelectorAll('.ambient-wave-wrapper, .bubbles-background, .symbols-background')
@@ -451,6 +454,13 @@ try {
       failed.forEach((item) => console.warn('  ' + item.src));
     }
     if (name === 'stream') {
+      const gameplayLoaded = await page.evaluate(async (url) => {
+        const image = new Image();
+        image.src = url;
+        try { await image.decode(); return image.naturalWidth >= 1920; }
+        catch { return false; }
+      }, gameplayImage);
+      if (!gameplayLoaded) throw new Error('Could not decode the gameplay background image: ' + gameplayImage);
       await page.waitForFunction(() => {
         const el = document.getElementById('screenshot-gameplay-background');
         return !!el && getComputedStyle(el).backgroundImage !== 'none';
