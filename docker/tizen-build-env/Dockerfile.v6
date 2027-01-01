@@ -13,24 +13,6 @@ RUN chmod 0755 /opt/tizen-build/fetch-tizen50-sysroot.sh \
 # replacing the existing Tizen Studio installation or any v5 components.
 USER tizen
 ENV HOME=/home/tizen
-
-# Refresh the expired Tizen author CA using the official SDK package manager.
-# This keeps package metadata and the generator binaries in sync.
-RUN set -euo pipefail \
-    && pm="$(find "$TIZEN_STUDIO" -type f -name 'package-manager-cli*' -perm -u+x -print -quit)" \
-    && test -n "$pm" \
-    && "$pm" update --accept-license --no-java-check \
-    && "$pm" show-pkgs --tree > /tmp/tizen-v6-certificate-packages.txt \
-    && grep -i 'certificate-generator' /tmp/tizen-v6-certificate-packages.txt \
-    && rm -rf /home/tizen/tizen-studio-data/keystore/author \
-    && tizen certificate -a Moonlight -f Moonlight -p 123456 \
-    && author_p12=/home/tizen/tizen-studio-data/keystore/author/Moonlight.p12 \
-    && test -s "$author_p12" \
-    && openssl pkcs12 -in "$author_p12" -passin pass:123456 -clcerts -nokeys \
-         -out /tmp/tizen-v6-author-smoke-test.pem \
-    && openssl x509 -in /tmp/tizen-v6-author-smoke-test.pem -noout -issuer -subject -dates \
-    && rm -rf /home/tizen/tizen-studio-data /tmp/tizen-v6-author-smoke-test.pem /tmp/tizen-v6-certificate-packages.txt
-
 RUN set -euo pipefail \
     && pm="$(find "$TIZEN_STUDIO" -type f -name 'package-manager-cli*' -perm -u+x -print -quit)" \
     && test -n "$pm" \
