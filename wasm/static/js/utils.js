@@ -1304,6 +1304,7 @@ NvHTTP.prototype = {
           try {
             boxArtBuffer = validateBinaryHttpResponse(boxArtBuffer);
           } catch (validationError) {
+            finishProcessing(false);
             reject(validationError);
             return;
           }
@@ -1312,10 +1313,12 @@ NvHTTP.prototype = {
           var reader = new FileReader();
           reader.onload = function() {
             if (typeof reader.result !== 'string' || !reader.result) {
+              finishProcessing(false);
               reject(new Error('Could not read the downloaded PNG artwork.'));
               return;
             }
             if (generation !== getBoxArtCacheGeneration(fileName)) {
+              finishProcessing(false);
               reject(new Error('The artwork request was superseded by a newer refresh.'));
               return;
             }
@@ -1359,7 +1362,13 @@ NvHTTP.prototype = {
 
       if (forceRefresh === true) {
         startProcessing(true);
-        self.invalidateBoxArt(appId);
+        try {
+          self.invalidateBoxArt(appId);
+        } catch (error) {
+          finishProcessing(false);
+          reject(error);
+          return;
+        }
       } else {
         try {
           var cachedFile = tizen.filesystem.openFile(filePath, 'r');
