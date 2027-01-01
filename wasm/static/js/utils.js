@@ -796,7 +796,7 @@ NvHTTP.prototype = {
 
         // Refresh the selected host's app list periodically only while the Apps
         // view is active. Host polling must not enumerate apps in Hosts mode.
-        if (this._pollCount++ % 10 === 1 &&
+        if (this._pollCount++ % 2 === 1 &&
             window.api === this && window._appsGridActive === true &&
             !this._backgroundAppListRefreshInProgress) {
           this._backgroundAppListRefreshInProgress = true;
