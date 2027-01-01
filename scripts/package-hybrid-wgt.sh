@@ -71,7 +71,10 @@ case "$DOTNET_BUILD_CONFIGURATION" in
   *) echo "::error::Unsupported .NET build configuration: $DOTNET_BUILD_CONFIGURATION"; exit 1 ;;
 esac
 export TIZEN_STUDIO_DATA_PATH="/home/tizen/tizen-studio-data"
-mkdir -p "$TIZEN_STUDIO_DATA_PATH"
+install -d -o tizen -g tizen -m 0750 \
+  "$TIZEN_STUDIO_DATA_PATH" \
+  "$TIZEN_STUDIO_DATA_PATH/keystore" \
+  "$TIZEN_STUDIO_DATA_PATH/keystore/author"
         
 cat > "$RUNNER_TEMP/tizen-package-expect.exp" <<'EXPECT'
 set timeout -1
@@ -94,8 +97,16 @@ author_password_entropy="$(openssl rand -hex 32)"
 export TIZEN_AUTHOR_PASSWORD="M${author_password_entropy}x7"
 unset author_password_entropy
 
-run_tz "create-signing-certificate" tizen certificate -a Moonlight -n "Moonlight Tizen" -f Moonlight -p "$TIZEN_AUTHOR_PASSWORD"
+# Use the maintained Tizen Core certificate command instead of the legacy
+# IDE CLI's `tizen certificate` implementation, which fails in the 6.1 image.
+# Generate the key as the SDK owner so its keystore and Java configuration have
+# the same ownership and HOME as the installed Tizen Studio environment.
 author_key="$TIZEN_STUDIO_DATA_PATH/keystore/author/Moonlight.p12"
+run_tz "create-signing-certificate" runuser -u tizen -- env \
+  HOME=/home/tizen \
+  TIZEN_STUDIO_DATA_PATH="$TIZEN_STUDIO_DATA_PATH" \
+  "$TIZEN_CORE_CLI" cert -n "Moonlight Tizen" -f Moonlight -p "$TIZEN_AUTHOR_PASSWORD"
+test -s "$author_key"
 openssl pkcs12 -legacy -in "$author_key" -passin env:TIZEN_AUTHOR_PASSWORD -noout
 run_tz "register-signing-profile" tizen security-profiles add -n Moonlight -a "$author_key" -p "$TIZEN_AUTHOR_PASSWORD" -- "$TIZEN_STUDIO_DATA_PATH/profile"
 profiles="$TIZEN_STUDIO_DATA_PATH/profile/profiles.xml"
