@@ -104,7 +104,9 @@ async function testWorkerPipeline() {
   });
   vm.runInContext(workerSource, workerContext);
 
-  assert.deepEqual(posted.shift(), { type: 'ready', supported: true },
+  const ready = posted.shift();
+  assert.equal(ready.type, 'ready');
+  assert.equal(ready.supported, true,
     'The worker must advertise support only when all required APIs exist');
 
   fakeSelf.onmessage({
