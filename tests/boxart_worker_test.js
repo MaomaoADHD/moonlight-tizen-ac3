@@ -56,6 +56,14 @@ assert.match(platformSource, /image_ratio: '2by3'/,
 assert.match(serviceSource, /\(\?:boxart-v3\|preview-v2\)/,
   'The background service must serve canonical files after a TV restart');
 
+async function testLegacyFeatureGate() {
+  assert.equal(
+    await utilsContext.getBoxArtWorker(),
+    null,
+    'Tizen 5/Chrome 63 without OffscreenCanvas must use the main-thread fallback'
+  );
+}
+
 async function testWorkerPipeline() {
   const posted = [];
   const drawCalls = [];
@@ -132,7 +140,7 @@ async function testWorkerPipeline() {
   assert.equal(bitmapCloseCount, 1, 'The decoded bitmap must be released after encoding completes');
 }
 
-testWorkerPipeline().then(() => {
+testLegacyFeatureGate().then(testWorkerPipeline).then(() => {
   console.log('Canonical box-art cache and Worker tests passed');
 }).catch(error => {
   console.error(error);
