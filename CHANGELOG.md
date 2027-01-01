@@ -2,6 +2,11 @@
 
 All notable changes to the independently maintained fidoboy Moonlight Tizen fork are recorded here.
 
+## v2.1.4
+
+### Changed
+- Loading the app list: The system for retrieving and processing app cover art on the host has been modified to make it faster. This is especially important when there are many apps on a single host. The local cache is now shared by the main application and the SmartHub preview card service.
+
 ## v2.1.3
 
 ### Added
