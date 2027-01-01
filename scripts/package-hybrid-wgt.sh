@@ -57,7 +57,7 @@ run_tz() {
   set -e
   echo "::endgroup::"
   if (( command_status != 0 )); then
-    if [[ "$label" == "create-signing-certificate" ]]; then capture_tizen_diagnostics; fi
+    capture_tizen_diagnostics
     echo "::error::Tizen Core command failed in step '$label' with exit code $command_status."
     return "$command_status"
   fi
