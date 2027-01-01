@@ -168,7 +168,7 @@ function startLocalServer() {
         }
 
         // Fallback after a TV reboot, when the in-memory route map is empty.
-        // Only accept a plain preview filename; never use request path segments on disk.
+        // Only accept a known preview/canonical-artwork filename; never use request path segments on disk.
         var fallbackMatch = /^\/((?:boxart-v3|preview-v2)-[A-Za-z0-9_-]+\.jpg)$/.exec(route || '');
         if (fallbackMatch) {
           var fallbackFileName = fallbackMatch[1];
