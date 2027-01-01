@@ -12,10 +12,13 @@
 
   function createCanonicalJpeg(blob, options) {
     return createImageBitmap(blob).then(function(bitmap) {
+      var sourceWidth = bitmap.width;
+      var sourceHeight = bitmap.height;
+      if (!sourceWidth || !sourceHeight) {
+        if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+        return null;
+      }
       try {
-        var sourceWidth = bitmap.width;
-        var sourceHeight = bitmap.height;
-        if (!sourceWidth || !sourceHeight) return Promise.resolve(null);
 
         var sourceX = 0;
         var sourceY = 0;
@@ -40,7 +43,10 @@
         var height = Math.max(1, Math.round(sourceCropHeight * scale));
         var canvas = new OffscreenCanvas(width, height);
         var context = canvas.getContext('2d');
-        if (!context) return Promise.resolve(null);
+        if (!context) {
+          if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+          return null;
+        }
 
         function encodeAtCurrentSize() {
           canvas.width = width;
@@ -79,9 +85,16 @@
           });
         }
 
-        return encodeUntilWithinLimit();
-      } finally {
+        return encodeUntilWithinLimit().then(function(jpegBlob) {
+          if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+          return jpegBlob;
+        }, function(error) {
+          if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+          throw error;
+        });
+      } catch (error) {
         if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+        throw error;
       }
     });
   }
