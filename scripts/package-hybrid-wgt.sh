@@ -532,6 +532,11 @@ package_hybrid() {
   mkdir -p "$project"
   unzip -q "$draft" -d "$project"
 
+  # Tizen Core signs the draft WGT with its default certificates even when
+  # the final package is intended to be unsigned. Remove those package-level
+  # signatures before any manifest normalization or final ZIP assembly.
+  rm -f "$project/author-signature.xml" "$project/signature1.xml" "$project/signature2.xml"
+
   # ForceGM is the sole variant-specific payload change. Apply its metadata
   # after assembling the common hybrid package and before creating the final WGT.
   if [[ "$name" == *ForceGM* ]]; then
