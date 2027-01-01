@@ -1277,11 +1277,11 @@ NvHTTP.prototype = {
         var generation = getBoxArtCacheGeneration(fileName);
         var boxArtUrl = self._baseUrlHttps + '/appasset?' + self._buildUidStr() +
           '&appid=' + appId + '&AssetType=2&AssetIdx=0';
-        var request = requiresNativeWmpApplicationBackend()
+        var boxArtRequest = requiresNativeWmpApplicationBackend()
           ? self._openUrlWithTimeout(boxArtUrl, self.ppkstr, null, true)
           : sendMessage('openUrl', [boxArtUrl, self.ppkstr, true]);
 
-        request.then(function(boxArtBuffer) {
+        boxArtRequest.then(function(boxArtBuffer) {
           try {
             boxArtBuffer = validateBinaryHttpResponse(boxArtBuffer);
           } catch (error) {
@@ -1376,6 +1376,7 @@ NvHTTP.prototype = {
     });
   },
 
+  // Remove one app's original and Smart Hub Preview artwork.
   invalidateBoxArt: function(appId) {
     var fileName = getSmartHubPreviewFileName(this.serverUid, appId);
     advanceBoxArtCacheGeneration(fileName);
