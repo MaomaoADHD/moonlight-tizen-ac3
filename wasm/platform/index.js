@@ -2732,13 +2732,20 @@ function regenerateAppImageThumbnails() {
           return new Promise(function(resolve) {
             image.onload = function() {
               delete image.dataset.artworkError;
+              image.dataset.boxArtNewLoaded = 'true';
+              image.style.visibility = '';
               image.classList.add('fade-in');
               resolve();
             };
             image.onerror = function() {
               image.dataset.artworkError = 'true';
               if (typeof host.invalidateBoxArt === 'function') host.invalidateBoxArt(app.id);
-              image.onload = function() { image.classList.add('fade-in'); resolve(); };
+              image.onload = function() {
+                image.dataset.boxArtNewLoaded = 'true';
+                image.style.visibility = '';
+                image.classList.add('fade-in');
+                resolve();
+              };
               image.onerror = function() { resolve(); };
               image.src = 'static/res/placeholder_error.svg';
             };
@@ -2750,7 +2757,12 @@ function regenerateAppImageThumbnails() {
           if (typeof host.invalidateBoxArt === 'function') host.invalidateBoxArt(app.id);
           return new Promise(function(resolve) {
             image.dataset.artworkError = 'true';
-            image.onload = function() { image.classList.add('fade-in'); resolve(); };
+            image.onload = function() {
+              image.dataset.boxArtNewLoaded = 'true';
+              image.style.visibility = '';
+              image.classList.add('fade-in');
+              resolve();
+            };
             image.onerror = function() { resolve(); };
             image.src = 'static/res/placeholder_error.svg';
           });
@@ -6419,6 +6431,8 @@ function showBoxArtProcessing(card, clearPrevious) {
   if (!card) return;
   if (clearPrevious) {
     Array.prototype.forEach.call(card.querySelectorAll('img'), function(image) {
+      image.dataset.boxArtPreviousHidden = 'true';
+      delete image.dataset.boxArtNewLoaded;
       image.style.visibility = 'hidden';
     });
   }
@@ -6439,6 +6453,12 @@ function hideBoxArtProcessing(card) {
   var overlay = card.querySelector('.box-art-loading-overlay');
   if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
   Array.prototype.forEach.call(card.querySelectorAll('img'), function(image) {
+    if (image.dataset.boxArtPreviousHidden === 'true') {
+      if (image.dataset.boxArtNewLoaded === 'true') image.style.visibility = '';
+      delete image.dataset.boxArtPreviousHidden;
+      delete image.dataset.boxArtNewLoaded;
+      return;
+    }
     image.style.visibility = '';
   });
 }
@@ -6756,6 +6776,8 @@ function showApps(host, options) {
               // Track the card image load independently from the host app-list response.
               boxArtPlaceholderImg.onload = function() {
                 delete boxArtPlaceholderImg.dataset.artworkError;
+                boxArtPlaceholderImg.dataset.boxArtNewLoaded = 'true';
+                boxArtPlaceholderImg.style.visibility = '';
                 boxArtPlaceholderImg.classList.add('fade-in');
                 resolveBoxArt();
               };
@@ -6767,6 +6789,8 @@ function showApps(host, options) {
                 }
                 // A single broken image must not prevent the rest of the app list from loading.
                 boxArtPlaceholderImg.onload = function() {
+                  boxArtPlaceholderImg.dataset.boxArtNewLoaded = 'true';
+                  boxArtPlaceholderImg.style.visibility = '';
                   boxArtPlaceholderImg.classList.add('fade-in');
                   resolveBoxArt();
                 };
@@ -6808,6 +6832,8 @@ function showApps(host, options) {
               }
               // A failed artwork request is local to this card; show the fallback and continue.
               boxArtPlaceholderImg.onload = function() {
+                boxArtPlaceholderImg.dataset.boxArtNewLoaded = 'true';
+                boxArtPlaceholderImg.style.visibility = '';
                 boxArtPlaceholderImg.classList.add('fade-in');
                 resolveBoxArt();
               };
