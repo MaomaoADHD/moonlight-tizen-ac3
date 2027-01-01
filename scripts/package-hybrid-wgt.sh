@@ -94,7 +94,7 @@ author_password_entropy="$(openssl rand -hex 32)"
 export TIZEN_AUTHOR_PASSWORD="M${author_password_entropy}x7"
 unset author_password_entropy
 
-run_tz "create-signing-certificate" tizen certificate -a Moonlight -f Moonlight -p "$TIZEN_AUTHOR_PASSWORD"
+run_tz "create-signing-certificate" tizen certificate -a Moonlight -n "Moonlight Tizen" -f Moonlight -p "$TIZEN_AUTHOR_PASSWORD"
 author_key="$TIZEN_STUDIO_DATA_PATH/keystore/author/Moonlight.p12"
 openssl pkcs12 -legacy -in "$author_key" -passin env:TIZEN_AUTHOR_PASSWORD -noout
 run_tz "register-signing-profile" tizen security-profiles add -n Moonlight -a "$author_key" -p "$TIZEN_AUTHOR_PASSWORD" -- "$TIZEN_STUDIO_DATA_PATH/profile"
