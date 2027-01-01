@@ -2718,58 +2718,87 @@ function regenerateAppImageThumbnails() {
         return existingIds[String(app.id)] === document.getElementById('game-container-' + app.id);
       });
 
-      var refreshes = appsToRegenerate.map(function(app) {
-        var card = document.getElementById('game-container-' + app.id);
-        var image = card && card.querySelector('img');
-        if (!image) return Promise.resolve();
+      // Regenerate existing cards one at a time. Keep each card's old image
+      // visible until its own cache entry is invalidated, then retain the spinner
+      // until both the replacement image and its background processing are ready.
+      var refreshSequence = appsToRegenerate.reduce(function(sequence, app) {
+        return sequence.then(function() {
+          if (!isCurrent()) return;
 
-        var boxArtLifecycleToken = {};
-        return Promise.resolve(host.getBoxArt(app.id, true, {
-          onProcessingStart: function(state) { showBoxArtProcessing(card, state.clearPrevious, boxArtLifecycleToken); },
-          onProcessingEnd: function() { hideBoxArtProcessing(card, boxArtLifecycleToken); }
-        })).then(function(dataUrl) {
-          if (!isCurrent() || !document.documentElement.contains(image)) return;
-          return new Promise(function(resolve) {
-            image.onload = function() {
-              delete image.dataset.artworkError;
-              image.dataset.boxArtNewLoaded = 'true';
-              image.style.visibility = '';
-              image.classList.add('fade-in');
-              resolve();
-            };
-            image.onerror = function() {
-              image.dataset.artworkError = 'true';
-              if (typeof host.invalidateBoxArt === 'function') host.invalidateBoxArt(app.id);
+          var card = document.getElementById('game-container-' + app.id);
+          var image = card && card.querySelector('img');
+          if (!image || !document.documentElement.contains(image)) return;
+
+          var boxArtLifecycleToken = {};
+          var resolveProcessingFinished;
+          var processingFinished = new Promise(function(resolve) {
+            resolveProcessingFinished = resolve;
+          });
+
+          function loadImage(source, isErrorArtwork) {
+            return new Promise(function(resolve) {
               image.onload = function() {
+                if (isErrorArtwork) {
+                  image.dataset.artworkError = 'true';
+                } else {
+                  delete image.dataset.artworkError;
+                }
                 image.dataset.boxArtNewLoaded = 'true';
                 image.style.visibility = '';
                 image.classList.add('fade-in');
                 resolve();
               };
-              image.onerror = function() { resolve(); };
-              image.src = 'static/res/placeholder_error.svg';
-            };
-            image.src = dataUrl;
-          });
-        }).catch(function(error) {
-          if (!isCurrent() || !document.documentElement.contains(image)) return;
-          console.warn('%c[index.js, regenerateAppImageThumbnails]', 'color: gray;', 'Failed to regenerate artwork for app ID ' + app.id + ':', error);
-          if (typeof host.invalidateBoxArt === 'function') host.invalidateBoxArt(app.id);
-          return new Promise(function(resolve) {
-            image.dataset.artworkError = 'true';
-            image.onload = function() {
-              image.dataset.boxArtNewLoaded = 'true';
-              image.style.visibility = '';
-              image.classList.add('fade-in');
-              resolve();
-            };
-            image.onerror = function() { resolve(); };
-            image.src = 'static/res/placeholder_error.svg';
+              image.onerror = function() {
+                if (isErrorArtwork) {
+                  resolve();
+                  return;
+                }
+                image.dataset.artworkError = 'true';
+                if (typeof host.invalidateBoxArt === 'function') host.invalidateBoxArt(app.id);
+                loadImage('static/res/placeholder_error.svg', true).then(resolve);
+              };
+              image.src = source;
+            });
+          }
+
+          var boxArtRequest;
+          try {
+            boxArtRequest = Promise.resolve(host.getBoxArt(app.id, true, {
+              onProcessingStart: function(state) {
+                showBoxArtProcessing(card, state.clearPrevious, boxArtLifecycleToken);
+              },
+              onProcessingEnd: function() {
+                resolveProcessingFinished();
+                // If the operation was cancelled while this card was processing,
+                // remove its overlay when the underlying request finally settles.
+                if (!isCurrent()) hideBoxArtProcessing(card, boxArtLifecycleToken);
+              }
+            }));
+          } catch (error) {
+            resolveProcessingFinished();
+            boxArtRequest = Promise.reject(error);
+          }
+
+          return boxArtRequest.then(function(dataUrl) {
+            if (!isCurrent() || !document.documentElement.contains(image)) return;
+            return loadImage(dataUrl, false);
+          }).catch(function(error) {
+            if (!isCurrent() || !document.documentElement.contains(image)) return;
+            console.warn('%c[index.js, regenerateAppImageThumbnails]', 'color: gray;', 'Failed to regenerate artwork for app ID ' + app.id + ':', error);
+            if (typeof host.invalidateBoxArt === 'function') host.invalidateBoxArt(app.id);
+            return loadImage('static/res/placeholder_error.svg', true);
+          }).then(function() {
+            if (!isCurrent() || !document.documentElement.contains(image)) return;
+            return processingFinished;
+          }).then(function() {
+            if (isCurrent() && document.documentElement.contains(image)) {
+              hideBoxArtProcessing(card, boxArtLifecycleToken);
+            }
           });
         });
-      });
+      }, Promise.resolve());
 
-      return Promise.all(refreshes).then(function() {
+      return refreshSequence.then(function() {
         if (!isCurrent()) return;
         var previewPromisesForUpdate = window.previewPromises || [];
         var previewPromiseCountForUpdate = previewPromisesForUpdate.length;
@@ -6294,7 +6323,7 @@ function sortAppsForHost(host, appList) {
 // The Apps view state is tracked in memory so background polling never needs a DOM visibility query.
 
 // Handle layout elements when displaying the Apps view
-function showAppsMode(keepInteractionLocked, afterShown, deferPostTransitionActions, preserveLoadingSnackbar) {
+function showAppsMode(keepInteractionLocked, afterShown, deferPostTransitionActions, preserveLoadingSnackbar, preserveGridVisibility) {
   window._appsGridActive = true;
   stopDisabledSwitchAppearanceObserver();
   if (!deferPostTransitionActions) updateAmbientBackgroundActivation(true);
@@ -6325,7 +6354,9 @@ function showAppsMode(keepInteractionLocked, afterShown, deferPostTransitionActi
       Navigation.switch();
     }
   };
-  if (preserveVisibleAppGrid) {
+  if (preserveVisibleAppGrid || (preserveGridVisibility && $('#game-grid').is(':visible'))) {
+    // Cached cards have already been revealed progressively. Do not hide and
+    // fade in the whole grid again after the cached-list reconciliation.
     finishAppsGridReveal();
   } else {
     $('#game-grid').stop(true, true).hide().fadeIn(UI_FADE_DURATION_MS, finishAppsGridReveal);
@@ -6632,7 +6663,7 @@ function showApps(host, options) {
           }
           clearViewLoadingSnackbarTimer();
           // Navigate to the Apps view
-          showAppsMode(appListInteractionLocked || !!(options && options.keepInteractionLocked));
+          showAppsMode(appListInteractionLocked || !!(options && options.keepInteractionLocked), undefined, undefined, undefined, !!(options && options.preserveGridVisibility));
           // Stream recovery excludes this host from the global polling restart.
           // With no apps there are no box-art downloads to trigger the usual resume.
           beginBackgroundPollingOfHost(host);
@@ -6876,7 +6907,7 @@ function showApps(host, options) {
 
         // Enter Apps mode only after the non-empty grid has been reconciled.
         // Preserve any interaction lock until the caller completes navigation.
-        showAppsMode(appListInteractionLocked || !!(options && options.keepInteractionLocked));
+        showAppsMode(appListInteractionLocked || !!(options && options.keepInteractionLocked), undefined, undefined, undefined, !!(options && options.preserveGridVisibility));
 
         var settledPromises = boxArtPromises;
 
@@ -7007,7 +7038,8 @@ function showAppsWithCachedList(host) {
     appListOverride: cachedAppList,
     forceRebuildAppGrid: true,
     suppressLoadingSnackbar: true,
-    suppressEmptyListSnackbar: true
+    suppressEmptyListSnackbar: true,
+    preserveGridVisibility: true
   }).then(function() {
     if (!isCurrentOperation()) return;
 
