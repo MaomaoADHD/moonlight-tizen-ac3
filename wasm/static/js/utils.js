@@ -1354,11 +1354,13 @@ NvHTTP.prototype = {
               setPreviewImageStatus(fileName, true);
               resolve(cachedReader.result);
             } else {
+              setPreviewImageStatus(fileName, false);
               try { tizen.filesystem.deleteFile(filePath); } catch (error) {}
               fetchOriginalPng();
             }
           };
           cachedReader.onerror = function() {
+            setPreviewImageStatus(fileName, false);
             try { tizen.filesystem.deleteFile(filePath); } catch (error) {}
             fetchOriginalPng();
           };
@@ -1366,6 +1368,7 @@ NvHTTP.prototype = {
           return;
         } catch (cacheError) {
           // No canonical JPEG exists yet; fetch the source PNG and build it once.
+          setPreviewImageStatus(fileName, false);
         }
       }
 
