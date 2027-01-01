@@ -1113,7 +1113,7 @@ const REPO_NAME = '__REPO_NAME__'; // Placeholder for repository name, which sho
 function getSmartHubPreviewFileName(serverUid, appId) {
   var hostKey = String(serverUid == null ? 'host' : serverUid).replace(/[^A-Za-z0-9_-]/g, '_');
   var appKey = String(appId == null ? 'app' : appId).replace(/[^A-Za-z0-9_-]/g, '_');
-  return 'preview-v2-' + hostKey + '-' + appKey + '.jpg';
+  return 'boxart-v3-' + hostKey + '-' + appKey + '.jpg';
 }
 
 var _previewApps = {}; // Per-host app cache for Smart Hub Preview: {serverUid: {hostname, address, apps: [{id, title, imageUri}]}}
