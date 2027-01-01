@@ -6746,8 +6746,12 @@ function showApps(host, options) {
           }) : null;
           var boxArtPromise = new Promise(function(resolveBoxArt, rejectBoxArt) {
             host.getBoxArt(app.id, options && options.forceRefreshBoxArt === true, {
-            onProcessingStart: function(state) { showBoxArtProcessing(gameContainer[0], state.clearPrevious); },
-            onProcessingEnd: function() { hideBoxArtProcessing(gameContainer[0]); }
+              onProcessingStart: function(state) {
+                showBoxArtProcessing(document.getElementById('game-container-' + app.id), state.clearPrevious);
+              },
+              onProcessingEnd: function() {
+                hideBoxArtProcessing(document.getElementById('game-container-' + app.id));
+              }
           }).then(function(resolvedPromise) {
               // Track the card image load independently from the host app-list response.
               boxArtPlaceholderImg.onload = function() {
