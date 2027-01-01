@@ -117,19 +117,13 @@ def validate_pair(staging):
 
 def install(staging, target):
     target.parent.mkdir(parents=True, exist_ok=True)
-    backup = target.with_name(target.name + ".previous")
-    if backup.exists():
-        shutil.rmtree(backup)
-    if target.exists():
-        os.replace(target, backup)
-    try:
-        os.replace(staging, target)
-    except Exception:
-        if backup.exists() and not target.exists():
-            os.replace(backup, target)
-        raise
-    if backup.exists():
-        shutil.rmtree(backup)
+    # Tizen Studio package-manager directories can be mounted separately, so
+    # rename() is not guaranteed to work across the SDK's filesystem layout.
+    if target.is_symlink():
+        target.unlink()
+    elif target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(staging, target)
 
 
 def main():
