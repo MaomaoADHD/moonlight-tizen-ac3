@@ -75,8 +75,8 @@ RUN set -euo pipefail \
          fi; \
        done \
     && for tool in g++ ar ranlib nm objdump strip; do test -x "$compiler_bin/${compiler_prefix}$tool"; done \
-    && printf 'export WMP_TIZEN10_SYSROOT=%q\\n' "$rootstrap" > /home/tizen/.wmp-tizen10-env \
-    && printf 'export WMP_TIZEN10_CC=%q\\n' "$compiler" >> /home/tizen/.wmp-tizen10-env \
+    && printf 'export WMP_TIZEN10_SYSROOT=%q\n' "$rootstrap" > /home/tizen/.wmp-tizen10-env \
+    && printf 'export WMP_TIZEN10_CC=%q\n' "$compiler" >> /home/tizen/.wmp-tizen10-env \
     && chmod 0644 /home/tizen/.wmp-tizen10-env \
     && "$compiler" --version | head -n 1 \
     && echo "Tizen 10 ARM rootstrap: $rootstrap" \
