@@ -20,6 +20,31 @@ verify_tizen_api5_restore() {
   echo "$project_label: verified Tizen.NET 6.0.0.14995 with Tizen.NET.API5 5.0.0.14638."
 }
 
+capture_tizen_diagnostics() {
+  local destination="$RUNNER_TEMP/tizen-diagnostics.log"
+  {
+    echo "===== TIZEN FAILURE CONTEXT ====="
+    id
+    printf 'HOME=%s\nTIZEN_STUDIO_DATA_PATH=%s\n' "$HOME" "$TIZEN_STUDIO_DATA_PATH"
+    command -v tizen || true
+    tizen --version 2>&1 || true
+    for path in /home/tizen /home/tizen/tizen-studio /home/tizen/tizen-studio/tools/certificate-generator /home/tizen/tizen-studio-data /root/.tizen /root/.metadata; do
+      if [[ -e "$path" ]]; then stat -c '%A %U:%G %n' "$path"; fi
+    done
+    echo "===== RECENT TIZEN INTERNAL LOGS (passwords redacted) ====="
+    find /home/tizen/.metadata /home/tizen/tizen-studio-data /home/tizen/tizen-studio /root/.tizen /root/.metadata /tmp \
+      -type f \( -name '*.log' -o -name '*.trace' \) -mmin -20 -size -5M -print0 2>/dev/null |
+      while IFS= read -r -d '' log; do
+        echo "--- $log (last 200 lines) ---"
+        if [[ -n "${TIZEN_AUTHOR_PASSWORD:-}" ]]; then
+          sed "s/${TIZEN_AUTHOR_PASSWORD}/[REDACTED]/g" "$log" | tail -n 200
+        else
+          tail -n 200 "$log"
+        fi
+      done
+  } 2>&1 | tee "$destination"
+}
+
 run_tz() {
   local label="$1"
   shift
@@ -32,6 +57,7 @@ run_tz() {
   set -e
   echo "::endgroup::"
   if (( command_status != 0 )); then
+    if [[ "$label" == "create-signing-certificate" ]]; then capture_tizen_diagnostics; fi
     echo "::error::Tizen Core command failed in step '$label' with exit code $command_status."
     return "$command_status"
   fi
