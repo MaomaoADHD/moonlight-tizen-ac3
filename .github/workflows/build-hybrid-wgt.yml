@@ -416,7 +416,7 @@ jobs:
         run: |
           set +e
           if [[ -s "$RUNNER_TEMP/tizen-diagnostics.log" ]]; then
-            echo "::group::Tizen certificate generator diagnostics"
+            echo "::group::Tizen build diagnostics"
             cat "$RUNNER_TEMP/tizen-diagnostics.log"
             echo "::endgroup::"
           fi
