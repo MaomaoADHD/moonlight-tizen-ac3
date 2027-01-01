@@ -30,7 +30,7 @@ function option(name, fallback) {
 
 const scenario = option('--scenario', 'all').toLowerCase();
 const theme = option('--theme', 'original');
-const outputDir = resolve(option('--output', 'artifacts/ui-screenshots'));
+const outputDir = resolve(option('--output', 'res/screenshots'));
 const indexUrl = pathToFileURL(resolve('wasm/index.html')).href;
 const platformProbeSource = await readFile(resolve('res/platform.js'), 'utf8');
 const platformStartupScript = [
