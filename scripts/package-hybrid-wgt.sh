@@ -574,8 +574,7 @@ package_hybrid() {
   test -s "$draft"
   unzip -tq "$draft"
 
-  # 2. Expand the assembled package so the standard Tizen CLI can sign
-  #    the complete hybrid payload, including the embedded service TPK.
+  # 2. Expand the assembled package for final manifest normalization and audit.
   rm -rf "$project"
   mkdir -p "$project"
   unzip -q "$draft" -d "$project"
@@ -687,46 +686,19 @@ PY
   #    every referenced service application into this manifest.
   python3 scripts/normalize-hybrid-manifest.py "$project/tizen-manifest.xml" "$service_tpk" "$wmp_tpk" "$diagnostics_tpk"
 
-  # 4. Sign the already assembled hybrid project with the standard
-  #    Tizen package command. Prompts match the AC3 Dockerfile.
-  cat > "$RUNNER_TEMP/tizen-package-expect.exp" <<'EXPECT'
-set timeout -1
-log_user 1
-spawn {*}$argv
-expect {
-  -re {Author password:} { send -- "$env(TIZEN_AUTHOR_PASSWORD)\r"; exp_continue }
-  "Yes: (Y), No: (N) ?" { send -- "N\r"; exp_continue }
-  eof
-}
-set status [wait]
-exit [lindex $status 3]
-EXPECT
-  chmod 600 "$RUNNER_TEMP/tizen-package-expect.exp"
-  expect "$RUNNER_TEMP/tizen-package-expect.exp" tizen package -t wgt -- "$project"
-
-  test -s "$project/Moonlight.wgt"
-  cp "$project/Moonlight.wgt" "$output"
-
+  # 4. Write the final WGT as a plain ZIP. Never invoke "tizen package":
+  #    it injects author-signature.xml and distributor signature files.
+  rm -f "$output"
+  (cd "$project" && zip -qr -X "$output" . -x '.*')
+  test -s "$output"
   unzip -tq "$output"
 
-  # Verify the XML signatures cryptographically using the certificates
-  # embedded in each signature, including all referenced package digests.
-  local signature_check="$RUNNER_TEMP/$name-signature-check"
+  local signature_check="$RUNNER_TEMP/$name-unsigned-package-check"
   rm -rf "$signature_check"
   mkdir -p "$signature_check"
   unzip -q "$output" -d "$signature_check"
 
-  author_certificate="$RUNNER_TEMP/author-signing-certificate.pem"
-  distributor_certificate="$RUNNER_TEMP/distributor-signing-certificate.pem"
-  openssl pkcs12 -legacy -in "/home/tizen/tizen-studio-data/keystore/author/Moonlight.p12" \
-    -clcerts -nokeys -passin env:TIZEN_AUTHOR_PASSWORD -out "$author_certificate"
-  distributor_password="$(printf '%s' 'dGl6ZW5wa2NzMTJwYXNzZm9yZHNpZ25lcg==' | base64 -d)"
-  openssl pkcs12 -legacy -in "/home/tizen/tizen-studio/tools/certificate-generator/certificates/distributor/tizen-distributor-signer.p12" \
-    -clcerts -nokeys -passin "pass:$distributor_password" -out "$distributor_certificate"
-  python3 scripts/verify-tizen-xmlsig.py "$signature_check" \
-    "$author_certificate" "$distributor_certificate" "$RUNNER_TEMP/xml-c14n"
-
-  # 5. Validate the final signed WGT, not the unsigned tz pack output.
+  # 5. Validate the final unsigned WGT and its expanded service payloads.
   python3 - "$output" "$service_tpk" "$wmp_tpk" "$diagnostics_tpk" "$source" "$DOTNET_BUILD_CONFIGURATION" <<'PY'
 import sys
 import zipfile
@@ -739,7 +711,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
     names = set(package.namelist())
     pdb_files = sorted(name for name in names if name.lower().endswith(".pdb"))
     if configuration == "Release" and pdb_files:
-        raise SystemExit("Final signed Release hybrid WGT contains forbidden debug symbol files: " + ", ".join(pdb_files))
+        raise SystemExit("Final unsigned Release hybrid WGT contains forbidden debug symbol files: " + ", ".join(pdb_files))
     service_names = set(service.namelist())
     wmp_names = set(wmp.namelist())
     # Tizen Core's hybrid packer expands the referenced service TPK
@@ -764,7 +736,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         missing_service = sorted(service_payload - names)
         if missing_service:
             raise SystemExit(
-                f"Final hybrid WGT is missing expanded {label} TPK files: "
+                f"Final unsigned hybrid WGT is missing expanded {label} TPK files: "
                 + ", ".join(missing_service)
             )
         changed_service = [
@@ -778,9 +750,12 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
             )
         embedded_service_count += len(service_payload)
 
+    forbidden_signatures = {"author-signature.xml", "signature1.xml", "signature2.xml"}
+    present_signatures = sorted(forbidden_signatures & names)
+    if present_signatures:
+        raise SystemExit("Unsigned WGT unexpectedly contains Tizen signatures: " + ", ".join(present_signatures))
     required = {
-        "config.xml", "tizen-manifest.xml", "author-signature.xml",
-        "signature1.xml", "bin/MoonlightAmbilight.dll", "res/libtzcapturec.so",
+        "config.xml", "tizen-manifest.xml", "bin/MoonlightAmbilight.dll", "res/libtzcapturec.so",
         "bin/MoonlightHost.dll", "res/lib/libmlengine_legacy.so",
         "res/lib/libmlengine_tizen10.so",
         "shared/res/WmpService.png",
@@ -796,7 +771,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
     }
     missing = sorted(required - names)
     if missing:
-        raise SystemExit("Final signed hybrid WGT missing: " + ", ".join(missing))
+        raise SystemExit("Final unsigned hybrid WGT missing: " + ", ".join(missing))
     duplicated_test_assets = sorted(
         "res/wgt/static/res/" + name
         for name in (
@@ -815,28 +790,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
             + ", ".join(duplicated_test_assets)
         )
 
-    ds = "{http://www.w3.org/2000/09/xmldsig#}"
-    for signature_name in ("author-signature.xml", "signature1.xml"):
-        try:
-            signature_root = ET.fromstring(package.read(signature_name))
-        except ET.ParseError as exc:
-            raise SystemExit(f"Invalid {signature_name}: {exc}")
-        signatures = list(signature_root.iter(ds + "Signature"))
-        if not signatures:
-            raise SystemExit(f"{signature_name} contains no XML Digital Signature")
-        for signature in signatures:
-            value = signature.find(".//" + ds + "SignatureValue")
-            refs = signature.findall(".//" + ds + "Reference")
-            if value is None or not (value.text or "").strip():
-                raise SystemExit(f"{signature_name} has an empty SignatureValue")
-            if not refs or any(
-                ref.find(ds + "DigestValue") is None or
-                not (ref.find(ds + "DigestValue").text or "").strip()
-                for ref in refs
-            ):
-                raise SystemExit(f"{signature_name} has missing reference digests")
-
-    manifest = ET.fromstring(package.read("tizen-manifest.xml"))
+undefined    manifest = ET.fromstring(package.read("tizen-manifest.xml"))
     service_app_nodes = [
         node for node in manifest.iter()
         if node.tag.endswith("service-application")
@@ -888,7 +842,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
     ):
         raise SystemExit("Final Ambilight service is missing background-network capability")
     if "bin/MoonlightAmbilight.dll" not in names or not package.read("bin/MoonlightAmbilight.dll"):
-        raise SystemExit("Final WGT is missing the Ambilight service assembly")
+        raise SystemExit("Final unsigned WGT is missing the Ambilight service assembly")
     wmp_app = service_apps["MoonLightS.WmpService"]
     expected_wmp = {
         "exec": "MoonlightHost.dll",
@@ -901,7 +855,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         "taskmanage": "false",
     }
     if "bin/MoonlightHost.dll" not in names or not package.read("bin/MoonlightHost.dll"):
-        raise SystemExit("Final WGT is missing the WMP .NET service assembly")
+        raise SystemExit("Final unsigned WGT is missing the WMP .NET service assembly")
     for key, value in expected_wmp.items():
         if wmp_app.get(key) != value:
             raise SystemExit(f"Final WMP service manifest {key} must be {value!r}")
@@ -941,7 +895,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         if item.is_file():
             member = "res/wgt/" + item.relative_to(source_path).as_posix()
             if member not in names or package.read(member) != item.read_bytes():
-                raise SystemExit("Moonlight Web payload changed or missing after signing: " + member)
+                raise SystemExit("Moonlight Web payload changed or missing in unsigned WGT: " + member)
 
     outer_config = ET.fromstring(package.read("config.xml"))
     web_config_payload = ET.fromstring(package.read("res/wgt/config.xml"))
@@ -997,13 +951,13 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
         )
 
 
-    print("Final signed hybrid WGT verified:")
+    print("Final unsigned hybrid WGT verified:")
     print(f"  Expanded Ambilight, WMP and TV audio diagnostics TPK payloads byte-for-byte preserved: {embedded_service_count} files.")
-    print("  Author and distributor XML signatures are present and structurally valid.")
+    print("  No author or distributor XML signature files are present.")
     print("  Moonlight Web payload and manifest are preserved; obsolete native splash assets are absent.")
 PY
 
-  # Validate the native engine from the final signed WGT.
+  # Validate the native engine from the final unsigned WGT.
   for engine_name in libmlengine_legacy.so libmlengine_tizen10.so; do
     local engine="$signature_check/res/lib/$engine_name"
   local elf_header="$RUNNER_TEMP/$name-engine-elf-header.txt"
@@ -1043,7 +997,7 @@ if [[ -n "${BUILD_OUTPUT_NAME:-}" ]]; then
   cp "$RUNNER_TEMP/$BUILD_OUTPUT_NAME" "$RUNNER_TEMP/hybrid-output/$BUILD_OUTPUT_NAME"
 else
   # Build/package all shared components once, then create the two final
-  # variants. They diverge only in res/wgt/config.xml before final signing.
+  # variants. They diverge only in res/wgt/config.xml; both final WGTs remain unsigned.
   standard_name="Moonlight.wgt"
   forcegm_name="Moonlight-ForceGM.wgt"
   if [[ "$DOTNET_BUILD_CONFIGURATION" == "Debug" ]]; then
