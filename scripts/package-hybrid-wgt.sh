@@ -105,7 +105,7 @@ author_key="$TIZEN_STUDIO_DATA_PATH/keystore/author/Moonlight.p12"
 run_tz "create-signing-certificate" runuser -u tizen -- env \
   HOME=/home/tizen \
   TIZEN_STUDIO_DATA_PATH="$TIZEN_STUDIO_DATA_PATH" \
-  "$TIZEN_CORE_CLI" cert -n "Moonlight Tizen" -f Moonlight -p "$TIZEN_AUTHOR_PASSWORD"
+  "$TIZEN_CORE_CLI" cert -n "Moonlight Tizen" -f "$author_key" -p "$TIZEN_AUTHOR_PASSWORD"
 test -s "$author_key"
 openssl pkcs12 -legacy -in "$author_key" -passin env:TIZEN_AUTHOR_PASSWORD -noout
 run_tz "register-signing-profile" tizen security-profiles add -n Moonlight -a "$author_key" -p "$TIZEN_AUTHOR_PASSWORD" -- "$TIZEN_STUDIO_DATA_PATH/profile"
