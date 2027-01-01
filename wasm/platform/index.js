@@ -3831,8 +3831,12 @@ function hostMenuDialog(host) {
       action: function() {
         // Refresh the list of apps for the target host
         snackbarLogLong('Refreshing the list of %1$s applications...', host.hostname);
-        host.clearBoxArt();
-        host.getAppListWithCacheFlush();
+        host.clearBoxArt().then(function() {
+          host.getAppListWithCacheFlush();
+        }, function(error) {
+          console.error('%c[index.js, hostMenuDialog]', 'color: green;', 'Error clearing cached box art before refreshing apps: ' + error.message);
+          host.getAppListWithCacheFlush();
+        });
       }
     },
     {
