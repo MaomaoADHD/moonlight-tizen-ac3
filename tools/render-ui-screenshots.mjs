@@ -1760,7 +1760,7 @@ try {
     console.log('Validated ' + name + ': ' + validation.detail);
 
     await mkdir(outputDir, { recursive: true });
-    const output = resolve(outputDir, 'moonlight-' + name + '.png');
+    const output = resolve(outputDir, 'moonlight-' + name + '.jpg');
     const captureGeometry = await page.evaluate((name) => {
       const bar = document.getElementById('configSummaryBar');
       const rect = bar && bar.getBoundingClientRect();
@@ -1798,7 +1798,8 @@ try {
     // finite animations at capture time as a final safeguard.
     const screenshotOptions = {
       path: output,
-      type: 'png',
+      type: 'jpeg',
+      quality: 75,
       fullPage: false
     };
     if (name !== 'stream-transition') {
