@@ -2,6 +2,7 @@
 """Install the pinned official Tizen certificate-generator into Tizen Studio."""
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -84,13 +85,28 @@ def openssl_certificate_args(cert):
 def validate_pair(staging):
     cert = staging / CA_CERT
     key = staging / CA_KEY
+    conf = staging / "certificates/developer/conf.ini"
+    if not conf.is_file():
+        raise RuntimeError("The official package is missing certificates/developer/conf.ini")
+    match = re.search(
+        r"^\\s*PASSWD_OF_ISSUER_FOR_DEV\\s*=\\s*(.*?)\\s*$",
+        conf.read_text(encoding="utf-8"),
+        flags=re.MULTILINE,
+    )
+    if not match:
+        raise RuntimeError("Could not read the developer CA key password from conf.ini")
+
     cert_cmd = openssl_certificate_args(cert)
     cert_public = subprocess.check_output(cert_cmd + ["-pubkey", "-noout"])
-    key_public = subprocess.check_output(
-        ["openssl", "pkey", "-in", str(key), "-pubout"],
+    key_result = subprocess.run(
+        ["openssl", "pkey", "-in", str(key), "-passin", "stdin", "-pubout"],
+        input=(match.group(1) + "\\n").encode("utf-8"),
+        stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    if cert_public.strip() != key_public.strip():
+    if key_result.returncode:
+        raise RuntimeError("The developer CA private key in the official package could not be decrypted")
+    if cert_public.strip() != key_result.stdout.strip():
         raise RuntimeError("Tizen developer CA certificate and private key do not match")
     details = subprocess.check_output(
         cert_cmd + ["-subject", "-issuer", "-dates"], text=True
