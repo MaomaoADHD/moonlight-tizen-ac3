@@ -55,7 +55,7 @@ capture_tizen_diagnostics() {
     printf 'HOME=%s\n' "$HOME"
     command -v tizen || true
     tizen --version 2>&1 || true
-    for path in /home/tizen /home/tizen/tizen-studio /home/tizen/tizen-studio/tools/certificate-generator /home/tizen/tizen-studio-data /root/.tizen /root/.metadata; do
+    for path in /home/tizen /home/tizen/tizen-studio /home/tizen/tizen-studio-data /root/.tizen /root/.metadata; do
       if [[ -e "$path" ]]; then stat -c '%A %U:%G %n' "$path"; fi
     done
     echo "===== RECENT TIZEN INTERNAL LOGS (passwords redacted) ====="
