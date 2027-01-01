@@ -1296,9 +1296,16 @@ NvHTTP.prototype = {
         var generation = getBoxArtCacheGeneration(fileName);
         var boxArtUrl = self._baseUrlHttps + '/appasset?' + self._buildUidStr() +
           '&appid=' + appId + '&AssetType=2&AssetIdx=0';
-        var boxArtRequest = requiresNativeWmpApplicationBackend()
-          ? self._openUrlWithTimeout(boxArtUrl, self.ppkstr, null, true)
-          : sendMessage('openUrl', [boxArtUrl, self.ppkstr, true]);
+        var boxArtRequest;
+        try {
+          boxArtRequest = requiresNativeWmpApplicationBackend()
+            ? self._openUrlWithTimeout(boxArtUrl, self.ppkstr, null, true)
+            : sendMessage('openUrl', [boxArtUrl, self.ppkstr, true]);
+        } catch (error) {
+          finishProcessing(false);
+          reject(error);
+          return;
+        }
 
         boxArtRequest.then(function(boxArtBuffer) {
           try {
