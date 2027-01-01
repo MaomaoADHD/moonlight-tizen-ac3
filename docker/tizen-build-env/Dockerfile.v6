@@ -21,14 +21,14 @@ COPY docker/tizen-build-env/install-certificate-generator.py /opt/tizen-build/in
 RUN set -euo pipefail \
     && python3 /opt/tizen-build/install-certificate-generator.py "$TIZEN_STUDIO/tools" \
     && export TIZEN_STUDIO_DATA_PATH=/tmp/tizen-author-ca-smoke-test \
-    && rm -rf "$TIZEN_STUDIO_DATA_PATH" \
+    && rm -rf /tmp/tizen-author-ca-smoke-test \
     && tizen certificate -a Moonlight -f Moonlight -p 123456 \
-    && author_p12="$TIZEN_STUDIO_DATA_PATH/keystore/author/Moonlight.p12" \
+    && author_p12=/tmp/tizen-author-ca-smoke-test/keystore/author/Moonlight.p12 \
     && test -s "$author_p12" \
     && openssl pkcs12 -in "$author_p12" -passin pass:123456 -clcerts -nokeys \
          -out /tmp/tizen-author-ca-smoke-test/author.pem \
     && openssl x509 -in /tmp/tizen-author-ca-smoke-test/author.pem -noout -issuer -subject -dates \
-    && rm -rf "$TIZEN_STUDIO_DATA_PATH" /tmp/tizen-author-ca-smoke-test/author.pem
+    && rm -rf /tmp/tizen-author-ca-smoke-test
 
 RUN set -euo pipefail \
     && pm="$(find "$TIZEN_STUDIO" -type f -name 'package-manager-cli*' -perm -u+x -print -quit)" \
