@@ -95,13 +95,13 @@ WORKDIR /workspace
 RUN set -euo pipefail \
     && legacy_tool_bin=/opt/wmp-tizen-deps/toolchain/data/tools/arm-linux-gnueabi-gcc-6.2/bin \
     && for tool in gcc ar ranlib objdump; do \
-         test -x "$legacy_tool_bin/arm-linux-gnueabi-$tool"; \
+         path="$legacy_tool_bin/arm-linux-gnueabi-$tool"; \
+         if [[ ! -x "$path" ]]; then echo "V6 validation failed: legacy tool $path is missing or not executable" >&2; exit 1; fi; \
+         echo "V6 validation OK: legacy tool $tool"; \
        done \
-    && bash -lc 'source /home/tizen/.wmp-tizen10-env; bin="$(dirname "$WMP_TIZEN10_CC")"; prefix="$(basename "$WMP_TIZEN10_CC")"; prefix="${prefix%gcc}"; for tool in g++ ar ranlib nm objdump strip; do test -x "$bin/${prefix}$tool"; done' \
-    && test -s /opt/wmp-tizen-deps/sysroot/usr/include/stdio.h \
-    && test -s /opt/wmp-tizen50-deps/sysroot/usr/include/stdio.h \
-    && test -s /opt/wmp-backport-deps/arm-static/lib/libcrypto.a \
-    && test -s /opt/wmp-backport-deps/arm-static/lib/libssl.a \
-    && test -s /opt/wmp-backport-deps/arm-static/lib/libcurl.a \
-    && test -s /home/tizen/.wmp-tizen10-env \
+    && bash -lc 'set -e; source /home/tizen/.wmp-tizen10-env; echo "V6 validation: WMP_TIZEN10_CC=$WMP_TIZEN10_CC"; bin="$(dirname "$WMP_TIZEN10_CC")"; prefix="$(basename "$WMP_TIZEN10_CC")"; prefix="${prefix%gcc}"; for tool in g++ ar ranlib nm objdump strip; do path="$bin/${prefix}$tool"; if [[ ! -x "$path" ]]; then echo "V6 validation failed: Tizen 10 tool $path is missing or not executable" >&2; exit 1; fi; echo "V6 validation OK: Tizen 10 tool $tool"; done' \
+    && for path in /opt/wmp-tizen-deps/sysroot/usr/include/stdio.h /opt/wmp-tizen50-deps/sysroot/usr/include/stdio.h /opt/wmp-backport-deps/arm-static/lib/libcrypto.a /opt/wmp-backport-deps/arm-static/lib/libssl.a /opt/wmp-backport-deps/arm-static/lib/libcurl.a /home/tizen/.wmp-tizen10-env; do \
+         if [[ ! -s "$path" ]]; then echo "V6 validation failed: required file $path is missing or empty" >&2; exit 1; fi; \
+         echo "V6 validation OK: $path"; \
+       done \
     && echo "v6 build inputs verified"
