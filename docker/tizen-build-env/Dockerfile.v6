@@ -4,35 +4,11 @@ FROM ghcr.io/fidoboy/moonlight-tizen-build-env:6.1-v5
 
 USER root
 
-# Replace the expired Tizen Developers CA bundled with the inherited SDK
-# with the latest official certificate-generator package.
+# The hybrid packaging pipeline no longer uses Tizen's certificate generator.
+# Remove the copy inherited from v5 as well as any legacy version marker.
 RUN set -euo pipefail \
-    && archive=/tmp/certificate-generator_0.1.6_ubuntu-64.zip \
-    && extracted=/tmp/certificate-generator-0.1.6 \
-    && curl --fail --location --retry 3 \
-        https://download.tizen.org/sdk/tizenstudio/official/binary/certificate-generator_0.1.6_ubuntu-64.zip \
-        --output "$archive" \
-    && mkdir -p "$extracted" \
-    && unzip -q "$archive" -d "$extracted" \
-    && ca_file="$(find "$extracted" -type f -path '*/certificates/developer/tizen-developer-ca.cer' -print -quit)" \
-    && test -n "$ca_file" \
-    && generator_root="$(dirname "$(dirname "$(dirname "$ca_file")")")" \
-    && test -n "$(find "$generator_root" -type f -name 'KeyCertGeneratorApi.jar' -print -quit)" \
-    && install_dir="$TIZEN_STUDIO/tools/certificate-generator" \
-    && rm -rf "$install_dir" \
-    && mkdir -p "$install_dir" \
-    && cp -a "$generator_root/." "$install_dir/" \
-    && ca="$install_dir/certificates/developer/tizen-developer-ca.cer" \
-    && if ! openssl x509 -in "$ca" -noout -subject -enddate >/tmp/tizen-developer-ca-info.txt 2>/dev/null; then \
-         openssl x509 -inform DER -in "$ca" -noout -subject -enddate > /tmp/tizen-developer-ca-info.txt; \
-       fi \
-    && if openssl x509 -in "$ca" -noout -checkend 157680000 2>/dev/null; then :; \
-       else openssl x509 -inform DER -in "$ca" -noout -checkend 157680000; fi \
-    && cat /tmp/tizen-developer-ca-info.txt \
-    && printf '0.1.6\n' > /home/tizen/.certificate-generator-version \
-    && chmod 0644 /home/tizen/.certificate-generator-version \
-    && rm -rf "$archive" "$extracted" /tmp/tizen-developer-ca-info.txt
-
+    && rm -rf "$TIZEN_STUDIO/tools/certificate-generator" \
+    && rm -f /home/tizen/.certificate-generator-version
 COPY docker/tizen-build-env/fetch-tizen50-sysroot.sh /opt/tizen-build/fetch-tizen50-sysroot.sh
 RUN chmod 0755 /opt/tizen-build/fetch-tizen50-sysroot.sh \
     && /opt/tizen-build/fetch-tizen50-sysroot.sh /opt/wmp-tizen50-deps \
