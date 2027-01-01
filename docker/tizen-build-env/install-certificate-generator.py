@@ -89,7 +89,7 @@ def validate_pair(staging):
     if not conf.is_file():
         raise RuntimeError("The official package is missing certificates/developer/conf.ini")
     match = re.search(
-        r"^\\s*PASSWD_OF_ISSUER_FOR_DEV\\s*=\\s*(.*?)\\s*$",
+        r"^\s*PASSWD_OF_ISSUER_FOR_DEV\s*=\s*(.*?)\s*$",
         conf.read_text(encoding="utf-8"),
         flags=re.MULTILINE,
     )
@@ -100,7 +100,7 @@ def validate_pair(staging):
     cert_public = subprocess.check_output(cert_cmd + ["-pubkey", "-noout"])
     key_result = subprocess.run(
         ["openssl", "pkey", "-in", str(key), "-passin", "stdin", "-pubout"],
-        input=(match.group(1) + "\\n").encode("utf-8"),
+        input=(match.group(1) + "\n").encode("utf-8"),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
