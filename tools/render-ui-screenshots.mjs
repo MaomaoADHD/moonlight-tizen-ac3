@@ -1793,14 +1793,18 @@ try {
       throw new Error('Screenshot capture geometry changed after validation: ' +
         JSON.stringify(captureGeometry));
     }
-    // Disable finite CSS animations at capture time as a final safeguard;
-    // layout stability and resource readiness were checked immediately above.
-    await page.screenshot({
+    // Preserve the live stream-transition progress background and its
+    // deterministic progress-bar freeze. Other still scenarios can disable
+    // finite animations at capture time as a final safeguard.
+    const screenshotOptions = {
       path: output,
       type: 'png',
-      fullPage: false,
-      animations: 'disabled'
-    });
+      fullPage: false
+    };
+    if (name !== 'stream-transition') {
+      screenshotOptions.animations = 'disabled';
+    }
+    await page.screenshot(screenshotOptions);
     console.log('Rendered ' + output + ' (' + viewport.width + 'x' + viewport.height + ')');
     if (name === 'apps') {
       const count = await page.locator('#game-grid > .game-container').count();
