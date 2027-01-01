@@ -3,9 +3,11 @@ name: Build and publish Tizen build environment v6
 on:
   push:
     branches:
+      - canary
       - build-env-v6
     paths:
       - 'docker/tizen-build-env/Dockerfile.v6'
+      - 'docker/tizen-build-env/install-certificate-generator.py'
       - 'docker/tizen-build-env/fetch-tizen50-sysroot.sh'
       - '.github/workflows/build-tizen-build-env.yml'
 
