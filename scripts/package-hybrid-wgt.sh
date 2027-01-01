@@ -147,15 +147,10 @@ package_base_web() {
   cp -a "$web/." "$base_project/"
   rm -f "$base_project/tizen_web_project.yaml" "$base_project/css/style.css" "$base_project/main.js"
   rmdir "$base_project/css" 2>/dev/null || true
-  run_tz "sign-base-web-wgt-$name" expect "$RUNNER_TEMP/tizen-package-expect.exp" tizen package -t wgt -- "$base_project"
-  mapfile -t generated_wgts < <(find "$base_project" -maxdepth 1 -type f -name '*.wgt' -print | sort)
-  if (( ${#generated_wgts[@]} != 1 )); then
-    echo "::error::Expected exactly one base Web WGT in $base_project; found ${#generated_wgts[@]}."
-    printf '%s\\n' "${generated_wgts[@]}"
-    exit 1
-  fi
-  test -s "${generated_wgts[0]}"
-  cp "${generated_wgts[0]}" "$base_wgt"
+  # The base Web package is only an input to Tizen Core's hybrid packer.
+  # Create it as an unsigned ZIP; no WGT in this pipeline needs Tizen signatures.
+  (cd "$base_project" && zip -qr -X "$base_wgt" . -x '.*')
+  test -s "$base_wgt"
   unzip -tq "$base_wgt"
   if unzip -Z1 "$base_wgt" | grep -Fxq 'tizen_web_project.yaml' ||
      unzip -Z1 "$base_wgt" | grep -Fxq 'css/style.css' ||
