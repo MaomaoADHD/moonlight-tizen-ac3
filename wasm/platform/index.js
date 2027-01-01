@@ -6456,8 +6456,10 @@ function hideBoxArtProcessing(card, token) {
   if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
   Array.prototype.forEach.call(card.querySelectorAll('img'), function(image) {
     if (image.dataset.boxArtPreviousHidden === 'true') {
-      if (image.dataset.boxArtNewLoaded === 'true') image.style.visibility = '';
-      delete image.dataset.boxArtPreviousHidden;
+      if (image.dataset.boxArtNewLoaded === 'true') {
+        image.style.visibility = '';
+        delete image.dataset.boxArtPreviousHidden;
+      }
       delete image.dataset.boxArtNewLoaded;
       return;
     }
