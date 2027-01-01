@@ -1968,7 +1968,7 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     right: 0;
     bottom: 48px;
     left: 0;
-    z-index: 5;
+    z-index: 2;
     background: rgba(0, 0, 0, 0.22);
     pointer-events: none;
 }
