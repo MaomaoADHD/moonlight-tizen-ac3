@@ -45,7 +45,7 @@ This repository is an **independently maintained project derived from** [Brightc
     <td><img src="res/screenshots/moonlight-stream-transition.jpg" alt="Moonlight starting a new streaming session"><br><sub>A stream is starting in the TV</sub></td>
   </tr>
   <tr>
-    <td><img src="res/screenshots/moonlight-stream-menu.jpg" alt="The replay menu, which can be accessed using the Play/Pause button on the TV remote or a special button on the gamepad"><br><sub>The replay menu, which can be accessed using the Play/Pause button on the TV remote or a special button on the gamepad</sub></td>
+    <td><img src="res/screenshots/moonlight-stream-menu.jpg" alt="The streaming menu, which can be accessed using the Play/Pause button on the TV remote or a special button on the gamepad"><br><sub>The streaming menu, which can be accessed using the Play/Pause button on the TV remote or a special button on the gamepad</sub></td>
     <td><img src="res/screenshots/moonlight-gamepad.jpg" alt="Dialog box for testing the gamepad's functionality."><br><sub>Dialog box for testing the gamepad's functionality.</sub></td>
   </tr>
   <tr>
