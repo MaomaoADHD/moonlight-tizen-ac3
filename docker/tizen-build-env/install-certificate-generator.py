@@ -4,6 +4,7 @@ import io
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -59,6 +60,9 @@ def extract_generator(archive_bytes, staging):
             destination.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(info) as source, destination.open("wb") as target:
                 shutil.copyfileobj(source, target)
+            mode = (info.external_attr >> 16) & 0o777
+            if mode:
+                os.chmod(destination, mode)
             extracted += 1
     if not extracted:
         raise RuntimeError("certificate-generator directory not found in official archive")
