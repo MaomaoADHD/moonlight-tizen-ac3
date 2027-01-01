@@ -37,7 +37,7 @@ This repository is an **independently maintained project derived from** [Brightc
 ## 📸 Screenshots
 <table>
   <tr>
-    <td width="50%"><img src="res/screenshots/moonlight-stream.jpg" alt="Moonlight started a stream with the stats panel visible"><br><sub>Started a stream with the stats panel visible. Some graphics are optional and may not always be available to all hosts</sub></td>
+    <td width="50%"><img src="res/screenshots/moonlight-stream.jpg" alt="Moonlight started a stream with the stats panel visible"><br><sub>Started a stream with the stats panel visible. Some stats graphs and gauges are optional and may not always be available to all hosts</sub></td>
     <td width="50%"><img src="res/screenshots/moonlight-apps.jpg" alt="View of the list of applications available on a host"><br><sub>View of the list of applications available on a host</sub></td>
   </tr>
   <tr>
