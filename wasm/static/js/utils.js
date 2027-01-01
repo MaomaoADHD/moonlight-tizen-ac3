@@ -1267,13 +1267,32 @@ NvHTTP.prototype = {
 
   // Return the original PNG immediately on a network miss. The canonical
   // Moonlight-sized JPEG is generated asynchronously and shared with Smart Hub.
-  getBoxArt: function(appId, forceRefresh) {
+  getBoxArt: function(appId, forceRefresh, lifecycle) {
     var self = this;
     var fileName = getSmartHubPreviewFileName(this.serverUid, appId);
     var filePath = 'documents/' + fileName;
 
     return new Promise(function(resolve, reject) {
+      var processingStarted = false;
+      var processingFinished = false;
+      function startProcessing(clearPrevious) {
+        if (processingStarted) return;
+        processingStarted = true;
+        if (lifecycle && typeof lifecycle.onProcessingStart === 'function') {
+          try { lifecycle.onProcessingStart({ clearPrevious: clearPrevious === true }); }
+          catch (error) { console.warn('[utils.js, getBoxArt] Artwork-start callback failed:', error); }
+        }
+      }
+      function finishProcessing(saved) {
+        if (processingFinished) return;
+        processingFinished = true;
+        if (lifecycle && typeof lifecycle.onProcessingEnd === 'function') {
+          try { lifecycle.onProcessingEnd({ saved: saved === true }); }
+          catch (error) { console.warn('[utils.js, getBoxArt] Artwork-end callback failed:', error); }
+        }
+      }
       function fetchOriginalPng() {
+        startProcessing(false);
         var generation = getBoxArtCacheGeneration(fileName);
         var boxArtUrl = self._baseUrlHttps + '/appasset?' + self._buildUidStr() +
           '&appid=' + appId + '&AssetType=2&AssetIdx=0';
@@ -1311,10 +1330,12 @@ NvHTTP.prototype = {
             }).then(function(saved) {
               setPreviewImageStatus(fileName, saved === true);
               if (saved) removeLegacyBoxArtFiles(self.hostname, self.serverUid, appId);
+              finishProcessing(saved === true);
               return saved === true;
             }).catch(function(error) {
               setPreviewImageStatus(fileName, false);
               console.warn('%c[utils.js, getBoxArt]', 'color: gray;', 'Canonical JPEG generation failed for app ID ' + appId + ': ' + error.message);
+              finishProcessing(false);
               return false;
             });
 
@@ -1326,15 +1347,18 @@ NvHTTP.prototype = {
             resolve(reader.result);
           };
           reader.onerror = function() {
+            finishProcessing(false);
             reject(new Error('Could not convert the downloaded PNG artwork for display.'));
           };
           reader.readAsDataURL(pngBlob);
         }, function(error) {
+          finishProcessing(false);
           reject(error);
         });
       }
 
       if (forceRefresh === true) {
+        startProcessing(true);
         self.invalidateBoxArt(appId);
       } else {
         try {
@@ -1369,6 +1393,7 @@ NvHTTP.prototype = {
         } catch (cacheError) {
           // No canonical JPEG exists yet; fetch the source PNG and build it once.
           setPreviewImageStatus(fileName, false);
+          startProcessing(false);
         }
       }
 
