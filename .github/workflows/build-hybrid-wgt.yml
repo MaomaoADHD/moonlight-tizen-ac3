@@ -397,6 +397,7 @@ jobs:
             -v "$GITHUB_WORKSPACE:/workspace" \
             -v "$RUNNER_TEMP:/runner-temp" \
             -w /workspace \
+            -e HOME=/home/tizen \
             -e RUNNER_TEMP=/runner-temp -e NUGET_PACKAGES=/runner-temp/nuget/packages \
             -e GITHUB_SHA="$GITHUB_SHA" \
             -e BASE_WGT_NAME="$BASE_WGT_NAME" \
