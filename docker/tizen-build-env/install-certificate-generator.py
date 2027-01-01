@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Install the pinned official Tizen certificate-generator into Tizen Studio."""
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+import zipfile
+from pathlib import Path, PurePosixPath
+
+VERSION = "0.1.5"
+ARCHIVE_URL = (
+    "https://download.tizen.org/sdk/tizenstudio/official/binary/"
+    f"certificate-generator_{VERSION}_ubuntu-64.zip"
+)
+OFFICIAL_HOST = "download.tizen.org"
+MAX_ARCHIVE_SIZE = 64 * 1024 * 1024
+CA_CERT = "certificates/developer/tizen-developer-ca.cer"
+CA_KEY = "certificates/developer/tizen-developer-ca-privatekey.pem"
+
+
+def fetch_archive():
+    parsed = urllib.parse.urlparse(ARCHIVE_URL)
+    if parsed.scheme != "https" or parsed.hostname != OFFICIAL_HOST:
+        raise RuntimeError("Refusing certificate-generator download from a non-official host")
+    request = urllib.request.Request(
+        ARCHIVE_URL, headers={"User-Agent": "Moonlight-Tizen-Build/1.0"}
+    )
+    with urllib.request.urlopen(request, timeout=90) as response:
+        data = response.read(MAX_ARCHIVE_SIZE + 1)
+    if not data or len(data) > MAX_ARCHIVE_SIZE:
+        raise RuntimeError(f"Unexpected certificate-generator archive size: {len(data)}")
+    return data
+
+
+def generator_relative_path(name):
+    parts = PurePosixPath(name).parts
+    for index in range(len(parts) - 1):
+        if parts[index:index + 2] == ("tools", "certificate-generator"):
+            return PurePosixPath(*parts[index + 2:])
+    return None
+
+
+def extract_generator(archive_bytes, staging):
+    extracted = 0
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+        for info in archive.infolist():
+            relative = generator_relative_path(info.filename)
+            if relative is None or not relative.parts or info.is_dir():
+                continue
+            # Reject traversal and write only the certificate-generator subtree.
+            if any(part in ("", ".", "..") for part in relative.parts):
+                raise RuntimeError(f"Unsafe path in official archive: {info.filename}")
+            destination = staging.joinpath(*relative.parts)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(info) as source, destination.open("wb") as target:
+                shutil.copyfileobj(source, target)
+            extracted += 1
+    if not extracted:
+        raise RuntimeError("certificate-generator directory not found in official archive")
+
+    cert = staging / CA_CERT
+    key = staging / CA_KEY
+    if not cert.is_file() or not key.is_file():
+        raise RuntimeError("The official package does not contain the expected Tizen developer CA and key")
+    if not any(staging.rglob("*.jar")):
+        raise RuntimeError("The official certificate-generator package contains no JAR files")
+
+
+def openssl_certificate_args(cert):
+    for form in ("DER", "PEM"):
+        result = subprocess.run(
+            ["openssl", "x509", "-in", str(cert), "-inform", form, "-noout"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        if result.returncode == 0:
+            return ["openssl", "x509", "-in", str(cert), "-inform", form]
+    raise RuntimeError("Downloaded Tizen developer CA is not a readable X.509 certificate")
+
+
+def validate_pair(staging):
+    cert = staging / CA_CERT
+    key = staging / CA_KEY
+    cert_cmd = openssl_certificate_args(cert)
+    cert_public = subprocess.check_output(cert_cmd + ["-pubkey", "-noout"])
+    key_public = subprocess.check_output(
+        ["openssl", "pkey", "-in", str(key), "-pubout"],
+        stderr=subprocess.PIPE,
+    )
+    if cert_public.strip() != key_public.strip():
+        raise RuntimeError("Tizen developer CA certificate and private key do not match")
+    details = subprocess.check_output(
+        cert_cmd + ["-subject", "-issuer", "-dates"], text=True
+    ).strip()
+    print(f"Validated official certificate-generator {VERSION}")
+    print(details)
+
+
+def install(staging, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    backup = target.with_name(target.name + ".previous")
+    if backup.exists():
+        shutil.rmtree(backup)
+    if target.exists():
+        os.replace(target, backup)
+    try:
+        os.replace(staging, target)
+    except Exception:
+        if backup.exists() and not target.exists():
+            os.replace(backup, target)
+        raise
+    if backup.exists():
+        shutil.rmtree(backup)
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: install-certificate-generator.py TIZEN_STUDIO_TOOLS_DIR")
+    tools_dir = Path(sys.argv[1]).resolve()
+    target = tools_dir / "certificate-generator"
+    if not tools_dir.is_dir():
+        raise RuntimeError(f"Tizen Studio tools directory does not exist: {tools_dir}")
+
+    with tempfile.TemporaryDirectory(prefix="moonlight-cert-generator-") as temporary:
+        staging = Path(temporary) / "certificate-generator"
+        staging.mkdir()
+        extract_generator(fetch_archive(), staging)
+        validate_pair(staging)
+        install(staging, target)
+    print(f"Installed certificate-generator {VERSION} at {target}")
+
+
+if __name__ == "__main__":
+    main()
