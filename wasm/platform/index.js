@@ -2723,7 +2723,11 @@ function regenerateAppImageThumbnails() {
         var image = card && card.querySelector('img');
         if (!image) return Promise.resolve();
 
-        return Promise.resolve(host.getBoxArt(app.id, true)).then(function(dataUrl) {
+        showBoxArtProcessing(card, true);
+        return Promise.resolve(host.getBoxArt(app.id, true, {
+          onProcessingStart: function(state) { showBoxArtProcessing(card, state.clearPrevious); },
+          onProcessingEnd: function() { hideBoxArtProcessing(card); }
+        })).then(function(dataUrl) {
           if (!isCurrent() || !document.documentElement.contains(image)) return;
           return new Promise(function(resolve) {
             image.onload = function() {
@@ -6411,6 +6415,34 @@ function runAppGridInBatches(items, batchSize, processItem, shouldCancel) {
   });
 }
 
+function showBoxArtProcessing(card, clearPrevious) {
+  if (!card) return;
+  if (clearPrevious) {
+    Array.prototype.forEach.call(card.querySelectorAll('img'), function(image) {
+      image.style.visibility = 'hidden';
+    });
+  }
+  var overlay = card.querySelector('.box-art-loading-overlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.className = 'box-art-loading-overlay';
+    overlay.setAttribute('aria-hidden', 'true');
+    var spinner = document.createElement('span');
+    spinner.className = 'box-art-loading-spinner';
+    overlay.appendChild(spinner);
+    card.appendChild(overlay);
+  }
+}
+
+function hideBoxArtProcessing(card) {
+  if (!card) return;
+  var overlay = card.querySelector('.box-art-loading-overlay');
+  if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+  Array.prototype.forEach.call(card.querySelectorAll('img'), function(image) {
+    image.style.visibility = '';
+  });
+}
+
 function showApps(host, options) {
   // Any new presentation supersedes older in-flight app-list reads for this host.
   if (host) host._appListRefreshSequence = (host._appListRefreshSequence || 0) + 1;
@@ -6713,7 +6745,10 @@ function showApps(host, options) {
             return Number(a.id) === Number(app.id);
           }) : null;
           var boxArtPromise = new Promise(function(resolveBoxArt, rejectBoxArt) {
-            host.getBoxArt(app.id, options && options.forceRefreshBoxArt === true).then(function(resolvedPromise) {
+            host.getBoxArt(app.id, options && options.forceRefreshBoxArt === true, {
+            onProcessingStart: function(state) { showBoxArtProcessing(gameContainer[0], state.clearPrevious); },
+            onProcessingEnd: function() { hideBoxArtProcessing(gameContainer[0]); }
+          }).then(function(resolvedPromise) {
               // Track the card image load independently from the host app-list response.
               boxArtPlaceholderImg.onload = function() {
                 delete boxArtPlaceholderImg.dataset.artworkError;
