@@ -13,6 +13,23 @@ RUN chmod 0755 /opt/tizen-build/fetch-tizen50-sysroot.sh \
 # replacing the existing Tizen Studio installation or any v5 components.
 USER tizen
 ENV HOME=/home/tizen
+
+# Refresh only the Tizen author certificate generator. The Samsung distributor
+# certificates and the rest of the inherited Tizen Studio installation remain
+# unchanged. Pin 0.1.5 because 0.1.4's Tizen Developers CA expired on 2027-01-01.
+COPY docker/tizen-build-env/install-certificate-generator.py /opt/tizen-build/install-certificate-generator.py
+RUN set -euo pipefail \
+    && python3 /opt/tizen-build/install-certificate-generator.py "$TIZEN_STUDIO/tools" \
+    && export TIZEN_STUDIO_DATA_PATH=/tmp/tizen-author-ca-smoke-test \
+    && rm -rf "$TIZEN_STUDIO_DATA_PATH" \
+    && tizen certificate -a Moonlight -f Moonlight -p 123456 \
+    && author_p12="$TIZEN_STUDIO_DATA_PATH/keystore/author/Moonlight.p12" \
+    && test -s "$author_p12" \
+    && openssl pkcs12 -in "$author_p12" -passin pass:123456 -clcerts -nokeys \
+         -out /tmp/tizen-author-ca-smoke-test/author.pem \
+    && openssl x509 -in /tmp/tizen-author-ca-smoke-test/author.pem -noout -issuer -subject -dates \
+    && rm -rf "$TIZEN_STUDIO_DATA_PATH" /tmp/tizen-author-ca-smoke-test/author.pem
+
 RUN set -euo pipefail \
     && pm="$(find "$TIZEN_STUDIO" -type f -name 'package-manager-cli*' -perm -u+x -print -quit)" \
     && test -n "$pm" \
