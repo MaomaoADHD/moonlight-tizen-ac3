@@ -1761,7 +1761,46 @@ try {
 
     await mkdir(outputDir, { recursive: true });
     const output = resolve(outputDir, 'moonlight-' + name + '.png');
-    await page.screenshot({ path: output, type: 'png', fullPage: false });
+    const captureGeometry = await page.evaluate((name) => {
+      const bar = document.getElementById('configSummaryBar');
+      const rect = bar && bar.getBoundingClientRect();
+      const required = ['hosts', 'apps', 'gamepad', 'audio'].includes(name);
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        scroll: { x: scrollX, y: scrollY },
+        summaryBar: rect ? {
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+          position: getComputedStyle(bar).position,
+          display: getComputedStyle(bar).display
+        } : null,
+        summaryAligned: !required || (!!rect &&
+          getComputedStyle(bar).position === 'fixed' &&
+          getComputedStyle(bar).display === 'flex' &&
+          Math.abs(rect.left) <= 0.5 &&
+          Math.abs(rect.right - innerWidth) <= 0.5 &&
+          Math.abs(rect.bottom - innerHeight) <= 0.5)
+      };
+    }, name);
+    if (captureGeometry.scroll.x !== 0 || captureGeometry.scroll.y !== 0 ||
+        captureGeometry.viewport.width !== viewport.width ||
+        captureGeometry.viewport.height !== viewport.height ||
+        !captureGeometry.summaryAligned) {
+      throw new Error('Screenshot capture geometry changed after validation: ' +
+        JSON.stringify(captureGeometry));
+    }
+    // Disable finite CSS animations at capture time as a final safeguard;
+    // layout stability and resource readiness were checked immediately above.
+    await page.screenshot({
+      path: output,
+      type: 'png',
+      fullPage: false,
+      animations: 'disabled'
+    });
     console.log('Rendered ' + output + ' (' + viewport.width + 'x' + viewport.height + ')');
     if (name === 'apps') {
       const count = await page.locator('#game-grid > .game-container').count();
