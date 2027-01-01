@@ -83,6 +83,8 @@ grep -Fq "$author_key" "$profiles"
 awk '/distributor="0"/ && /password="[^"]+"/ { found=1 } END { exit !found }' "$profiles"
 awk -v expected="$distributor_encrypted" '/distributor="1"/ && index($0, "password=\"" expected "\"") { found=1 } END { exit !found }' "$profiles"
 ! grep -Fq '.pwd' "$profiles"
+run_tz "select-signing-profile" tizen cli-config "profiles.path=$profiles"
+run_tz "list-signing-profile" tizen security-profiles list -n Moonlight
 
 workspace="$RUNNER_TEMP/tz-production-workspace"
 web_project="$workspace/MoonlightWeb"
