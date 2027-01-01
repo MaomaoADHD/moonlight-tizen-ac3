@@ -52,7 +52,12 @@ function stopBoxArtWorker() {
 
 function getBoxArtWorker() {
   if (boxArtWorkerReadyPromise) return boxArtWorkerReadyPromise;
-  if (typeof Worker !== 'function') return Promise.resolve(null);
+  if (typeof Worker !== 'function' ||
+      typeof OffscreenCanvas !== 'function' ||
+      typeof OffscreenCanvas.prototype.convertToBlob !== 'function' ||
+      typeof createImageBitmap !== 'function') {
+    return Promise.resolve(null);
+  }
 
   boxArtWorkerReadyPromise = new Promise(function(resolve) {
     var settled = false;
