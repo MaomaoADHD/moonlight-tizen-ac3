@@ -743,7 +743,7 @@ with zipfile.ZipFile(package_path) as package, zipfile.ZipFile(service_tpk_path)
             + ", ".join(duplicated_test_assets)
         )
 
-undefined    manifest = ET.fromstring(package.read("tizen-manifest.xml"))
+    manifest = ET.fromstring(package.read("tizen-manifest.xml"))
     service_app_nodes = [
         node for node in manifest.iter()
         if node.tag.endswith("service-application")
