@@ -3,7 +3,6 @@ name: Build and publish Tizen build environment v6
 on:
   push:
     branches:
-      - canary
       - build-env-v6
     paths:
       - 'docker/tizen-build-env/Dockerfile.v6'
