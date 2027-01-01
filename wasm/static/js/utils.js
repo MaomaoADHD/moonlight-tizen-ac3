@@ -1274,6 +1274,7 @@ NvHTTP.prototype = {
 
     return new Promise(function(resolve, reject) {
       function fetchOriginalPng() {
+        var generation = getBoxArtCacheGeneration(fileName);
         var boxArtUrl = self._baseUrlHttps + '/appasset?' + self._buildUidStr() +
           '&appid=' + appId + '&AssetType=2&AssetIdx=0';
         var request = requiresNativeWmpApplicationBackend()
@@ -1295,8 +1296,11 @@ NvHTTP.prototype = {
               reject(new Error('Could not read the downloaded PNG artwork.'));
               return;
             }
+            if (generation !== getBoxArtCacheGeneration(fileName)) {
+              reject(new Error('The artwork request was superseded by a newer refresh.'));
+              return;
+            }
 
-            var generation = getBoxArtCacheGeneration(fileName);
             var defaultImagePromise = isSunshineDefaultBoxArt(pngBlob);
             var previewPromise = self.generatePreviewImage(pngBlob, appId).then(function(jpegBlob) {
               if (!jpegBlob) return false;
@@ -1339,8 +1343,13 @@ NvHTTP.prototype = {
           cachedFile.close();
           if (!cachedBlob || cachedBlob.size === 0) throw new Error('Cached canonical JPEG is empty.');
 
+          var cachedGeneration = getBoxArtCacheGeneration(fileName);
           var cachedReader = new FileReader();
           cachedReader.onload = function() {
+            if (cachedGeneration !== getBoxArtCacheGeneration(fileName)) {
+              reject(new Error('The cached artwork was invalidated while it was being read.'));
+              return;
+            }
             if (typeof cachedReader.result === 'string' && cachedReader.result) {
               setPreviewImageStatus(fileName, true);
               resolve(cachedReader.result);
