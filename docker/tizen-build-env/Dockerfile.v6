@@ -26,8 +26,8 @@ RUN set -euo pipefail \
     && if ! openssl x509 -in "$ca" -noout -subject -enddate >/tmp/tizen-developer-ca-info.txt 2>/dev/null; then \
          openssl x509 -inform DER -in "$ca" -noout -subject -enddate > /tmp/tizen-developer-ca-info.txt; \
        fi \
-    && openssl x509 -in "$ca" -noout -checkend 157680000 2>/dev/null \
-       || openssl x509 -inform DER -in "$ca" -noout -checkend 157680000 \
+    && if openssl x509 -in "$ca" -noout -checkend 157680000 2>/dev/null; then :; \
+       else openssl x509 -inform DER -in "$ca" -noout -checkend 157680000; fi \
     && cat /tmp/tizen-developer-ca-info.txt \
     && printf '0.1.6\\n' > /home/tizen/.certificate-generator-version \
     && chmod 0644 /home/tizen/.certificate-generator-version \
