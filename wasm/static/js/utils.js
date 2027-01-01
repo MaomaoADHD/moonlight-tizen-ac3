@@ -1284,8 +1284,8 @@ NvHTTP.prototype = {
         boxArtRequest.then(function(boxArtBuffer) {
           try {
             boxArtBuffer = validateBinaryHttpResponse(boxArtBuffer);
-          } catch (error) {
-            reject(error);
+          } catch (validationError) {
+            reject(validationError);
             return;
           }
 
