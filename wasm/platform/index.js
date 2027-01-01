@@ -2723,10 +2723,10 @@ function regenerateAppImageThumbnails() {
         var image = card && card.querySelector('img');
         if (!image) return Promise.resolve();
 
-        showBoxArtProcessing(card, true);
+        var boxArtLifecycleToken = {};
         return Promise.resolve(host.getBoxArt(app.id, true, {
-          onProcessingStart: function(state) { showBoxArtProcessing(card, state.clearPrevious); },
-          onProcessingEnd: function() { hideBoxArtProcessing(card); }
+          onProcessingStart: function(state) { showBoxArtProcessing(card, state.clearPrevious, boxArtLifecycleToken); },
+          onProcessingEnd: function() { hideBoxArtProcessing(card, boxArtLifecycleToken); }
         })).then(function(dataUrl) {
           if (!isCurrent() || !document.documentElement.contains(image)) return;
           return new Promise(function(resolve) {
@@ -6427,8 +6427,9 @@ function runAppGridInBatches(items, batchSize, processItem, shouldCancel) {
   });
 }
 
-function showBoxArtProcessing(card, clearPrevious) {
+function showBoxArtProcessing(card, clearPrevious, token) {
   if (!card) return;
+  if (token) card.__boxArtProcessingToken = token;
   if (clearPrevious) {
     Array.prototype.forEach.call(card.querySelectorAll('img'), function(image) {
       image.dataset.boxArtPreviousHidden = 'true';
@@ -6448,8 +6449,9 @@ function showBoxArtProcessing(card, clearPrevious) {
   }
 }
 
-function hideBoxArtProcessing(card) {
-  if (!card) return;
+function hideBoxArtProcessing(card, token) {
+  if (!card || (token && card.__boxArtProcessingToken !== token)) return;
+  if (token) delete card.__boxArtProcessingToken;
   var overlay = card.querySelector('.box-art-loading-overlay');
   if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
   Array.prototype.forEach.call(card.querySelectorAll('img'), function(image) {
@@ -6766,12 +6768,13 @@ function showApps(host, options) {
             return Number(a.id) === Number(app.id);
           }) : null;
           var boxArtPromise = new Promise(function(resolveBoxArt, rejectBoxArt) {
+            var boxArtLifecycleToken = {};
             host.getBoxArt(app.id, options && options.forceRefreshBoxArt === true, {
               onProcessingStart: function(state) {
-                showBoxArtProcessing(document.getElementById('game-container-' + app.id), state.clearPrevious);
+                showBoxArtProcessing(document.getElementById('game-container-' + app.id), state.clearPrevious, boxArtLifecycleToken);
               },
               onProcessingEnd: function() {
-                hideBoxArtProcessing(document.getElementById('game-container-' + app.id));
+                hideBoxArtProcessing(document.getElementById('game-container-' + app.id), boxArtLifecycleToken);
               }
           }).then(function(resolvedPromise) {
               // Track the card image load independently from the host app-list response.
