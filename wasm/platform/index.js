@@ -6690,9 +6690,10 @@ function showApps(host, options) {
           // Double clicking the button will cause multiple box arts to appear.
           // To mitigate this, we ensure that we don't add a duplicate box art.
           // This isn't perfect: there's lots of RTTs before the logic prevents anything.
-          if ($('#game-container-' + app.id).length === 0) {
+          var gameContainer = $('#game-container-' + app.id);
+          if (gameContainer.length === 0) {
             // Create the game container with the appropriate attributes for the game card
-            var gameContainer = $('<div>', {
+            gameContainer = $('<div>', {
               id: 'game-container-' + app.id,
               class: 'game-container mdl-card mdl-shadow--4dp',
               role: 'link',
