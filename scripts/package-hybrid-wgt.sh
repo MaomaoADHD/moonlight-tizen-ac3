@@ -76,20 +76,6 @@ install -d -o tizen -g tizen -m 0750 \
   "$TIZEN_STUDIO_DATA_PATH/keystore" \
   "$TIZEN_STUDIO_DATA_PATH/keystore/author"
         
-cat > "$RUNNER_TEMP/tizen-package-expect.exp" <<'EXPECT'
-set timeout -1
-log_user 1
-spawn {*}$argv
-expect {
-  -re {Author password:} { send -- "$env(TIZEN_AUTHOR_PASSWORD)\r"; exp_continue }
-  "Yes: (Y), No: (N) ?" { send -- "N\r"; exp_continue }
-  eof
-}
-set status [wait]
-exit [lindex $status 3]
-EXPECT
-chmod 600 "$RUNNER_TEMP/tizen-package-expect.exp"
-
 # Tizen local author certificates require at least 8 characters, including
 # uppercase, lowercase and a digit. Generate a fresh per-run password; never
 # store it in the repository or print it in Actions diagnostics.
@@ -434,7 +420,7 @@ verify_tizen_api5_restore "$diagnostics_service_project" "TV audio diagnostics s
 run_tz "build-wmp-service" "$TIZEN_CORE_CLI" build -w "$wmp_service_project" -s Moonlight -b "$DOTNET_BUILD_CONFIGURATION"
 verify_tizen_api5_restore "$wmp_service_project" "WMP service"
 
-# Collect the signed TPKs for the final hybrid pack from the selected .NET configuration.
+# Collect the TPK dependencies for the final hybrid pack from the selected .NET configuration.
 mapfile -t service_pkgs < <(find "$service_project/bin/$DOTNET_BUILD_CONFIGURATION/tizen50" -type f -name '*.tpk' -not -path '*/obj/*' | sort)
 if (( ${#service_pkgs[@]} != 1 )); then
   echo "::error::Expected exactly one Ambilight Tizen 5.0 / API 5 service TPK; found ${#service_pkgs[@]}."
@@ -575,14 +561,14 @@ package_hybrid() {
   unzip -q "$draft" -d "$project"
 
   # ForceGM is the sole variant-specific payload change. Apply its metadata
-  # after assembling the common hybrid package and before final WGT signing.
+  # after assembling the common hybrid package and before creating the final WGT.
   if [[ "$name" == *ForceGM* ]]; then
     add_forcegm_metadata "$project/res/wgt/config.xml"
   fi
 
   # Tizen Core's hybrid packer currently rewrites the Samsung-specific
   # web.service declaration into the W3C feature namespace. Restore the
-  # required Tizen namespace in the outer WGT config.xml before signing.
+  # required Tizen namespace in the outer WGT config.xml.
   python3 - "$project/config.xml" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
