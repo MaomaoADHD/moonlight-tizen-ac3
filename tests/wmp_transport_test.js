@@ -655,16 +655,15 @@ const initialSyncIndex = windowCreate.indexOf('ecore_wl2_display_sync(s_disp);')
 const screenSizeIndex = windowCreate.indexOf('ecore_wl2_display_screen_size_get(s_disp, &sw, &sh);');
 const windowNewIndex = windowCreate.indexOf('ecore_wl2_window_new(s_disp, NULL, 0, 0, sw, sh);');
 const initialShowIndex = windowCreate.indexOf('ecore_wl2_window_show(s_win);');
-const initialActivateIndex = windowCreate.indexOf('p_ecore_wl2_window_activate(s_win);', initialShowIndex);
 const initialFlushIndex = windowCreate.indexOf('ecore_wl2_display_flush(s_disp);', initialShowIndex);
 const bindDisplayIndex = windowCreate.indexOf('wmp_esplus_adapter_set_ecore_display(');
 assert.ok(initialSyncIndex >= 0 && screenSizeIndex > initialSyncIndex &&
   windowNewIndex > screenSizeIndex && initialShowIndex > windowNewIndex &&
-  initialActivateIndex > initialShowIndex && initialFlushIndex > initialActivateIndex &&
-  bindDisplayIndex > initialFlushIndex &&
+  initialFlushIndex > initialShowIndex && bindDisplayIndex > initialFlushIndex &&
+  !windowCreate.includes('activate') &&
   !windowCreate.includes('ecore_wl2_window_lower(s_win);') &&
   windowCreate.indexOf('ecore_wl2_display_sync(s_disp);', initialSyncIndex + 1) < 0,
-  'window creation must perform one initial sync after connect, then create, show, activate, flush, and bind without lowering');
+  'window creation must perform one initial sync after connect, then create, show, flush, and bind without activation or lowering');
 const lowerBeforeSubmitIndex = esplusPlayer.indexOf('esplus_lower_window_before_first_video();');
 const firstVideoSubmitIndex = esplusPlayer.indexOf('wmp_esplus_adapter_submit(&s_adapter, submit_packet);');
 const firstVideoStartIndex = esplusPlayer.indexOf('wmp_esplus_adapter_start(&s_adapter);');
