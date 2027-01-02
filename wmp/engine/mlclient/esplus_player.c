@@ -14,6 +14,7 @@
 #include <pthread.h>
 #include <errno.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2406,6 +2407,28 @@ static void *window_lower_main(void *arg)
         p_elm_win_lower) {
         p_elm_win_lower(s_win);
         MLT("Elementary video window lowered");
+
+        /*
+         * Experimental workaround: ask ESPlus to keep its video display
+         * visible after Elementary lowers the native window. Resolve the
+         * optional public API from the already-loaded ESPlus library so
+         * firmware builds without this export remain unaffected.
+         */
+        if (s_api.library && s_pl) {
+            typedef int (*set_display_visible_fn)(void *, bool);
+            set_display_visible_fn set_display_visible = NULL;
+            *(void **)(&set_display_visible) =
+                dlsym(s_api.library, "esplusplayer_set_display_visible");
+            if (set_display_visible) {
+                int raw_status = set_display_visible(s_pl, true);
+                MLT_DIAG("ESPlus set_display_visible(true) after Elementary lower raw_status=%d",
+                         raw_status);
+            } else {
+                MLT("ESPlus set_display_visible unavailable after Elementary lower");
+            }
+        } else {
+            MLT("ESPlus set_display_visible skipped after Elementary lower: player/library unavailable");
+        }
     } else if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE &&
                p_ecore_wl2_window_lower) {
         ecore_wl2_window_lower(s_win);
