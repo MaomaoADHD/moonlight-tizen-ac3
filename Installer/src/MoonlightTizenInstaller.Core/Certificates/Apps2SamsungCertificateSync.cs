@@ -8,7 +8,7 @@ namespace MoonlightTizenInstaller.Core.Certificates;
 /// <summary>
 /// Mirrors a usable Moonlight signing profile into the per-user Apps2Samsung certificate store.
 /// Apps2Samsung reads author.p12, distributor.p12 and password.txt directly from each profile.
-
+/// Only those three files are copied; Moonlight's CSR and response artefacts remain private.
 /// </summary>
 public static class Apps2SamsungCertificateSync
 {
