@@ -191,7 +191,7 @@ const SyncFunctions = {
   EMSS framePacing, optimizeGames, rumbleFeedback, mouseEmulation, flipABfaceButtons, flipXYfaceButtons, audioBackend,
   audioConfig, opticalOutputEnabled, audioSync, audioJitter, playHostAudio, decryptHostAudio, videoCodec, hdrMode,
   fullRange, gameMode, disableWarnings, performanceStats, dolbyChannelLayout,
-  selectHoldStreamMenu, mouseEmulationStick, persistedStreamingEngine, audioPlaybackMode, hostUsageStats,
+  selectHoldAction, mouseEmulationStick, persistedStreamingEngine, audioPlaybackMode, hostUsageStats,
   leftStickDeadzonePercent, rightStickDeadzonePercent, videoSyncEnabled */
   'startRequest': (...args) => {
     // Reset overlay state for every new session, including sessions started after
