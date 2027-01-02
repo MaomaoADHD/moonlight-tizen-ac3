@@ -1282,6 +1282,22 @@ function initializeGamepadNavigationInput() {
             delayedNavigation(navigateGamepadSwitch, gamepadIndex);
             stopGamepadRepeat(gamepadIndex);
             break;
+          case 9:
+            stopGamepadRepeat(gamepadIndex);
+            // Start opens Settings only while the normal home UI is available.
+            // Direct Smart Hub launches and every stream transition own the UI.
+            if (!_directSmartHubLaunch &&
+                !isInGame &&
+                !normalStreamStartupInProgress &&
+                !streamTransitionVisible &&
+                !streamTransitionHiding &&
+                !isDialogOpen) {
+              var settingsList = document.getElementById('settings-list');
+              if (!settingsList || window.getComputedStyle(settingsList).display === 'none') {
+                showSettings();
+              }
+            }
+            break;
           case 12: action = navigateGamepadUp; break;
           case 13: action = navigateGamepadDown; break;
           case 14: action = navigateGamepadLeft; break;
@@ -4110,7 +4126,8 @@ function updateGamepadTestTrigger(buttonIndex, value) {
     var element = document.getElementById(buttonId);
     if (!element) return;
     element.classList.toggle('gamepad-test-active', intensity > 0);
-    element.style.opacity = intensity > 0 ? String(intensity) : '';
+    // fill-opacity scales the green fill without fading the white SVG stroke.
+    element.style.fillOpacity = intensity > 0 ? String(intensity) : '';
   });
 }
 
