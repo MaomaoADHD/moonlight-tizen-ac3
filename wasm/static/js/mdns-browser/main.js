@@ -106,8 +106,8 @@ function findNvService(ipString, initialDiscoveryDebug) {
               streaming: isInGame === true
             });
           }
-          // Discard results from handshakes that finish while streaming.
-          if (isInGame === true || !returnedDiscoveredHost.online) {
+          // A discovered host is accepted whenever its handshake confirms it is online.
+          if (!returnedDiscoveredHost.online) {
             finish(false);
             return;
           }
@@ -255,7 +255,6 @@ function normalizeManualIPv4(value) {
 }
 
 function startManualSubnetScanner() {
-  if (isInGame === true) return Promise.resolve(0);
   if (manualSubnetScanPromise) return manualSubnetScanPromise;
 
   manualSubnetScanCancelled = false;
@@ -322,8 +321,7 @@ function startManualSubnetScanner() {
     var concurrency = 64;
 
     function isActive() {
-      return !manualSubnetScanCancelled && isInGame !== true &&
-        manualSubnetScanAbortCtrl === controller;
+      return !manualSubnetScanCancelled && manualSubnetScanAbortCtrl === controller;
     }
     function finish() {
       if (settled || activeRequests !== 0 || (isActive() && nextIndex < candidates.length)) return;
@@ -668,12 +666,6 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
     typeof DEBUG_MODE !== 'undefined' && DEBUG_MODE === true;
   var debugStartedAt = Date.now();
   var debugProbeCounts = {started: 0, httpOk: 0, httpNotOk: 0, rejected: 0, timedOut: 0, handshakes: 0, newHosts: 0};
-  // Do not begin a new subnet scan while the stream is active.
-  if (isInGame === true) {
-    console.log('%c[main.js, startSubnetScanner]', 'color: orange;', 'Skipping subnet scan while streaming.');
-    return Promise.resolve();
-  }
-
   if (window.subnetScanPromise) {
     console.log('%c[main.js, startSubnetScanner]', 'color: orange;', 'Subnet scan already in progress, skipping new scan.');
     return window.subnetScanPromise;
@@ -830,15 +822,6 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
       var concurrency = 64; // Throttle to 64 to save Tizen's ARP queue
       
       function scanNext() {
-        // Let requests already in flight finish, but do not launch further addresses
-        // after streaming starts. Resolve the scan once those requests have drained.
-        if (isInGame === true) {
-          if (activeCount === 0) {
-            finishScan();
-          }
-          return;
-        }
-
         if (!window.subnetScanAbortCtrl || index >= IPs.length) {
           if (activeCount === 0) {
             finishScan();
@@ -873,7 +856,7 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
             logInitialDiscoveryDebug('Probe completed', ip, res ? res.outcome : 'no-response',
               res && res.httpStatus != null ? 'HTTP ' + res.httpStatus : '');
           }
-          if (res && res.ok && isInGame !== true) {
+          if (res && res.ok) {
             console.log('%c[main.js, startSubnetScanner]', 'color: green;', 'Found host with IP address:', ip);
             if (DEBUG_MODE === true && initialDiscoveryDebug) debugProbeCounts.handshakes++;
             var discoveryCheck = findNvService('ipv4:' + ip, initialDiscoveryDebug);
