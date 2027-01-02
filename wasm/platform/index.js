@@ -14074,6 +14074,15 @@ function loadHTTPCertsCb() {
         typeof window.ESPlusPlayerTransport.makeCert === 'function' &&
         typeof window.ESPlusPlayerTransport.httpInit === 'function';
 
+      // Normal startup must not restore, discover or contact hosts until the
+      // client certificate is available and the selected HTTP backend is ready.
+      var resolveStartupHttpReady;
+      var rejectStartupHttpReady;
+      var startupHttpReadyPromise = new Promise(function(resolve, reject) {
+        resolveStartupHttpReady = resolve;
+        rejectStartupHttpReady = reject;
+      });
+
       if ((isNativeApplicationBackendRequired() || directWmpSelected) && !nativeWmpCredentials) {
         var nativeBackendError = classifyBackendStartupError(
           new Error('The native WMP application backend is unavailable.'),
@@ -14135,11 +14144,13 @@ function loadHTTPCertsCb() {
         }).then(function() {
           if (_directSmartHubLaunchFailed) return;
           isStartupHttpReady = true;
+          resolveStartupHttpReady();
           if (_directSmartHubLaunch) maybeStartDirectSmartHubLaunch();
           else maybeRestoreUiAfterStartup();
         }).catch(function(error) {
           if (_directSmartHubLaunchFailed) return;
           error = classifyBackendStartupError(error, 'CERTIFICATE_INITIALIZATION_FAILED', 'WMP', 'certificate-or-http-init');
+          rejectStartupHttpReady(error);
           console.error('%c[index.js, loadHTTPCertsCb]', 'color: green;', 'Native WMP certificate/HTTP initialization failed:', error);
           if (_directSmartHubLaunch) {
             directSmartHubLaunchFailure(t('Moonlight could not initialize its streaming credentials or HTTP connection.'));
@@ -14176,11 +14187,13 @@ function loadHTTPCertsCb() {
         }).then(function() {
           if (_directSmartHubLaunchFailed) return;
           isStartupHttpReady = true;
+          resolveStartupHttpReady();
           maybeStartDirectSmartHubLaunch();
         }).catch(function(error) {
           if (_directSmartHubLaunchFailed) return;
           error = classifyBackendStartupError(error, 'CERTIFICATE_INITIALIZATION_FAILED', 'WASM',
             directCredentialStage === 'http' ? 'http-init' : 'make-cert');
+          rejectStartupHttpReady(error);
           console.error('%c[index.js, loadHTTPCertsCb]', 'color: red;', 'Direct EMSS credential/HTTP initialization failed:', error);
           directSmartHubLaunchFailure(directCredentialStage === 'http'
             ? t('Moonlight could not initialize its streaming connection.')
@@ -14195,6 +14208,7 @@ function loadHTTPCertsCb() {
             return sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]);
           }).then(function() {
             isStartupHttpReady = true;
+            resolveStartupHttpReady();
             maybeRestoreUiAfterStartup();
             tryStartPendingNormalSmartHubLaunch();
           });
@@ -14213,11 +14227,13 @@ function loadHTTPCertsCb() {
             });
           }).catch(function(error) {
             error = classifyBackendStartupError(error, 'CERTIFICATE_INITIALIZATION_FAILED', 'WASM', 'make-cert-or-http-init');
+            rejectStartupHttpReady(error);
             console.error('%c[index.js, loadHTTPCertsCb]', 'color: green;', 'Could not generate or initialize the HTTP client identity:', error);
           });
         } else {
           initializeWasmHttp().catch(function(error) {
             error = classifyBackendStartupError(error, 'CERTIFICATE_INITIALIZATION_FAILED', 'WASM', 'http-init');
+            rejectStartupHttpReady(error);
             console.error('%c[index.js, loadHTTPCertsCb]', 'color: green;', 'Error initializing the HTTP client identity:', error);
           });
         }
@@ -14226,6 +14242,26 @@ function loadHTTPCertsCb() {
       // load previously connected hosts, which have been killed into an object, and revive them back into a class
       getData('hosts', function(previousValue) {
         if (_directSmartHubLaunch && _directSmartHubLaunchFailed) return;
+        if (!_directSmartHubLaunch) {
+          startupHttpReadyPromise.then(function() {
+            restoreSavedHosts(previousValue);
+          }).catch(function(error) {
+            isHostsLoaded = true;
+            console.error('%c[index.js, loadHTTPCertsCb]', 'color: red;',
+              'Host restoration was blocked because HTTP identity initialization failed:', error);
+            snackbarLogPersistent(t('Moonlight could not initialize its streaming credentials or HTTP connection.'));
+          });
+          return;
+        }
+        restoreSavedHosts(previousValue);
+      }, directWmpSelected ? function(error) {
+        if (_directSmartHubLaunchFailed) return;
+        console.error('%c[index.js, loadHTTPCertsCb]', 'color: red;', 'Could not retrieve the requested host from IndexedDB:', error);
+        isHostsLoaded = true;
+        directSmartHubLaunchFailure(t('Moonlight could not retrieve the requested host from saved data.'));
+      } : null);
+
+      function restoreSavedHosts(previousValue) {
         if (_directSmartHubLaunch) {
           var savedHosts = previousValue.hosts != null ? previousValue.hosts : {};
           var targetUID = _directSmartHubLaunch.serverUid;
@@ -14321,12 +14357,7 @@ function loadHTTPCertsCb() {
             return runInitialHostDiscovery(hasConfiguredHosts);
           });
         });
-      }, directWmpSelected ? function(error) {
-        if (_directSmartHubLaunchFailed) return;
-        console.error('%c[index.js, loadHTTPCertsCb]', 'color: red;', 'Could not retrieve the requested host from IndexedDB:', error);
-        isHostsLoaded = true;
-        directSmartHubLaunchFailure(t('Moonlight could not retrieve the requested host from saved data.'));
-      } : null);
+      }
     }, uniqueidReadErrorCallback);
   }, certReadErrorCallback);
 }
