@@ -41,11 +41,16 @@ public static class Apps2SamsungCertificateSync
             var certificateRoot = Path.Combine(appDataDirectory, "Certificate");
             var destination = Path.Combine(certificateRoot, profile.ProfileName);
             var destinationPassword = Path.Combine(destination, "password.txt");
+            var sourceDeviceProfile = Path.Combine(sourceDirectory, "device-profile.xml");
+            var destinationDeviceProfile = Path.Combine(destination, "device-profile.xml");
 
             var sourceDistributorThumbprint = ReadThumbprint(sourceDistributor, profile.Password);
+            var deviceProfileMatches = !File.Exists(sourceDeviceProfile) ||
+                                       FilesEqual(sourceDeviceProfile, destinationDeviceProfile);
             if (File.Exists(Path.Combine(destination, "author.p12")) &&
                 File.Exists(Path.Combine(destination, "distributor.p12")) &&
-                File.Exists(destinationPassword))
+                File.Exists(destinationPassword) &&
+                deviceProfileMatches)
             {
                 try
                 {
@@ -191,6 +196,11 @@ public static class Apps2SamsungCertificateSync
         return path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Any(directory => File.Exists(Path.Combine(directory, executableName)));
     }
+
+    private static bool FilesEqual(string first, string second) =>
+        File.Exists(first) &&
+        File.Exists(second) &&
+        File.ReadAllBytes(first).AsSpan().SequenceEqual(File.ReadAllBytes(second));
 
     private static string ReadThumbprint(string path, string password)
     {
