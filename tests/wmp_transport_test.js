@@ -61,9 +61,13 @@ assert.ok(!esplusPlayer.includes('activate') &&
   windowRaise.includes('ecore_wl2_window_raise(s_win);') &&
   !windowRaise.includes('activate') &&
   windowLower.includes('ecore_wl2_window_lower(s_win);') &&
-  windowLower.includes('p_elm_win_lower(s_win);') &&
-  windowLower.includes('dlsym(s_api.library, "esplusplayer_set_display_visible")') &&
-  windowLower.includes('set_display_visible(s_pl, true)') &&
+  windowLower.indexOf('p_elm_win_lower(s_win);') >= 0 &&
+  windowLower.indexOf('dlsym(s_api.library, "esplusplayer_set_display_visible")') >
+    windowLower.indexOf('p_elm_win_lower(s_win);') &&
+  windowLower.indexOf('set_display_visible(s_pl, true)') >
+    windowLower.indexOf('dlsym(s_api.library, "esplusplayer_set_display_visible")') &&
+  windowLower.indexOf('} else if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE') >
+    windowLower.indexOf('set_display_visible(s_pl, true)') &&
   windowLower.includes('raw_status=%d') &&
   !windowLower.includes('activate') &&
   initialWindowShow.includes('ecore_wl2_window_show(s_win);') &&
