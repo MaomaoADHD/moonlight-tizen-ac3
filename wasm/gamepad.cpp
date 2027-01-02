@@ -151,7 +151,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int resetGamepadMouseEmulation() {
   return wasActive ? 1 : 0;
 }
 // Stable values shared with the JavaScript stream-start protocol:
- // 0 = pass Select through, 1 = open the stream menu, 2 = hold Guide.
+// 0 = pass Select through, 1 = open the stream menu, 2 = hold Guide.
 enum SelectHoldActionMode {
   SELECT_HOLD_ACTION_NONE = 0,
   SELECT_HOLD_ACTION_STREAM_MENU = 1,
@@ -431,7 +431,7 @@ void MoonlightInstance::PollGamepads() {
     }
 
     // Hold Select locally until the gesture is known: a short press is replayed as a
-    // brief button pulse, while a long press opens the stream menu without reaching the host.
+    // brief button pulse, while a long press follows the configured action.
     if (selectHoldActionMode != SELECT_HOLD_ACTION_NONE) {
       const bool selectPressed = (buttonFlags & BACK_FLAG) != 0;
       if (selectPressed) selectClickPulseUntil.erase(gamepadID);
