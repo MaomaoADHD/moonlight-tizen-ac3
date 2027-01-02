@@ -46,10 +46,25 @@ extern uint64_t VidEsplus_GetTransportGeneration(void) __attribute__((weak));
  * against it: Ecore_Wl2 pulls in a large firmware-specific EFL/Wayland/TBM
  * dependency tree that should not become a build-time sysroot requirement.
  */
-static void *s_ecore_lib, *s_ecore_wl2_lib;
+static void *s_ecore_lib, *s_ecore_wl2_lib, *s_elementary_lib;
 static int (*p_ecore_init)(void);
 static int (*p_ecore_shutdown)(void);
 static int (*p_ecore_wl2_init)(void);
+static int (*p_elm_init)(int, char **);
+static int (*p_elm_shutdown)(void);
+static void *(*p_elm_win_add)(void *, const char *, int);
+static void (*p_elm_win_prop_focus_skip_set)(void *, unsigned char);
+static void (*p_elm_win_alpha_set)(void *, unsigned char);
+static void (*p_elm_win_lower)(void *);
+static void (*p_elm_win_raise)(void *);
+static void (*p_elm_win_screen_size_get)(const void *, int *, int *, int *, int *);
+static void (*p_evas_object_resize)(void *, int, int);
+static void (*p_evas_object_show)(void *);
+static void (*p_evas_object_del)(void *);
+static int s_elm_initialized;
+static int s_window_backend;
+enum { ESPLUS_WINDOW_BACKEND_NONE = 0, ESPLUS_WINDOW_BACKEND_ECORE = 1,
+       ESPLUS_WINDOW_BACKEND_ELEMENTARY = 2 };
 static int (*p_ecore_wl2_shutdown)(void);
 static void *(*p_ecore_wl2_display_connect)(const char *);
 static void (*p_ecore_wl2_display_disconnect)(void *);
@@ -138,11 +153,74 @@ fail:
     return 0;
 }
 
+static int elementary_runtime_load(void)
+{
+    const char *error;
+
+    if (s_elementary_lib)
+        return 1;
+
+    s_elementary_lib = dlopen("libelementary.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!s_elementary_lib)
+        goto fail;
+
+#define LOAD_ELM(pointer, symbol) do { \
+    *(void **)(&pointer) = dlsym(s_elementary_lib, symbol); \
+    if (!pointer) goto fail; \
+} while (0)
+    LOAD_ELM(p_elm_init, "elm_init");
+    LOAD_ELM(p_elm_shutdown, "elm_shutdown");
+    LOAD_ELM(p_elm_win_add, "elm_win_add");
+    LOAD_ELM(p_elm_win_prop_focus_skip_set, "elm_win_prop_focus_skip_set");
+    LOAD_ELM(p_elm_win_alpha_set, "elm_win_alpha_set");
+    LOAD_ELM(p_elm_win_lower, "elm_win_lower");
+    LOAD_ELM(p_elm_win_raise, "elm_win_raise");
+    LOAD_ELM(p_elm_win_screen_size_get, "elm_win_screen_size_get");
+    LOAD_ELM(p_evas_object_resize, "evas_object_resize");
+    LOAD_ELM(p_evas_object_show, "evas_object_show");
+    LOAD_ELM(p_evas_object_del, "evas_object_del");
+#undef LOAD_ELM
+    return 1;
+
+fail:
+    error = dlerror();
+    MLT("Elementary runtime load failed: %s",
+        error ? error : "missing required Elementary symbol");
+    if (s_elementary_lib)
+        dlclose(s_elementary_lib);
+    s_elementary_lib = NULL;
+    p_elm_init = NULL;
+    p_elm_shutdown = NULL;
+    p_elm_win_add = NULL;
+    p_elm_win_prop_focus_skip_set = NULL;
+    p_elm_win_alpha_set = NULL;
+    p_elm_win_lower = NULL;
+    p_elm_win_raise = NULL;
+    p_elm_win_screen_size_get = NULL;
+    p_evas_object_resize = NULL;
+    p_evas_object_show = NULL;
+    p_evas_object_del = NULL;
+    return 0;
+}
+
 static void ecore_runtime_unload(void)
 {
+    if (s_elementary_lib) dlclose(s_elementary_lib);
     if (s_ecore_wl2_lib) dlclose(s_ecore_wl2_lib);
     if (s_ecore_lib) dlclose(s_ecore_lib);
+    s_elementary_lib = NULL;
     s_ecore_wl2_lib = s_ecore_lib = NULL;
+    p_elm_init = NULL;
+    p_elm_shutdown = NULL;
+    p_elm_win_add = NULL;
+    p_elm_win_prop_focus_skip_set = NULL;
+    p_elm_win_alpha_set = NULL;
+    p_elm_win_lower = NULL;
+    p_elm_win_raise = NULL;
+    p_elm_win_screen_size_get = NULL;
+    p_evas_object_resize = NULL;
+    p_evas_object_show = NULL;
+    p_evas_object_del = NULL;
 }
 
 static wmp_esplus_api_t s_api;
@@ -2311,10 +2389,15 @@ void esplus_configure_video_window_priority_mode_for_next_player(int enabled)
 static void *window_lower_main(void *arg)
 {
     (void)arg;
-    if (s_win && p_ecore_wl2_window_lower) {
+    if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ELEMENTARY &&
+        p_elm_win_lower) {
+        p_elm_win_lower(s_win);
+        MLT("Elementary video window lowered");
+    } else if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE &&
+               p_ecore_wl2_window_lower) {
         ecore_wl2_window_lower(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Wayland video window lowered");
+        MLT("Ecore_Wl2 video window lowered");
     }
     return NULL;
 }
@@ -2322,12 +2405,13 @@ static void *window_lower_main(void *arg)
 static void *window_lower_before_first_video_main(void *arg)
 {
     (void)arg;
-    if (s_win && p_ecore_wl2_window_lower) {
+    if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE &&
+        p_ecore_wl2_window_lower) {
         ecore_wl2_window_lower(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
         if (s_disp && ecore_wl2_display_sync)
             ecore_wl2_display_sync(s_disp);
-        MLT("Wayland video window lowered and synchronized before first video packet");
+        MLT("Ecore_Wl2 video window lowered and synchronized before first video packet");
     }
     return NULL;
 }
@@ -2376,7 +2460,11 @@ static void esplus_lower_window_before_first_video(void)
 static void *window_raise_main(void *arg)
 {
     (void)arg;
-    if (s_win) {
+    if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ELEMENTARY) {
+        if (p_elm_win_raise)
+            p_elm_win_raise(s_win);
+        MLT("Elementary video window raised");
+    } else if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE) {
         if (p_ecore_wl2_window_raise)
             ecore_wl2_window_raise(s_win);
         /* Raising changes stacking order; activation separately requests
@@ -2384,7 +2472,7 @@ static void *window_raise_main(void *arg)
         if (p_ecore_wl2_window_activate)
             p_ecore_wl2_window_activate(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Wayland video window raise/activate request processed");
+        MLT("Ecore_Wl2 video window raise/activate request processed");
     }
     return NULL;
 }
@@ -2394,7 +2482,7 @@ static void esplus_change_window_stack(void *(*callback)(void *), const char *op
     (void)operation; /* MLT may compile out, leaving the diagnostic argument unused. */
     if (!esplus_native_call_enter()) return;
     if (!s_win || !ecore_main_loop_thread_safe_call_sync || !callback) {
-        MLT("Wayland video window %s skipped: window or Ecore callback unavailable", operation);
+        MLT("Video window %s skipped: window or Ecore callback unavailable", operation);
         esplus_native_call_leave();
         return;
     }
@@ -2404,8 +2492,10 @@ static void esplus_change_window_stack(void *(*callback)(void *), const char *op
 
 void esplus_raise_window(void)
 {
-    if (!p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate) {
-        MLT("Wayland video window raise/activate unavailable on this firmware");
+    if ((s_window_backend == ESPLUS_WINDOW_BACKEND_ELEMENTARY && !p_elm_win_raise) ||
+        (s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE &&
+         !p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate)) {
+        MLT("Video window raise unavailable on this firmware");
         return;
     }
     esplus_change_window_stack(window_raise_main, "raise");
@@ -2413,8 +2503,9 @@ void esplus_raise_window(void)
 
 void esplus_lower_window(void)
 {
-    if (!p_ecore_wl2_window_lower) {
-        MLT("Wayland video window lower unavailable on this firmware");
+    if ((s_window_backend == ESPLUS_WINDOW_BACKEND_ELEMENTARY && !p_elm_win_lower) ||
+        (s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE && !p_ecore_wl2_window_lower)) {
+        MLT("Video window lower unavailable on this firmware");
         return;
     }
     esplus_change_window_stack(window_lower_main, "lower");
@@ -2428,8 +2519,75 @@ static void *win_create_main(void *arg)
     int sw = 0, sh = 0;
     wmp_esplus_call_result_t display_result, mode_result;
     int n;
+    int use_elementary = 0;
+    int (*set_display)(void *, int, void *) = NULL;
+    static char app_name[] = "Moonlight";
+    static char *app_argv[] = { app_name, NULL };
 
     WINDOW_DIAG("callback_enter");
+
+    /*
+     * The Elementary overlay API is a SET-generation capability. Older
+     * firmware/library combinations without it retain the existing Ecore_Wl2
+     * route rather than silently passing an Elm_Win to set_ecore_display.
+     */
+    if (__atomic_load_n(&s_video_window_priority_enabled, __ATOMIC_ACQUIRE) &&
+        s_api.selected_family == WMP_ESPLUS_FAMILY_SET && s_api.library) {
+        *(void **)(&set_display) = dlsym(s_api.library, "esplusplayer_set_display");
+        if (set_display && elementary_runtime_load())
+            use_elementary = 1;
+        else
+            MLT("Elementary priority path unavailable; using Ecore_Wl2 display path");
+    }
+
+    if (use_elementary) {
+        WINDOW_DIAG("before_elm_init");
+        n = p_elm_init(1, app_argv);
+        MLT("window_diag stage=after_elm_init rc=%d", n);
+        if (n > 0) {
+            s_elm_initialized = 1;
+            s_window_backend = ESPLUS_WINDOW_BACKEND_ELEMENTARY;
+            s_win = p_elm_win_add(NULL, app_name, 1 /* ELM_WIN_BASIC */);
+            MLT("window_diag stage=after_elm_win_add window=%p", s_win);
+            if (s_win) {
+                int screen_x = 0, screen_y = 0;
+                p_elm_win_prop_focus_skip_set(s_win, 1);
+                p_elm_win_alpha_set(s_win, 1);
+                p_elm_win_screen_size_get(s_win, &screen_x, &screen_y, &sw, &sh);
+                if (sw <= 0 || sh <= 0) {
+                    sw = r->w;
+                    sh = r->h;
+                }
+                p_evas_object_resize(s_win, sw, sh);
+                s_window_lower_before_video_state = 0;
+                p_evas_object_show(s_win);
+                p_elm_win_raise(s_win);
+                MLT("Elementary overlay window=%dx%d focus_skip=1 alpha=1 raised=1",
+                    sw, sh);
+                WINDOW_DIAG("before_set_display_elementary");
+                display_result = wmp_esplus_normalize_lifecycle_result(
+                    s_api.selected_family, set_display(s_pl, 1 /* OVERLAY */, s_win));
+                MLT("window_diag stage=after_set_display_elementary status=%d raw=%d",
+                    (int)display_result.status, display_result.raw_status);
+                if (display_result.status == WMP_ESPLUS_CALL_SUCCESS) {
+                    r->rc = 0;
+                    WINDOW_DIAG("callback_exit_success_elementary");
+                    return NULL;
+                }
+                MLT("window setup failed: esplusplayer_set_display status=%d raw=%d",
+                    (int)display_result.status, display_result.raw_status);
+                r->rc = -2;
+                return NULL;
+            }
+            MLT("Elementary window creation failed; trying Ecore_Wl2 fallback");
+            p_elm_shutdown();
+            s_elm_initialized = 0;
+            s_window_backend = ESPLUS_WINDOW_BACKEND_NONE;
+        } else {
+            MLT("elm_init failed; trying Ecore_Wl2 fallback");
+        }
+    }
+
     WINDOW_DIAG("before_ecore_wl2_init");
     n = ecore_wl2_init();
     MLT("window_diag stage=after_ecore_wl2_init rc=%d", n);
@@ -2472,6 +2630,7 @@ static void *win_create_main(void *arg)
         r->rc = -1;
         return NULL;
     }
+    s_window_backend = ESPLUS_WINDOW_BACKEND_ECORE;
 
     if (ecore_wl2_window_alpha_set) {
         WINDOW_DIAG("before_window_alpha_set");
@@ -2557,11 +2716,23 @@ static void *win_destroy_main(void *arg)
 {
     (void)arg;
     WINDOW_DIAG("destroy_callback_enter");
-    if (s_win) {
+    if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ELEMENTARY) {
+        WINDOW_DIAG("before_elementary_window_delete");
+        p_evas_object_del(s_win);
+        s_win = NULL;
+        WINDOW_DIAG("after_elementary_window_delete");
+    } else if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE) {
         WINDOW_DIAG("before_window_free");
         ecore_wl2_window_free(s_win);
         s_win = NULL;
         WINDOW_DIAG("after_window_free");
+    }
+    s_window_backend = ESPLUS_WINDOW_BACKEND_NONE;
+    if (s_elm_initialized) {
+        WINDOW_DIAG("before_elm_shutdown");
+        p_elm_shutdown();
+        s_elm_initialized = 0;
+        WINDOW_DIAG("after_elm_shutdown");
     }
     if (s_disp) {
         WINDOW_DIAG("before_display_disconnect");
@@ -3488,7 +3659,7 @@ static void esplus_close_internal(void)
     pthread_cond_broadcast(&s_state_cv);
     pthread_mutex_unlock(&s_lock);
 
-    if (s_win || s_disp || s_ecore) {
+    if (s_win || s_disp || s_ecore || s_elm_initialized) {
         if (ecore_main_loop_thread_safe_call_sync)
             ecore_main_loop_thread_safe_call_sync(win_destroy_main, NULL);
         if (p_ecore_shutdown && s_ecore_lib)
