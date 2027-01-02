@@ -7,8 +7,9 @@ namespace MoonlightTizenInstaller.Core.Certificates;
 
 /// <summary>
 /// Mirrors a usable Moonlight signing profile into the per-user Apps2Samsung certificate store.
-/// Apps2Samsung reads author.p12, distributor.p12 and password.txt directly from each profile.
-/// Only those three files are copied; Moonlight's CSR and response artefacts remain private.
+/// Apps2Samsung needs the author/distributor PKCS#12 files and password.txt; device-profile.xml
+/// is also used by its permit-install path on older TVs. Moonlight's CSR and signed-response
+/// artefacts are not copied.
 /// </summary>
 public static class Apps2SamsungCertificateSync
 {
@@ -73,10 +74,14 @@ public static class Apps2SamsungCertificateSync
             try
             {
                 Directory.CreateDirectory(staging);
-                // These are the only profile files Apps2Samsung needs to discover and use the
-                // signing identity. The installer-only CSR and response artefacts stay private.
+                // Apps2Samsung discovers the profile through author.p12, loads both PKCS#12
+                // files with password.txt, and uses device-profile.xml for permit-install on
+                // older TVs. The CSR and signed-response artefacts are not needed by the app.
                 File.Copy(sourceAuthor, Path.Combine(staging, "author.p12"));
                 File.Copy(sourceDistributor, Path.Combine(staging, "distributor.p12"));
+                var deviceProfile = Path.Combine(sourceDirectory, "device-profile.xml");
+                if (File.Exists(deviceProfile))
+                    File.Copy(deviceProfile, Path.Combine(staging, "device-profile.xml"));
 
                 // Apps2Samsung' certificate loader expects a plaintext password.txt in the
                 // profile directory; the Moonlight installer keeps this secret in the OS vault.
