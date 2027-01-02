@@ -3874,17 +3874,49 @@ function addHostToGrid(host, ismDNSDiscovered) {
   });
 
   $('#host-grid').append(hostContainer);
+  if (DEBUG_MODE) {
+    console.info('%c[index.js, addHostToGrid]', 'color: #7e57c2;',
+      '[initial-host-discovery] Card appended to DOM', {
+        hostname: host.hostname || null,
+        serverUidPresent: !!host.serverUid,
+        cardPresent: !!document.getElementById('host-container-' + host.serverUid)
+      });
+  }
 
   // The indicator must be updated after insertion so the DOM lookup can find it.
   updateHostStatusIndicator(host);
+  if (DEBUG_MODE) {
+    console.info('%c[index.js, addHostToGrid]', 'color: #7e57c2;',
+      '[initial-host-discovery] Status indicator updated', {
+        hostname: host.hostname || null,
+        paired: host.paired === true,
+        indicatorPresent: !!document.getElementById('host-status-' + host.serverUid)
+      });
+  }
 
   if (typeof updateHostsCarousel === 'function') updateHostsCarousel();
+  if (DEBUG_MODE) {
+    console.info('%c[index.js, addHostToGrid]', 'color: #7e57c2;',
+      '[initial-host-discovery] Carousel updated', host.hostname || null);
+  }
 
   // Store the host object in the hosts array using its server UID as the key
   hosts[host.serverUid] = host;
+  if (DEBUG_MODE) {
+    console.info('%c[index.js, addHostToGrid]', 'color: #7e57c2;',
+      '[initial-host-discovery] Host stored in memory', {
+        hostname: host.hostname || null,
+        serverUidPresent: !!host.serverUid,
+        registered: hosts[host.serverUid] === host
+      });
+  }
 
   // Update the host's external IPv4 address if it was discovered via mDNS
   if (ismDNSDiscovered) {
+    if (DEBUG_MODE) {
+      console.info('%c[index.js, addHostToGrid]', 'color: #7e57c2;',
+        '[initial-host-discovery] External IPv4 update started', host.hostname || null);
+    }
     hosts[host.serverUid].updateExternalAddressIP4();
   }
 }
