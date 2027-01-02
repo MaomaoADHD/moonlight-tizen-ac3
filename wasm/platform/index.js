@@ -13915,7 +13915,7 @@ function runInitialHostDiscovery(hasConfiguredHosts) {
     return discoverySnackbar.then(function() {
       return ensureSubnetScannerLoaded();
     }).then(function() {
-      return startSubnetScanner(knownHostIPs);
+      return startSubnetScanner(knownHostIPs, true);
     }).catch(function(error) {
       // A failed/disabled optional scan must not prevent refreshing saved hosts.
       console.warn('%c[index.js, runInitialHostDiscovery]', 'color: orange;', 'Initial subnet discovery failed:', error);
