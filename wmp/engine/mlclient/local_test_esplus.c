@@ -524,6 +524,7 @@ static void *create_window_main(void *opaque)
     local_window_request *request = (local_window_request *)opaque;
     local_ecore_context *ctx = &g_test.ecore;
     int video_x, video_y, video_width, video_height;
+    int elementary_display_bound = 0;
     wmp_esplus_call_result_t result;
 
     if (map_video_rect_to_display(request, &video_x, &video_y,
@@ -560,6 +561,7 @@ static void *create_window_main(void *opaque)
                 ctx->evas_object_show(ctx->window);
                 ctx->elm_win_raise(ctx->window);
                 if (set_display(g_test.player, 1 /* OVERLAY */, ctx->window) == 0) {
+                    elementary_display_bound = 1;
                     ctx->elementary_active = 1;
                     result = wmp_esplus_adapter_set_display_mode(
                         &g_test.adapter, LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI);
@@ -580,6 +582,10 @@ static void *create_window_main(void *opaque)
             ctx->elementary_active = 0;
             ctx->elm_shutdown();
             ctx->elementary_initialized = 0;
+            if (elementary_display_bound) {
+                request->rc = -9; /* Display was bound, but DST_ROI could not be configured. */
+                return NULL;
+            }
         }
     }
 
