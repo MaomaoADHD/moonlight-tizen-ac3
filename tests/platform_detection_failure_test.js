@@ -24,9 +24,9 @@ assert.ok(splash.includes("splashHiddenEvent.initEvent('moonlight-launch-splash-
   'the fatal dialog must have a signal that fires only after the splash is removed');
 assert.ok(/window\._normalLaunchSplashActive === true[\s\S]{0,450}moonlight-launch-splash-hidden/.test(index),
   'the fatal dialog must wait until the splash is fully hidden');
-assert.ok(html.includes('id="platformDetectionFailureDialog"') &&
-  html.includes('id="platformDetectionFailureExit"') &&
-  !/id="platformDetectionFailureDialog"[\s\S]{0,1200}<button[^>]+>[^<]*(?:Cancel|Continue)/.test(html),
+const fatalDialog = html.split('id="platformDetectionFailureDialog"')[1].split('</dialog>')[0];
+assert.ok(fatalDialog.includes('id="platformDetectionFailureExit"') &&
+  !/data-i18n="(?:Cancel|Continue)"/.test(fatalDialog),
   'the fatal dialog must expose an exit action without a cancel/continue alternative');
 assert.ok(/#platformDetectionFailureDialog\s*\{[^}]*top:\s*50%;[^}]*left:\s*50%;[^}]*transform:\s*translate\(-50%,\s*-50%\)/.test(css),
   'the fatal dialog must be centered in the viewport');

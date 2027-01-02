@@ -171,12 +171,15 @@ var common = (function() {
     if (window.MOONLIGHT_PLATFORM_DETECTION_FAILED === true) return null;
     try {
       var probe = window.MoonlightPlatformProbe;
-      if (!probe || typeof probe.getApplicationBackend !== 'function') {
+      if (!probe ||
+          typeof probe.initializeApplicationBackend !== 'function' ||
+          typeof probe.getApplicationBackend !== 'function') {
         throw new Error('The immutable Moonlight application-backend decision is unavailable.');
       }
-      var backend = probe.getApplicationBackend();
-      if (backend !== 'WMP' && backend !== 'WASM') {
-        throw new Error('The Tizen platform probe returned an unrecognized application backend.');
+      var backend = probe.initializeApplicationBackend();
+      var reportedBackend = probe.getApplicationBackend();
+      if ((backend !== 'WMP' && backend !== 'WASM') || reportedBackend !== backend) {
+        throw new Error('The Tizen platform probe returned an invalid or inconsistent application backend.');
       }
       return backend;
     } catch (error) {
