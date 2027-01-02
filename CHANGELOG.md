@@ -10,6 +10,7 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 ### Changed
 - **Gamepad tester dialog:** minor changes to allow better visuals for left and right analog triggers (L2 & R2)
 - **Gamepad buttons:** The Start button on the gamepad now opens the Moonlight settings screen directly when you are in the full interface and no stream is running. The Select button opens the surround sound test dialog if the current settings support it.
+- **Input Settings:** You can now choose from different operating modes for a long press of the gamepad’s Select button during broadcasts. In addition to displaying the broadcast menu as it did before, you can now send a long press of the Guide button to the host—a feature that is normally unavailable on TVs that do not use Moonlight’s forceGM installation, since the TV remaps it to the Home button.
 
 ## v2.1.4
 
