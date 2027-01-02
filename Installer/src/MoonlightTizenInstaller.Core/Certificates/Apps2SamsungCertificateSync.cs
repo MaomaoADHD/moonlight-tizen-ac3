@@ -20,15 +20,16 @@ public static class Apps2SamsungCertificateSync
         if (string.IsNullOrWhiteSpace(appData))
             return new(Apps2SamsungCertificateSyncState.NotDetected);
 
-        // Apps2Samsung creates this per-user data directory on first run. Its location is
-        // %APPDATA%\Apps2Samsung on Windows and ~/.config/Apps2Samsung on macOS/Linux.
-        // Do not create it: its absence means there is no existing Apps2Samsung user profile.
+        // Apps2Samsung stores user data in %APPDATA%\Apps2Samsung on Windows and
+        // ~/.config/Apps2Samsung on macOS/Linux. Also check standard install locations so a
+        // newly installed app can receive the profile before its first launch.
         var appDataDirectory = Path.Combine(appData, "Apps2Samsung");
-        if (!Directory.Exists(appDataDirectory))
+        if (!IsInstalled(appDataDirectory))
             return new(Apps2SamsungCertificateSyncState.NotDetected);
 
         try
         {
+            Directory.CreateDirectory(appDataDirectory);
             var sourceDirectory = Path.GetFullPath(profile.ProfileDir);
             var sourceAuthor = Path.Combine(sourceDirectory, "author.p12");
             var sourceDistributor = Path.Combine(sourceDirectory, "distributor.p12");
@@ -133,6 +134,57 @@ public static class Apps2SamsungCertificateSync
             Trace.WriteLine($"[Apps2Samsung] Moonlight certificate synchronization failed: {ex}");
             return new(Apps2SamsungCertificateSyncState.Failed, ex.Message);
         }
+    }
+
+    private static bool IsInstalled(string appDataDirectory)
+    {
+        if (Directory.Exists(appDataDirectory))
+            return true;
+
+        if (OperatingSystem.IsWindows())
+        {
+            var candidates = new[]
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Apps2Samsung", "Apps2Samsung.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Apps2Samsung", "Apps2Samsung.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Apps2Samsung", "Apps2Samsung.exe")
+            };
+            return candidates.Any(File.Exists) || IsOnPath("Apps2Samsung.exe");
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            var candidates = new[]
+            {
+                "/Applications/Apps2Samsung.app/Contents/MacOS/Apps2Samsung",
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "Applications", "Apps2Samsung.app", "Contents", "MacOS", "Apps2Samsung")
+            };
+            return candidates.Any(File.Exists) || IsOnPath("Apps2Samsung");
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            var candidates = new[]
+            {
+                "/opt/apps2samsung/Apps2Samsung",
+                "/usr/bin/Apps2Samsung",
+                "/usr/local/bin/Apps2Samsung"
+            };
+            return candidates.Any(File.Exists) || IsOnPath("Apps2Samsung");
+        }
+
+        return false;
+    }
+
+    private static bool IsOnPath(string executableName)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        return path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Any(directory => File.Exists(Path.Combine(directory, executableName)));
     }
 
     private static string ReadThumbprint(string path, string password)
