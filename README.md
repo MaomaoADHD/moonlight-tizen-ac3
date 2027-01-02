@@ -32,7 +32,7 @@ This repository is an **independently maintained project derived from** [Brightc
 > - **Opus compatibility is preserved.** Dolby negotiation is optional. If a host only provides Opus, or does not select AC-3/E-AC-3, Moonlight continues using the normal Opus path. Hosts that do not implement the optional Dolby extensions remain compatible and do not need to be modified.
 > - **Dolby Digital audio:** For native Dolby Digital audio from the host, **[Vibeshine](https://github.com/Nonary/vibeshine/releases/latest) (v2.0.3 or later)** is recommended. It can provide a Dolby Digital audio stream directly, which Moonlight will prefer when available. However, Vibeshine is not required: if the host only provides OPUS, Moonlight can attempt to transcode it to E-AC-3 in real time when Dolby Digital is enabled.
 >
-> The complete path has been tested with Vibeshine and also with experimental Sunshine host, and Moonlight Tizen on a Samsung TV, including AC-3 and E-AC-3 in default and High Quality audio modes. Results depend on the connected TV and audio equipment.
+> The complete path has been successfully tested with Vibeshine and also with experimental Sunshine host, and Moonlight Tizen on a Samsung TV, including AC-3 and E-AC-3 in default and High Quality audio modes. However, results may vary depending on the TV model and the external audio devices connected.
 
 ## 📸 Screenshots
 <table>
