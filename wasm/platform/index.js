@@ -2016,6 +2016,8 @@ function updateHostStatusIndicator(host) {
 }
 
 function beginBackgroundPollingOfHost(host, initialStatusAlreadyVerified) {
+  // Also guard direct callers (e.g. app-view recovery) during serialized startup.
+  if (!isInitialHostStartupComplete && initialStatusAlreadyVerified !== true) return Promise.resolve();
   if (isInGame === true || hostPollingPausedForNetworkTest) return Promise.resolve();
 
   var hostUID = host.serverUid;
