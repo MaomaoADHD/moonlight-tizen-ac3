@@ -552,18 +552,18 @@
               </div>
             </div>
             <div class="setting-option">
-              <label data-i18n="Stream menu shortcut">Stream menu shortcut</label>
-              <span class="mdl-list__item-text-body" data-i18n="- Hold Select for 1 second to open the stream menu. A short press is sent to the host normally.">
-                - Hold Select for 1 second to open the stream menu. A short press is sent to the host normally.
+              <label data-i18n="Select button long-press action">Select button long-press action</label>
+              <span class="mdl-list__item-text-body" data-i18n="Choose what happens when you hold the gamepad's Select button for one second.">
+                Choose what happens when you hold the gamepad's Select button for one second.
               </span>
-              <div id="selectHoldStreamMenuMenu">
-                <label id="selectHoldStreamMenuBtn" class="mdl-switch mdl-js-switch mdl-js-ripple-effect" for="selectHoldStreamMenuSwitch">
-                  <input type="checkbox" id="selectHoldStreamMenuSwitch" class="mdl-switch__input">
-                  <span class="mdl-switch__label" data-i18n="Open the stream menu by holding Select">
-                    Open the stream menu by holding Select
-                  </span>
-                </label>
+              <div id="selectHoldActionMenu">
+                <button type="button" id="selectHoldAction" class="mdl-button mdl-js-button mdl-js-ripple-effect" data-value="menu" data-i18n="Open the stream menu">Open the stream menu</button>
               </div>
+              <ul class="selectHoldActionMenu mdl-menu mdl-menu--bottom-left mdl-js-menu mdl-js-ripple-effect" for="selectHoldAction">
+                <li class="mdl-menu__item" data-value="menu" data-i18n="Open the stream menu">Open the stream menu</li>
+                <li class="mdl-menu__item" data-value="guide" data-i18n="Send the Guide button">Send the Guide button</li>
+                <li class="mdl-menu__item" data-value="none" data-i18n="Do nothing">Do nothing</li>
+              </ul>
             </div>
             <div class="setting-option">
               <label data-i18n="Flip A/B face buttons">Flip A/B face buttons</label>
