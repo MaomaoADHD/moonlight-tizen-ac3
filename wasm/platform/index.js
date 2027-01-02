@@ -13943,6 +13943,12 @@ function runInitialHostDiscovery(hasConfiguredHosts) {
     return discoverySnackbar.then(function() {
       return ensureSubnetScannerLoaded();
     }).then(function() {
+      // Give the TV's network stack a short settling period after startup
+      // before launching the initial burst of concurrent subnet probes.
+      return new Promise(function(resolve) {
+        window.setTimeout(resolve, 3000);
+      });
+    }).then(function() {
       return startSubnetScanner(knownHostIPs, true);
     }).catch(function(error) {
       // A failed/disabled optional scan must not prevent refreshing saved hosts.
