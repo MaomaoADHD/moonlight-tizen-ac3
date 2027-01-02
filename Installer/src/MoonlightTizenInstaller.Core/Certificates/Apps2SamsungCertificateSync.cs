@@ -79,10 +79,22 @@ public static class Apps2SamsungCertificateSync
 
                 // Apps2Samsung' certificate loader expects a plaintext password.txt in the
                 // profile directory; the Moonlight installer keeps this secret in the OS vault.
+                var passwordFile = Path.Combine(staging, "password.txt");
                 File.WriteAllText(
-                    Path.Combine(staging, "password.txt"),
+                    passwordFile,
                     profile.Password,
                     new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                if (!OperatingSystem.IsWindows())
+                {
+                    try
+                    {
+                        File.SetUnixFileMode(passwordFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                    }
+                    catch
+                    {
+                        // The app-data directory is already user-scoped; file-mode hardening is best effort.
+                    }
+                }
 
                 // Validate both PKCS#12 files before touching the existing Apps2Samsung profile.
                 _ = ReadThumbprint(Path.Combine(staging, "author.p12"), profile.Password);
