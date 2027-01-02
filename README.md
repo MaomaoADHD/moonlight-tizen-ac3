@@ -59,14 +59,14 @@ This repository is an **independently maintained project derived from** [Brightc
 
 ## ✨ Other improvements in this project
 
-- **Faster Smart Hub app launching:** games and applications can now be launched directly from their Smart Hub shortcuts without loading Moonlight's full interface, significantly reducing startup time. Launching Moonlight from its own app icon retains the normal startup flow.
+- **Faster Smart Hub app launching:** games and applications can now be launched directly from their Smart Hub shortcuts without loading Moonlight's full interface, significantly reducing startup time in cold start situations. Launching Moonlight from its own app icon retains the normal startup flow.
 - **Streaming configuration summary bar:** the Hosts and Apps screens show the current Moonlight streaming configuration at a glance, including resolution, frame rate, bitrate, HDR, video codec, Dolby audio, channel layout, and Game Mode.
 - **Remote-accessible Stream Menu:** press the TV remote's Play/Pause button while streaming to open the Stream Menu, which provides host keyboard shortcuts, performance-statistics controls, disconnect, and close-menu actions. It can also be optionally configured to open when you hold down the Select button on the gamepad for more than one second.
 - **Audio stream and enhanced statistics:** displays the negotiated audio codec, channel layout, channel count, and approximate audio bitrate alongside the existing video statistics. Also adds latency graphs and improves the statistics overlay's readability and layout. If the host provides this information and it has been configured to be displayed in the settings, you can also view the CPU, GPU, video encoder, and VRAM usage meters for the remote computer.
 - **Additional language support:** adds the German (de-DE), French (fr-FR), Italian (it-IT), Russian (ru-RU) and Spanish (es-ES) translations for the interface, including the new settings and audio statistics.
 - **Refined user interface:** improved host list layout, multiple selectable themes available in the settings, an optional summary settings bar, navigation sounds, and animated backgrounds for a more polished look.
 - **Quit host app on disconnect:** an optional setting requests that the running host application quit after a normal disconnection; unexpected connection failures do not trigger it.
-- **Animated native launch screen:** adds an animated Tizen splash screen.
+- **Animated native launch screen:** adds a beautiful animated Tizen splash screen.
 - **Gamepad Tester:** A dialog box that allows you to visually verify that the gamepad connected to the TV via Bluetooth or USB is working properly. Xbox, PlayStation, and Nintendo Switch Pro controllers are supported.
 - **Surround Sound System Tester:** A simple dialog box allows you to check the output through 5.1 surround sound speakers, using the current settings in Moonlight and those on the TV.
 - **App posters:** Loading app images onto the remote server has been accelerated, making the process much more efficient and faster thanks to a local caching system. Even with many apps per host, app posters should load quickly once they have been retrieved for the first time.
