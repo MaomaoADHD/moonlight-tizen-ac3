@@ -13899,7 +13899,7 @@ function runInitialHostDiscovery(hasConfiguredHosts) {
     for (var hostUID in hosts) {
       var address = hosts[hostUID].address;
       if (typeof address === 'string' &&
-          /^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$/.test(address)) {
+          /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(address)) {
         knownHostIPs.push(address);
       }
     }
