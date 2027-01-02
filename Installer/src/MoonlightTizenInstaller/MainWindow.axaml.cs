@@ -896,7 +896,7 @@ public sealed partial class MainWindow : Window
                 {
                     if (sync.State is Apps2SamsungCertificateSyncState.AlreadyCurrent or Apps2SamsungCertificateSyncState.Synchronized)
                     {
-                        apps2SamsungStatus.Text = InstallerLocalization.T("Apps2Samsung was detected. The Moonlight certificate used for this TV is also available in Apps2Samsung.");
+                        apps2SamsungStatus.Text = InstallerLocalization.T("The Moonlight certificate is now available in Apps2Samsung's certificate settings. To have Apps2Samsung use this same certificate when installing or updating Moonlight, whether you select a WGT manually or install it from the app catalog, choose it in Apps2Samsung's certificate settings. This choice applies globally and may also affect how other apps are signed.");
                         apps2SamsungStatus.IsVisible = true;
                     }
                     else if (sync.State == Apps2SamsungCertificateSyncState.Failed)
