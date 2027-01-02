@@ -2566,7 +2566,7 @@ static void *win_create_main(void *arg)
             if (s_win) {
                 int screen_x = 0, screen_y = 0;
                 p_elm_win_prop_focus_skip_set(s_win, 1);
-                p_elm_win_alpha_set(s_win, 0);
+                p_elm_win_alpha_set(s_win, 1);
                 p_elm_win_screen_size_get(s_win, &screen_x, &screen_y, &sw, &sh);
                 if (sw <= 0 || sh <= 0) {
                     sw = r->w;
