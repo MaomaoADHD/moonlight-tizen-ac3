@@ -190,12 +190,6 @@ var common = (function() {
     }
   }
 
-  function isNativeOnlyPlatform() {
-    var backend = getDetectedApplicationBackend();
-    // Unknown is treated as blocked, not as permission to use WASM.
-    return backend === 'WMP' || backend === null;
-  }
-
   // Global startup flag: true means the WASM path was blocked by the preflight check.
   window.WASM_COMPATIBILITY_FAILED = false;
 

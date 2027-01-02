@@ -24,6 +24,8 @@ assert.ok(splash.includes("splashHiddenEvent.initEvent('moonlight-launch-splash-
   'the fatal dialog must have a signal that fires only after the splash is removed');
 assert.ok(/window\._normalLaunchSplashActive === true[\s\S]{0,450}moonlight-launch-splash-hidden/.test(index),
   'the fatal dialog must wait until the splash is fully hidden');
+assert.ok(/if \(!_directSmartHubLaunch\) \{\s*document\.documentElement\.classList\.remove\('app-starting'\);/.test(index),
+  'the normal interface must be visible behind the fatal dialog after the splash is gone');
 const fatalDialog = html.split('id="platformDetectionFailureDialog"')[1].split('</dialog>')[0];
 assert.ok(fatalDialog.includes('id="platformDetectionFailureExit"') &&
   !/data-i18n="(?:Cancel|Continue)"/.test(fatalDialog),

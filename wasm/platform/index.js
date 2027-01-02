@@ -15572,6 +15572,10 @@ function showPlatformDetectionFailureDialog() {
         return;
       }
 
+      if (!_directSmartHubLaunch) {
+        document.documentElement.classList.remove('app-starting');
+      }
+
       var overlay = document.getElementById('platformDetectionFailureOverlay');
       var dialog = document.getElementById('platformDetectionFailureDialog');
       var exitButton = document.getElementById('platformDetectionFailureExit');
