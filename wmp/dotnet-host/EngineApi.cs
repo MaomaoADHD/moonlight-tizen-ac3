@@ -202,7 +202,7 @@ namespace MoonlightWmpHost
             IntPtr audioCodecData, UIntPtr audioCodecDataSize,
             int audioPlaybackMode, int dolbyEnabled, int dolbyChannelLayout,
             int legacyModeEnabled, int gameModeEnabled,
-            int audioSyncEnabled, int videoSyncEnabled,
+            int audioSyncEnabled, int videoSyncEnabled, int videoWindowPriorityEnabled,
             int videoX, int videoY, int videoWidth, int videoHeight,
             int viewportWidth, int viewportHeight);
 
