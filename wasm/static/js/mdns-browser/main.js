@@ -110,7 +110,11 @@ function findNvService(ipString) {
           } else {
             // New host — add to grid and begin background polling.
             addHostToGrid(returnedDiscoveredHost, true);
-            beginBackgroundPollingOfHost(returnedDiscoveredHost, true);
+            // During the serialized startup sequence, the final one-shot host
+            // refresh runs after discovery and recurring polling starts last.
+            if (initialHostStartupInProgress !== true) {
+              beginBackgroundPollingOfHost(returnedDiscoveredHost, true);
+            }
             saveHosts();
             finish(true);
           }
