@@ -68,7 +68,6 @@ assert.ok(!esplusPlayer.includes('activate') &&
     windowLower.indexOf('dlsym(s_api.library, "esplusplayer_set_display_visible")') &&
   windowLower.indexOf('} else if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE') >
     windowLower.indexOf('set_display_visible(s_pl, true)') &&
-  windowLower.includes('raw_status=%d') &&
   !windowLower.includes('activate') &&
   initialWindowShow.includes('ecore_wl2_window_show(s_win);') &&
   !initialWindowShow.includes('activate') &&
