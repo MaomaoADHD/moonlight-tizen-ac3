@@ -45,18 +45,29 @@ const appConfig = fs.readFileSync(path.join(__dirname, '../res/config.xml'), 'ut
 const esplusPlayer = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/esplus_player.c'), 'utf8');
 const videoEsplus = fs.readFileSync(path.join(__dirname, '../wmp/engine/mlclient/video_esplus.c'), 'utf8');
 
-assert.ok(esplusPlayer.includes('ecore_wl2_window_raise(s_win);') &&
-  esplusPlayer.includes('if (p_ecore_wl2_window_activate)') &&
-  esplusPlayer.includes('p_ecore_wl2_window_activate(s_win);') &&
-  esplusPlayer.indexOf('ecore_wl2_window_raise(s_win);', esplusPlayer.indexOf('static void *window_raise_main')) <
-    esplusPlayer.indexOf('p_ecore_wl2_window_activate(s_win);', esplusPlayer.indexOf('static void *window_raise_main')) &&
+const windowRaiseStart = esplusPlayer.indexOf('static void *window_raise_main(void *arg)');
+const windowRaiseEnd = esplusPlayer.indexOf('static void esplus_change_window_stack', windowRaiseStart);
+const windowRaise = sliceRequired(esplusPlayer, windowRaiseStart, windowRaiseEnd,
+  'native video-window raise callback');
+const windowLowerStart = esplusPlayer.indexOf('static void *window_lower_main(void *arg)');
+const windowLowerEnd = esplusPlayer.indexOf('static void *window_lower_before_first_video_main', windowLowerStart);
+const windowLower = sliceRequired(esplusPlayer, windowLowerStart, windowLowerEnd,
+  'native video-window lower callback');
+const initialWindowShowStart = esplusPlayer.indexOf('WINDOW_DIAG("before_window_show")');
+const initialWindowShowEnd = esplusPlayer.indexOf('WINDOW_DIAG("before_display_flush")', initialWindowShowStart);
+const initialWindowShow = sliceRequired(esplusPlayer, initialWindowShowStart, initialWindowShowEnd,
+  'initial native video-window show');
+assert.ok(!esplusPlayer.includes('activate') &&
+  windowRaise.includes('ecore_wl2_window_raise(s_win);') &&
+  !windowRaise.includes('activate') &&
+  windowLower.includes('ecore_wl2_window_lower(s_win);') &&
+  !windowLower.includes('activate') &&
+  initialWindowShow.includes('ecore_wl2_window_show(s_win);') &&
+  !initialWindowShow.includes('activate') &&
   esplusPlayer.includes('if (p_ecore_wl2_window_raise)') &&
-  esplusPlayer.includes('if (p_ecore_wl2_window_activate)') &&
-  esplusPlayer.includes('Ecore_Wl2 video window raise/activate request processed') &&
-  esplusPlayer.includes('!p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate') &&
   esplusPlayer.includes('s_window_backend == ESPLUS_WINDOW_BACKEND_ELEMENTARY') &&
   esplusPlayer.includes('if (p_elm_win_raise)'),
-  'every native video-window raise must also activate the window when the firmware API is available');
+  'video-window stacking must use show/raise/lower without explicitly activating the video window');
 
 const displaySetupStart = esplusPlayer.indexOf('/*\n     * Prefer an explicit full-window destination');
 const displaySetupEnd = esplusPlayer.indexOf('    r->rc = 0;', displaySetupStart);
