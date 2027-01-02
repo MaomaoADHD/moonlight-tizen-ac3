@@ -128,6 +128,89 @@ assert.ok(gamepadCpp.includes('selectHoldActionMode == SELECT_HOLD_ACTION_GUIDE'
   emssHeader.includes('int selectHoldAction'),
   'EMSS must synthesize and release Guide from the Select hold action without changing the existing short-press behavior');
 
+
+function createSelectHoldActionHandler(action) {
+  const timers = Object.create(null);
+  const queued = [];
+  let nextTimerId = 1;
+  const global = {
+    timers: timers,
+    opened: 0,
+    setTimeout: function(callback, delay) {
+      const id = nextTimerId++;
+      timers[id] = {callback: callback, delay: delay};
+      return id;
+    },
+    clearTimeout: function(id) { delete timers[id]; },
+    openStreamMenuFromGamepad: function() { this.opened++; }
+  };
+  const context = {
+    global: global,
+    selectHoldAction: action,
+    selectHoldTimers: Object.create(null),
+    selectHoldTriggered: Object.create(null),
+    startHoldTimers: Object.create(null),
+    startHoldTriggered: Object.create(null),
+    startHoldSuppress: Object.create(null),
+    streamMenuInputBlocked: false,
+    mouseEmulationEnabled: false,
+    mouseEmulationActive: false,
+    browserGamepadInputActive: function() { return true; },
+    queueGamepadState: function(index, state, immediate) {
+      queued.push({index: index, state: Object.assign({}, state), immediate: immediate});
+    },
+    setMouseEmulationActive: function() { return false; }
+  };
+  const start = wmpTransport.indexOf('  function handleGamepadShortcuts(index, buttons, state) {');
+  const end = wmpTransport.indexOf('\\n  function syncNativeGamepads()', start);
+  const handler = sliceRequired(wmpTransport, start, end, 'Select long-press handler');
+  vm.runInNewContext(handler + '\\nthis.handleGamepadShortcuts = handleGamepadShortcuts;', context);
+  context.queued = queued;
+  return context;
+}
+
+const selectHeldButtons = Array(10).fill(0);
+selectHeldButtons[8] = 1;
+const guideActionHandler = createSelectHoldActionHandler('guide');
+const pendingSelectState = {flags: 0x0020};
+guideActionHandler.handleGamepadShortcuts(0, selectHeldButtons, pendingSelectState);
+assert.strictEqual(pendingSelectState.flags, 0,
+  'Guide mode must suppress Select while the long-press is pending');
+const guideTimerId = Object.keys(guideActionHandler.global.timers)[0];
+assert.ok(guideTimerId, 'Guide mode must start the one-second long-press timer');
+guideActionHandler.global.timers[guideTimerId].callback();
+const heldGuideState = {flags: 0x0020};
+guideActionHandler.handleGamepadShortcuts(0, selectHeldButtons, heldGuideState);
+assert.strictEqual(heldGuideState.flags, 0x0400,
+  'Guide mode must send Guide, not Select, after the long-press threshold');
+const releasedGuideState = {flags: 0};
+guideActionHandler.handleGamepadShortcuts(0, Array(10).fill(0), releasedGuideState);
+assert.strictEqual(releasedGuideState.flags, 0,
+  'Guide mode must release the synthesized Guide button when Select is released');
+
+const noActionHandler = createSelectHoldActionHandler('none');
+const passthroughSelectState = {flags: 0x0020};
+noActionHandler.handleGamepadShortcuts(0, selectHeldButtons, passthroughSelectState);
+assert.strictEqual(passthroughSelectState.flags, 0x0020,
+  'Do nothing mode must forward Select unchanged, even during a long press');
+assert.strictEqual(Object.keys(noActionHandler.global.timers).length, 0,
+  'Do nothing mode must not start a Select interception timer');
+
+const menuActionHandler = createSelectHoldActionHandler('menu');
+menuActionHandler.handleGamepadShortcuts(0, selectHeldButtons, {flags: 0x0020});
+const menuTimerId = Object.keys(menuActionHandler.global.timers)[0];
+menuActionHandler.global.timers[menuTimerId].callback();
+assert.strictEqual(menuActionHandler.global.opened, 1,
+  'stream-menu mode must trigger the existing stream menu after one second');
+
+const shortPressHandler = createSelectHoldActionHandler('guide');
+shortPressHandler.handleGamepadShortcuts(0, selectHeldButtons, {flags: 0x0020});
+shortPressHandler.handleGamepadShortcuts(0, Array(10).fill(0), {flags: 0});
+assert.strictEqual(shortPressHandler.queued[0].state.flags & 0x0020, 0x0020,
+  'a short Select press must be replayed normally when Guide mode is selected');
+assert.strictEqual(shortPressHandler.queued[0].state.flags & 0x0400, 0,
+  'a short Select press must not synthesize Guide');
+
 const hybridBuildWorkflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/build-hybrid-wgt.yml'), 'utf8');
 
 function sliceRequired(source, start, end, label) {
