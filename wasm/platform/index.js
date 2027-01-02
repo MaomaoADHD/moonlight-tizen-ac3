@@ -15367,7 +15367,9 @@ function updateGameTitleOverflow(card) {
   // Navigation marks the currently selected card with .hovered. Do not animate
   // pointer hover or transient DOM focus: only the active navigation selection.
   if (!card.classList.contains('hovered')) {
-    title.classList.remove('is-overflowing');
+    if (title.classList.contains('is-overflowing')) {
+      title.classList.remove('is-overflowing');
+    }
     title.style.removeProperty('--game-text-scroll-distance');
     return;
   }
@@ -15375,9 +15377,13 @@ function updateGameTitleOverflow(card) {
   var overflowDistance = title.scrollWidth - title.clientWidth;
   if (overflowDistance > 1) {
     title.style.setProperty('--game-text-scroll-distance', '-' + Math.ceil(overflowDistance) + 'px');
-    title.classList.add('is-overflowing');
+    if (!title.classList.contains('is-overflowing')) {
+      title.classList.add('is-overflowing');
+    }
   } else {
-    title.classList.remove('is-overflowing');
+    if (title.classList.contains('is-overflowing')) {
+      title.classList.remove('is-overflowing');
+    }
     title.style.removeProperty('--game-text-scroll-distance');
   }
 }
@@ -15392,6 +15398,14 @@ function initializeGameTitleOverflowTracking() {
     records.forEach(function(record) {
       var target = record.target && record.target.nodeType === 1
         ? record.target : record.target && record.target.parentNode;
+
+      // Title-class updates are an output of updateGameTitleOverflow(), not
+      // inputs to it. Ignore them to prevent observer feedback and needless work.
+      if (record.type === 'attributes' &&
+          target && target.classList && target.classList.contains('game-text')) {
+        return;
+      }
+
       var card = target && typeof target.closest === 'function'
         ? target.closest('.game-container') : null;
       if (card) affectedCards.add(card);
