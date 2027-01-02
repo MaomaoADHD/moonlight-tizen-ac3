@@ -53,7 +53,9 @@ assert.ok(esplusPlayer.includes('ecore_wl2_window_raise(s_win);') &&
   esplusPlayer.includes('if (p_ecore_wl2_window_raise)') &&
   esplusPlayer.includes('if (p_ecore_wl2_window_activate)') &&
   esplusPlayer.includes('Wayland video window raise/activate request processed') &&
-  esplusPlayer.includes('if (!p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate)'),
+  esplusPlayer.includes('!p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate') &&
+  esplusPlayer.includes('s_window_backend == ESPLUS_WINDOW_BACKEND_ELEMENTARY') &&
+  esplusPlayer.includes('if (p_elm_win_raise)'),
   'every native video-window raise must also activate the window when the firmware API is available');
 
 const displaySetupStart = esplusPlayer.indexOf('/*\n     * Prefer an explicit full-window destination');
