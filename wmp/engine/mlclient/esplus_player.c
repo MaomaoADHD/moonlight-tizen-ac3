@@ -2396,7 +2396,7 @@ static volatile int s_video_window_priority_enabled;
 void esplus_configure_video_window_priority_mode_for_next_player(int enabled)
 {
     __atomic_store_n(&s_video_window_priority_enabled, enabled != 0, __ATOMIC_RELEASE);
-    MLT("Wayland video-window priority mode %s for next player",
+    MLT("Video-window priority mode %s for next player",
         enabled ? "enabled" : "disabled");
 }
 
