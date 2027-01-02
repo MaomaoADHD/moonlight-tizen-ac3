@@ -2420,9 +2420,7 @@ static void *window_lower_main(void *arg)
             *(void **)(&set_display_visible) =
                 dlsym(s_api.library, "esplusplayer_set_display_visible");
             if (set_display_visible) {
-                int raw_status = set_display_visible(s_pl, true);
-                MLT_DIAG("ESPlus set_display_visible(true) after Elementary lower raw_status=%d",
-                         raw_status);
+                set_display_visible(s_pl, true);
             } else {
                 MLT("ESPlus set_display_visible unavailable after Elementary lower");
             }
