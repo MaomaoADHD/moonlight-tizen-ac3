@@ -47,6 +47,17 @@ assert.match(
   'Recurring polling must reuse the completed initial status check'
 );
 assert.match(
+  platform,
+  /function beginBackgroundPollingOfHost\\(host, initialStatusAlreadyVerified\\)[\\s\\S]*?if \\(!isInitialHostStartupComplete && initialStatusAlreadyVerified !== true\\) return Promise\\.resolve\\(\\);/,
+  'Direct polling callers must also be blocked during initial startup'
+);
+assert.match(
+  startup,
+  /isInitialHostStartupComplete = true;[\\s\\S]*?return startPollingHosts\\(undefined, true\\);/,
+  'The global polling gate must open only after discovery and initial refresh'
+);
+
+assert.match(
   scanner,
   /if \(initialHostStartupInProgress !== true\)\s*\{\s*beginBackgroundPollingOfHost\(returnedDiscoveredHost, true\);/,
   'Hosts found during startup must not start recurring polling before the final startup phase'
