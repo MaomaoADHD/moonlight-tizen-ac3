@@ -93,6 +93,19 @@ static int map_video_rect_to_display(const local_window_request *request,
 typedef struct {
     void *ecore_lib;
     void *ecore_wl2_lib;
+    void *elementary_lib;
+    int (*elm_init)(int, char **);
+    int (*elm_shutdown)(void);
+    void *(*elm_win_add)(void *, const char *, int);
+    void (*elm_win_prop_focus_skip_set)(void *, int);
+    void (*elm_win_alpha_set)(void *, unsigned char);
+    void (*elm_win_raise)(void *);
+    void (*elm_win_screen_size_get)(void *, int *, int *, int *, int *);
+    void (*evas_object_resize)(void *, int, int);
+    void (*evas_object_show)(void *);
+    void (*evas_object_del)(void *);
+    int elementary_initialized;
+    int elementary_active;
     int (*ecore_init)(void);
     int (*ecore_shutdown)(void);
     int (*ecore_wl2_init)(void);
@@ -169,6 +182,7 @@ typedef struct {
     int game_mode_enabled;
     int audio_sync_enabled;
     int video_sync_enabled;
+    int video_window_priority_enabled;
     int disable_preroll;
     int prepared;
     const ml_local_test_packet *pending_audio[32];
@@ -462,6 +476,7 @@ static int load_ecore(local_ecore_context *ctx)
     if (!ctx->ecore_lib) goto fail;
     ctx->ecore_wl2_lib = dlopen("libecore_wl2.so.1", RTLD_NOW | RTLD_LOCAL);
     if (!ctx->ecore_wl2_lib) goto fail;
+    ctx->elementary_lib = dlopen("libelementary.so.1", RTLD_NOW | RTLD_LOCAL);
 
     LOAD_ECORE(ctx->ecore_lib, ecore_init, "ecore_init");
     LOAD_ECORE(ctx->ecore_lib, ecore_shutdown, "ecore_shutdown");
@@ -484,8 +499,21 @@ static int load_ecore(local_ecore_context *ctx)
                                                   "ecore_wl2_window_activate");
     ctx->display_sync = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
                                                 "ecore_wl2_display_sync");
+    if (ctx->elementary_lib) {
+        *(void **)(&ctx->elm_init) = dlsym(ctx->elementary_lib, "elm_init");
+        *(void **)(&ctx->elm_shutdown) = dlsym(ctx->elementary_lib, "elm_shutdown");
+        *(void **)(&ctx->elm_win_add) = dlsym(ctx->elementary_lib, "elm_win_add");
+        *(void **)(&ctx->elm_win_prop_focus_skip_set) = dlsym(ctx->elementary_lib, "elm_win_prop_focus_skip_set");
+        *(void **)(&ctx->elm_win_alpha_set) = dlsym(ctx->elementary_lib, "elm_win_alpha_set");
+        *(void **)(&ctx->elm_win_raise) = dlsym(ctx->elementary_lib, "elm_win_raise");
+        *(void **)(&ctx->elm_win_screen_size_get) = dlsym(ctx->elementary_lib, "elm_win_screen_size_get");
+        *(void **)(&ctx->evas_object_resize) = dlsym(ctx->elementary_lib, "evas_object_resize");
+        *(void **)(&ctx->evas_object_show) = dlsym(ctx->elementary_lib, "evas_object_show");
+        *(void **)(&ctx->evas_object_del) = dlsym(ctx->elementary_lib, "evas_object_del");
+    }
     return 0;
 fail:
+    if (ctx->elementary_lib) dlclose(ctx->elementary_lib);
     if (ctx->ecore_wl2_lib) dlclose(ctx->ecore_wl2_lib);
     if (ctx->ecore_lib) dlclose(ctx->ecore_lib);
     memset(ctx, 0, sizeof(*ctx));
@@ -504,6 +532,56 @@ static void *create_window_main(void *opaque)
                                  &video_width, &video_height) != 0) {
         request->rc = -5;
         return NULL;
+    }
+
+    if (g_test.video_window_priority_enabled &&
+        g_test.api.selected_family == WMP_ESPLUS_FAMILY_SET &&
+        g_test.api.library && ctx->elementary_lib && ctx->elm_init &&
+        ctx->elm_shutdown && ctx->elm_win_add &&
+        ctx->elm_win_prop_focus_skip_set && ctx->elm_win_alpha_set &&
+        ctx->elm_win_raise && ctx->elm_win_screen_size_get &&
+        ctx->evas_object_resize && ctx->evas_object_show && ctx->evas_object_del) {
+        int (*set_display)(void *, int, void *) = NULL;
+        static char app_name[] = "Moonlight";
+        static char *app_argv[] = { app_name, NULL };
+        int screen_x = 0, screen_y = 0, screen_width = 0, screen_height = 0;
+        *(void **)(&set_display) = dlsym(g_test.api.library, "esplusplayer_set_display");
+        if (set_display && ctx->elm_init(1, app_argv) > 0) {
+            ctx->elementary_initialized = 1;
+            ctx->window = ctx->elm_win_add(NULL, app_name, 1 /* ELM_WIN_BASIC */);
+            if (ctx->window) {
+                ctx->elm_win_prop_focus_skip_set(ctx->window, 1);
+                ctx->elm_win_alpha_set(ctx->window, 1);
+                ctx->elm_win_screen_size_get(ctx->window, &screen_x, &screen_y,
+                                             &screen_width, &screen_height);
+                if (screen_width <= 0 || screen_height <= 0) {
+                    screen_width = LOCAL_ESPLUS_DISPLAY_WIDTH;
+                    screen_height = LOCAL_ESPLUS_DISPLAY_HEIGHT;
+                }
+                ctx->evas_object_resize(ctx->window, screen_width, screen_height);
+                ctx->evas_object_show(ctx->window);
+                ctx->elm_win_raise(ctx->window);
+                if (set_display(g_test.player, 1 /* OVERLAY */, ctx->window) == 0) {
+                    ctx->elementary_active = 1;
+                    result = wmp_esplus_adapter_set_display_mode(
+                        &g_test.adapter, LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI);
+                    if (result.status == WMP_ESPLUS_CALL_SUCCESS &&
+                        wmp_esplus_adapter_has_display_roi(&g_test.adapter)) {
+                        result = wmp_esplus_adapter_set_display_roi(
+                            &g_test.adapter, video_x, video_y,
+                            video_width, video_height);
+                        if (result.status == WMP_ESPLUS_CALL_SUCCESS) {
+                            request->rc = 0;
+                            return NULL;
+                        }
+                    }
+                }
+                ctx->evas_object_del(ctx->window);
+                ctx->window = NULL;
+            }
+            ctx->elm_shutdown();
+            ctx->elementary_initialized = 0;
+        }
     }
 
     if (ctx->ecore_wl2_init() <= 0) {
@@ -562,8 +640,13 @@ static void *reveal_window_main(void *opaque)
     local_ecore_context *ctx = (local_ecore_context *)opaque;
     if (!ctx || !ctx->window) return NULL;
     /* Keep the native local-test surface above the Moonlight UI. */
-    ctx->window_alpha_set(ctx->window, 1);
-    if (ctx->display) ctx->display_flush(ctx->display);
+    if (ctx->elementary_active) {
+        ctx->elm_win_alpha_set(ctx->window, 1);
+        ctx->elm_win_raise(ctx->window);
+    } else {
+        ctx->window_alpha_set(ctx->window, 1);
+        if (ctx->display) ctx->display_flush(ctx->display);
+    }
     return NULL;
 }
 
@@ -572,9 +655,17 @@ static void *destroy_window_main(void *opaque)
     local_ecore_context *ctx = (local_ecore_context *)opaque;
     if (!ctx) return NULL;
     if (ctx->window) {
-        ctx->window_free(ctx->window);
+        if (ctx->elementary_active && ctx->evas_object_del)
+            ctx->evas_object_del(ctx->window);
+        else if (ctx->window_free)
+            ctx->window_free(ctx->window);
         ctx->window = NULL;
     }
+    if (ctx->elementary_initialized && ctx->elm_shutdown) {
+        ctx->elm_shutdown();
+        ctx->elementary_initialized = 0;
+    }
+    ctx->elementary_active = 0;
     if (ctx->display) {
         ctx->display_disconnect(ctx->display);
         ctx->display = NULL;
@@ -613,6 +704,7 @@ static void destroy_video_window(local_esplus_test *test)
         test->ecore.main_loop_thread_safe_call_sync(destroy_window_main, &test->ecore);
     if (test->ecore.ecore_initialized && test->ecore.ecore_shutdown)
         test->ecore.ecore_shutdown();
+    if (test->ecore.elementary_lib) dlclose(test->ecore.elementary_lib);
     if (test->ecore.ecore_wl2_lib) dlclose(test->ecore.ecore_wl2_lib);
     if (test->ecore.ecore_lib) dlclose(test->ecore.ecore_lib);
     memset(&test->ecore, 0, sizeof(test->ecore));
@@ -1560,7 +1652,7 @@ int ml_local_esplus_test_start(
     ml_audio_playback_mode audio_playback_mode,
     int dolby_passthrough_enabled, ml_audio_channel_layout dolby_channel_layout,
     int legacy_mode_enabled, int game_mode_enabled,
-    int audio_sync_enabled, int video_sync_enabled,
+    int audio_sync_enabled, int video_sync_enabled, int video_window_priority_enabled,
     int video_x, int video_y, int video_width, int video_height,
     int viewport_width, int viewport_height)
 {
@@ -1603,6 +1695,7 @@ int ml_local_esplus_test_start(
     g_test.game_mode_enabled = game_mode_enabled != 0;
     g_test.audio_sync_enabled = audio_sync_enabled != 0;
     g_test.video_sync_enabled = video_sync_enabled != 0;
+    g_test.video_window_priority_enabled = video_window_priority_enabled != 0;
     pthread_mutex_unlock(&g_test.state_mutex);
     atomic_store_explicit(&g_test.error_code, 0, memory_order_release);
     {
