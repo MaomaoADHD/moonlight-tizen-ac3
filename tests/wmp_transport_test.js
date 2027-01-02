@@ -2916,9 +2916,10 @@ vm.runInNewContext(source, transportContext);
     utilsJs.includes('directNativeRequest.then(decodeNativeResponse).catch(normalizeNativeHttpError)') &&
     utilsJs.includes('nativeRequest.then(decodeNativeResponse).catch(normalizeNativeHttpError)'),
     'both native-only and optional WMP HTTP routes must enrich errors without unwrapping or discarding their identity');
-  assert.ok(settingsJs.includes('function cacheNativeWmpHttpIdentityIfAvailable()') &&
-    settingsJs.includes('transport.setHttpIdentity(pairingCert.cert, pairingCert.privateKey, myUniqueid)'),
-    'the optional WMP stream backend must receive the same persisted client identity used by the normal HTTP client');
+  assert.ok(!settingsJs.includes('cacheNativeWmpHttpIdentityIfAvailable') &&
+    !settingsJs.includes('transport.setHttpIdentity(pairingCert.cert, pairingCert.privateKey, myUniqueid)') &&
+    settingsJs.includes('return transport.httpInit(nativeCert.cert, nativeCert.privateKey, myUniqueid)'),
+    'WASM startup must not access the optional WMP identity cache; optional WMP HTTP must initialize its identity only inside its prepared stream lifecycle');
   assert.ok(settingsJs.includes('transport.startApplicationBackend()') &&
     settingsJs.includes('nativeApplicationBackendShutdownPromise') &&
     settingsJs.includes("window.addEventListener('pagehide', shutdownNativeApplicationBackend)") &&
