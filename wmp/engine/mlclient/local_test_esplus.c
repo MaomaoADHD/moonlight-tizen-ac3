@@ -97,7 +97,7 @@ typedef struct {
     int (*elm_init)(int, char **);
     int (*elm_shutdown)(void);
     void *(*elm_win_add)(void *, const char *, int);
-    void (*elm_win_prop_focus_skip_set)(void *, int);
+    void (*elm_win_prop_focus_skip_set)(void *, unsigned char);
     void (*elm_win_alpha_set)(void *, unsigned char);
     void (*elm_win_raise)(void *);
     void (*elm_win_screen_size_get)(void *, int *, int *, int *, int *);
@@ -474,31 +474,29 @@ static int load_ecore(local_ecore_context *ctx)
 } while (0)
     ctx->ecore_lib = dlopen("libecore.so.1", RTLD_NOW | RTLD_LOCAL);
     if (!ctx->ecore_lib) goto fail;
+    /* Elementary owns its Ecore_Wl2 integration; keep the legacy backend optional. */
     ctx->ecore_wl2_lib = dlopen("libecore_wl2.so.1", RTLD_NOW | RTLD_LOCAL);
-    if (!ctx->ecore_wl2_lib) goto fail;
     ctx->elementary_lib = dlopen("libelementary.so.1", RTLD_NOW | RTLD_LOCAL);
 
     LOAD_ECORE(ctx->ecore_lib, ecore_init, "ecore_init");
     LOAD_ECORE(ctx->ecore_lib, ecore_shutdown, "ecore_shutdown");
     LOAD_ECORE(ctx->ecore_lib, main_loop_thread_safe_call_sync,
                "ecore_main_loop_thread_safe_call_sync");
-    LOAD_ECORE(ctx->ecore_wl2_lib, ecore_wl2_init, "ecore_wl2_init");
-    LOAD_ECORE(ctx->ecore_wl2_lib, ecore_wl2_shutdown, "ecore_wl2_shutdown");
-    LOAD_ECORE(ctx->ecore_wl2_lib, display_connect, "ecore_wl2_display_connect");
-    LOAD_ECORE(ctx->ecore_wl2_lib, display_disconnect, "ecore_wl2_display_disconnect");
-    LOAD_ECORE(ctx->ecore_wl2_lib, window_new, "ecore_wl2_window_new");
-    LOAD_ECORE(ctx->ecore_wl2_lib, window_show, "ecore_wl2_window_show");
-    LOAD_ECORE(ctx->ecore_wl2_lib, window_alpha_set, "ecore_wl2_window_alpha_set");
-    LOAD_ECORE(ctx->ecore_wl2_lib, window_free, "ecore_wl2_window_free");
-    LOAD_ECORE(ctx->ecore_wl2_lib, display_flush, "ecore_wl2_display_flush");
-    ctx->window_lower = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
-                                                "ecore_wl2_window_lower");
-    ctx->window_raise = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
-                                                "ecore_wl2_window_raise");
-    ctx->window_activate = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
-                                                  "ecore_wl2_window_activate");
-    ctx->display_sync = (void (*)(void *))dlsym(ctx->ecore_wl2_lib,
-                                                "ecore_wl2_display_sync");
+    if (ctx->ecore_wl2_lib) {
+        *(void **)(&ctx->ecore_wl2_init) = dlsym(ctx->ecore_wl2_lib, "ecore_wl2_init");
+        *(void **)(&ctx->ecore_wl2_shutdown) = dlsym(ctx->ecore_wl2_lib, "ecore_wl2_shutdown");
+        *(void **)(&ctx->display_connect) = dlsym(ctx->ecore_wl2_lib, "ecore_wl2_display_connect");
+        *(void **)(&ctx->display_disconnect) = dlsym(ctx->ecore_wl2_lib, "ecore_wl2_display_disconnect");
+        *(void **)(&ctx->window_new) = dlsym(ctx->ecore_wl2_lib, "ecore_wl2_window_new");
+        *(void **)(&ctx->window_show) = dlsym(ctx->ecore_wl2_lib, "ecore_wl2_window_show");
+        *(void **)(&ctx->window_alpha_set) = dlsym(ctx->ecore_wl2_lib, "ecore_wl2_window_alpha_set");
+        *(void **)(&ctx->window_free) = dlsym(ctx->ecore_wl2_lib, "ecore_wl2_window_free");
+        *(void **)(&ctx->display_flush) = dlsym(ctx->ecore_wl2_lib, "ecore_wl2_display_flush");
+        ctx->window_lower = (void (*)(void *))dlsym(ctx->ecore_wl2_lib, "ecore_wl2_window_lower");
+        ctx->window_raise = (void (*)(void *))dlsym(ctx->ecore_wl2_lib, "ecore_wl2_window_raise");
+        ctx->window_activate = (void (*)(void *))dlsym(ctx->ecore_wl2_lib, "ecore_wl2_window_activate");
+        ctx->display_sync = (void (*)(void *))dlsym(ctx->ecore_wl2_lib, "ecore_wl2_display_sync");
+    }
     if (ctx->elementary_lib) {
         *(void **)(&ctx->elm_init) = dlsym(ctx->elementary_lib, "elm_init");
         *(void **)(&ctx->elm_shutdown) = dlsym(ctx->elementary_lib, "elm_shutdown");
@@ -585,6 +583,13 @@ static void *create_window_main(void *opaque)
         }
     }
 
+    if (!ctx->ecore_wl2_init || !ctx->ecore_wl2_shutdown ||
+        !ctx->display_connect || !ctx->display_disconnect ||
+        !ctx->window_new || !ctx->window_show || !ctx->window_alpha_set ||
+        !ctx->window_free || !ctx->display_flush) {
+        request->rc = -8;
+        return NULL;
+    }
     if (ctx->ecore_wl2_init() <= 0) {
         request->rc = -1;
         return NULL;
