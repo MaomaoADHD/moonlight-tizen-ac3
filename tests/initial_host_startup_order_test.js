@@ -29,10 +29,15 @@ assert.match(
 const discoveryStart = platform.indexOf('function runInitialHostDiscovery(hasConfiguredHosts)');
 const discoveryEnd = platform.indexOf('\nfunction classifyBackendStartupError', discoveryStart);
 const startup = platform.slice(discoveryStart, discoveryEnd);
-const scanIndex = startup.indexOf('return startSubnetScanner(knownHostIPs)');
+const scanIndex = startup.indexOf('return startSubnetScanner(knownHostIPs, true)');
 const refreshIndex = startup.indexOf('host.pollServer(function()');
 const pollingIndex = startup.indexOf('return startPollingHosts(undefined, true)');
 assert(scanIndex !== -1, 'Initial subnet discovery must be present');
+assert.match(
+  scanner,
+  /if \(trackDiscoveryResults && pendingDiscoveryChecks\.length > 0\)[\s\S]*?Promise\.all\(pendingDiscoveryChecks\)/,
+  'The subnet scan must await every asynchronous host-registration handshake'
+);
 assert(refreshIndex > scanIndex, 'Initial host refresh must follow discovery');
 assert(pollingIndex > refreshIndex, 'Recurring polling must start after the initial host refresh');
 
