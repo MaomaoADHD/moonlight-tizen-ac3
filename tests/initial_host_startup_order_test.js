@@ -13,7 +13,8 @@ const scanner = fs.readFileSync(
   'utf8'
 );
 
-const hostsRead = platform.indexOf("getData('hosts', function(previousValue)");
+const certCallback = platform.indexOf('function loadHTTPCertsCb()');
+const hostsRead = platform.indexOf("getData('hosts', function(previousValue)", certCallback);
 const hostsRestore = platform.indexOf('function restoreSavedHosts(previousValue)', hostsRead);
 assert.notStrictEqual(hostsRead, -1, 'Saved-host loading must exist');
 assert.notStrictEqual(hostsRestore, -1, 'Saved-host restoration must exist');
