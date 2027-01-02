@@ -167,11 +167,19 @@ var startupDeviceInfoInitialized = false;
 // Read the backend selected once during startup; this is not the optional
 // streaming-engine selection used by Tizen 6.0 and later.
 function isNativeApplicationBackendRequired() {
+  if (window.MOONLIGHT_PLATFORM_DETECTION_FAILED === true) {
+    throw window.MOONLIGHT_PLATFORM_DETECTION_ERROR ||
+      new Error('Tizen platform detection failed; application startup is blocked.');
+  }
   if (!window.MoonlightPlatformProbe ||
       typeof window.MoonlightPlatformProbe.getApplicationBackend !== 'function') {
     throw new Error('The immutable Moonlight application-backend decision is unavailable.');
   }
-  return window.MoonlightPlatformProbe.getApplicationBackend() === 'WMP';
+  var backend = window.MoonlightPlatformProbe.getApplicationBackend();
+  if (backend !== 'WMP' && backend !== 'WASM') {
+    throw new Error('The Tizen platform probe returned an unrecognized application backend.');
+  }
+  return backend === 'WMP';
 }
 
 function initializeStartupDeviceInfo() {
@@ -1359,6 +1367,26 @@ function attachListeners() {
   // common.js may expose/reinvoke this initializer; bind page-level UI handlers only once.
   if (mainUiListenersAttached) return;
   mainUiListenersAttached = true;
+
+  // If the platform probe already failed, expose only enough of the static UI
+  // layer for the launch splash to complete. Do not initialize normal controls,
+  // preferences, streaming services or either backend.
+  if (window.MOONLIGHT_PLATFORM_DETECTION_FAILED === true) {
+    var failureUiLayer = document.getElementById('main-ui-layer');
+    if (failureUiLayer) {
+      failureUiLayer.classList.remove('ui-inactive');
+      failureUiLayer.style.display = 'block';
+      failureUiLayer.style.opacity = '1';
+      failureUiLayer.setAttribute('aria-hidden', 'false');
+    }
+    window._platformDetectionLocalePromise =
+      window.i18n && typeof window.i18n.init === 'function'
+        ? window.i18n.init().catch(function(error) {
+            console.warn('[index.js] Could not load platform-failure dialog translations:', error);
+          })
+        : Promise.resolve();
+    return;
+  }
 
   if (!window._streamTransitionResizeListenerAttached) {
     window.addEventListener('resize', resizeStreamTransitionBackground);
@@ -15503,6 +15531,71 @@ function initializeGameTitleOverflowTracking() {
   Array.prototype.forEach.call(grid.querySelectorAll('.game-container'), updateGameTitleOverflow);
 }
 
+var platformDetectionFailureDialogRequested = false;
+
+function exitAfterPlatformDetectionFailure() {
+  try {
+    if (typeof tizen === 'undefined' || !tizen.application ||
+        typeof tizen.application.getCurrentApplication !== 'function') {
+      throw new Error('The Tizen application-exit API is unavailable.');
+    }
+    var application = tizen.application.getCurrentApplication();
+    if (!application || typeof application.exit !== 'function') {
+      throw new Error('The current Tizen application cannot be closed.');
+    }
+    application.exit();
+  } catch (error) {
+    console.error('[index.js] Could not close Moonlight after platform detection failed:', error);
+  }
+}
+
+function showPlatformDetectionFailureDialog() {
+  if (platformDetectionFailureDialogRequested) return;
+  platformDetectionFailureDialogRequested = true;
+
+  var localePromise = window._platformDetectionLocalePromise ||
+    (_directSmartHubLaunch ? window._directSmartHubLocalePromise : null) ||
+    Promise.resolve();
+
+  Promise.resolve(localePromise).catch(function(error) {
+    console.warn('[index.js] Platform-failure dialog will use its source-language text:', error);
+  }).then(function() {
+    function showAfterSplashHidden() {
+      if (window._normalLaunchSplashActive === true) {
+        if (window._platformDetectionFailureSplashListenerAttached !== true) {
+          window._platformDetectionFailureSplashListenerAttached = true;
+          window.addEventListener('moonlight-launch-splash-hidden', function() {
+            window._platformDetectionFailureSplashListenerAttached = false;
+            showAfterSplashHidden();
+          }, false);
+        }
+        return;
+      }
+
+      var overlay = document.getElementById('platformDetectionFailureOverlay');
+      var dialog = document.getElementById('platformDetectionFailureDialog');
+      var exitButton = document.getElementById('platformDetectionFailureExit');
+      if (!overlay || !dialog || !exitButton) {
+        console.error('[index.js] The platform-detection failure dialog is unavailable.');
+        return;
+      }
+
+      if (exitButton._platformDetectionFailureHandlerAttached !== true) {
+        exitButton._platformDetectionFailureHandlerAttached = true;
+        exitButton.addEventListener('click', exitAfterPlatformDetectionFailure, false);
+      }
+
+      fadeInUiElement(overlay, 'flex');
+      showUiDialog(dialog);
+      window.setTimeout(function() {
+        exitButton.focus();
+      }, 0);
+    }
+
+    showAfterSplashHidden();
+  });
+}
+
 function onWindowLoad() {
   // The normal route must not initialize the application while the launch
   // presentation is visible. The completion callback replays this handler.
@@ -15517,19 +15610,26 @@ function onWindowLoad() {
   // direct Smart Hub launch can issue platform-dependent operations. A failed
   // probe must stop startup; silently falling back to WASM is unsafe on Tizen 5.x.
   try {
+    if (window.MOONLIGHT_PLATFORM_DETECTION_FAILED === true) {
+      throw window.MOONLIGHT_PLATFORM_DETECTION_ERROR ||
+        new Error('Tizen platform detection previously failed.');
+    }
     if (!window.MoonlightPlatformProbe ||
         typeof window.MoonlightPlatformProbe.initializeApplicationBackend !== 'function') {
       throw new Error('The Tizen application-backend probe is unavailable.');
     }
     var applicationBackend = window.MoonlightPlatformProbe.initializeApplicationBackend();
+    if (applicationBackend !== 'WMP' && applicationBackend !== 'WASM') {
+      throw new Error('The Tizen platform probe returned an unrecognized application backend.');
+    }
     console.info('[index.js, onWindowLoad] Application backend fixed for this WebApp:', applicationBackend);
   } catch (backendProbeError) {
-    console.error('[index.js, onWindowLoad] Could not establish the application backend:', backendProbeError);
-    if (_directSmartHubLaunch && typeof directSmartHubLaunchFailure === 'function') {
-      directSmartHubLaunchFailure(t('Moonlight could not initialize the streaming interface.'));
-    } else if (typeof snackbarLogPersistent === 'function') {
-      snackbarLogPersistent(t('Moonlight could not load its saved streaming settings.'));
+    window.MOONLIGHT_PLATFORM_DETECTION_FAILED = true;
+    if (!window.MOONLIGHT_PLATFORM_DETECTION_ERROR) {
+      window.MOONLIGHT_PLATFORM_DETECTION_ERROR = backendProbeError;
     }
+    console.error('[index.js, onWindowLoad] Could not establish the application backend; startup is disabled:', backendProbeError);
+    showPlatformDetectionFailureDialog();
     return;
   }
 

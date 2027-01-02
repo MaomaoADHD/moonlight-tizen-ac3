@@ -4068,3 +4068,34 @@ html:not(.streaming-active) body * {
 @media (max-width: 700px) {
     .local-audio-test-info-panel { padding: 24px; }
 }
+
+/* Terminal platform-detection failure: centered dialog with no dismiss path. */
+#platformDetectionFailureOverlay {
+    z-index: 2147483647;
+    background: rgba(0, 0, 0, 0.88);
+}
+#platformDetectionFailureDialog {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 760px;
+    max-width: calc(100vw - 48px);
+    min-width: 0;
+    max-height: calc(100% - 48px);
+    margin: 0;
+    box-sizing: border-box;
+}
+#platformDetectionFailureDialog .mdl-dialog__content {
+    padding-top: 8px;
+    padding-bottom: 12px;
+}
+#platformDetectionFailureDialog .mdl-dialog__content p {
+    line-height: 1.5;
+}
+#platformDetectionFailureDialog .mdl-dialog__actions {
+    justify-content: flex-end;
+}
+#platformDetectionFailureExit {
+    min-width: 160px;
+}

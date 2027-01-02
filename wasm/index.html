@@ -1409,6 +1409,17 @@
       </div>
     </dialog>
   </div>
+    <div id="platformDetectionFailureOverlay" class="dialog-overlay platform-detection-failure-overlay" role="presentation">
+      <dialog id="platformDetectionFailureDialog" class="mdl-dialog platform-detection-failure-dialog" aria-modal="true" aria-labelledby="platformDetectionFailureTitle" aria-describedby="platformDetectionFailureMessage">
+        <h3 id="platformDetectionFailureTitle" class="mdl-dialog__title" data-i18n="Platform detection failed">Platform detection failed</h3>
+        <div class="mdl-dialog__content">
+          <p id="platformDetectionFailureMessage" data-i18n="Moonlight could not determine the Tizen platform version. Normal application functions have been disabled to prevent compatibility issues. Please restart the application or update your TV firmware if the problem persists.">Moonlight could not determine the Tizen platform version. Normal application functions have been disabled to prevent compatibility issues. Please restart the application or update your TV firmware if the problem persists.</p>
+        </div>
+        <div class="mdl-dialog__actions">
+          <button type="button" id="platformDetectionFailureExit" class="mdl-button mdl-js-button mdl-button--raised mdl-button--colored mdl-js-ripple-effect" data-i18n="Exit" autofocus>Exit</button>
+        </div>
+      </dialog>
+    </div>
   <div id="exitAppDialogOverlay" class="dialog-overlay">
     <dialog id="exitAppDialog" class="mdl-dialog">
       <h3 id="exitAppDialogTitle" class="mdl-dialog__title" data-i18n="Exit Moonlight">Exit Moonlight</h3>

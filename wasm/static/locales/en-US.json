@@ -834,5 +834,7 @@
   "Choose what happens when you hold the gamepad's Select button for one second.": "Choose what happens when you hold the gamepad's Select button for one second.",
   "Open the stream menu": "Open the stream menu",
   "Send the Guide button": "Send the Guide button",
-  "Do nothing": "Do nothing"
+  "Do nothing": "Do nothing",
+  "Platform detection failed": "Platform detection failed",
+  "Moonlight could not determine the Tizen platform version. Normal application functions have been disabled to prevent compatibility issues. Please restart the application or update your TV firmware if the problem persists.": "Moonlight could not determine the Tizen platform version. Normal application functions have been disabled to prevent compatibility issues. Please restart the application or update your TV firmware if the problem persists."
 }
