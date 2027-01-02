@@ -197,6 +197,7 @@
         gameModeEnabled: !!(settings.gameModeEnabled != null ? settings.gameModeEnabled : settings.gameMode),
         audioSyncEnabled: !!(settings.audioSyncEnabled != null ? settings.audioSyncEnabled : settings.audioSync),
         videoSyncEnabled: !!(settings.videoSyncEnabled != null ? settings.videoSyncEnabled : settings.videoSync),
+        videoWindowPriority: !!settings.videoWindowPriority,
         videoX: presentation.x,
         videoY: presentation.y,
         videoWidth: presentation.width,
