@@ -406,9 +406,15 @@ require("res/wgt/static/res/LFE-SBR-" not in asset_bridge,
 window_setup = body(
     esplus, "static void *create_window_main(", "static void *reveal_window_main(")
 window_setup_normalized = " ".join(window_setup.split())
-require("ctx->window_new(ctx->display, NULL, 0, 0, video_width, video_height)" in window_setup_normalized and
-        "screen_width" not in window_setup and "screen_height" not in window_setup,
-        "ESPlus local-test Ecore window must use the mapped video dimensions at the unchanged origin")
+ecore_window_setup = window_setup[window_setup.find("if (!ctx->ecore_wl2_init"):]
+ecore_window_setup_normalized = " ".join(ecore_window_setup.split())
+require("ctx->window_new(ctx->display, NULL, 0, 0, video_width, video_height)" in ecore_window_setup_normalized and
+        "screen_width" not in ecore_window_setup and "screen_height" not in ecore_window_setup,
+        "ESPlus local-test Ecore fallback must use the mapped video dimensions at the unchanged origin")
+require("elm_win_add(NULL, app_name, 1 /* ELM_WIN_BASIC */)" in window_setup_normalized and
+        "esplusplayer_set_display" in window_setup and
+        "ctx->elm_win_raise(ctx->window)" in window_setup,
+        "priority-enabled SET local test must create and raise an Elementary overlay")
 require("video_x, video_y, video_width, video_height" in window_setup and
         "LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI" in window_setup,
         "ESPlus DST_ROI destination coordinates must remain unchanged")
