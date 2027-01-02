@@ -252,6 +252,7 @@ var SMART_HUB_NORMAL_STARTUP_WAIT_TIMEOUT = 30000;
 var lastObservedNormalSmartHubPayload = null;
 var normalStreamStartupInProgress = false;
 var isSubnetScanFinished = false; // Indicates if the initial subnet scan has completed
+var initialHostStartupInProgress = false;
 var subnetScannerLoadPromise = null;
 
 // Load the legacy DNS helpers and the Tizen subnet scanner only when discovery is
@@ -2131,7 +2132,7 @@ function beginBackgroundPollingOfHost(host, initialStatusAlreadyVerified) {
 
   return cycle.initializationPromise;
 }
-function startPollingHosts(excludedHost) {
+function startPollingHosts(excludedHost, initialStatusAlreadyVerified) {
   // Calls from startup/discovery callbacks must not restart polling during a stream or network test.
   if (isInGame === true || hostPollingPausedForNetworkTest) return Promise.resolve();
 
@@ -2140,7 +2141,7 @@ function startPollingHosts(excludedHost) {
     var host = hosts[hostUID];
     // Apps recovery resumes the selected host only after its box art downloads finish.
     if (host === excludedHost) continue;
-    pollPromises.push(beginBackgroundPollingOfHost(host));
+    pollPromises.push(beginBackgroundPollingOfHost(host, initialStatusAlreadyVerified === true));
   }
   return Promise.all(pollPromises);
 }
@@ -13872,13 +13873,18 @@ function loadUserDataCb() {
 }
 
 function runInitialHostDiscovery(hasConfiguredHosts) {
-  // An empty saved-host list must always trigger discovery, regardless of the preference.
+  // Startup discovery and host refresh are serialized behind successful HTTP
+  // initialization (including certificate generation and persistence).
+  initialHostStartupInProgress = true;
+
   return new Promise(function(resolve) {
     getData('discoverNewHostsAtStartup', function(settings) {
       var storedValue = settings.discoverNewHostsAtStartup;
       var discoveryEnabled = storedValue == null || storedValue === true ||
         storedValue === 'true' || storedValue === 1;
       if (!hasConfiguredHosts) {
+        // With no saved hosts, discovery is mandatory even if the preference
+        // was previously disabled: otherwise the user would see an empty app.
         discoveryEnabled = true;
         storeData('discoverNewHostsAtStartup', true, null);
         var discoverySwitch = document.getElementById('discoverNewHostsAtStartupBtn');
@@ -13887,44 +13893,61 @@ function runInitialHostDiscovery(hasConfiguredHosts) {
       resolve(discoveryEnabled);
     });
   }).then(function(discoveryEnabled) {
-    // Always check configured hosts first, independently of new-host discovery.
-    var configuredHostCheck = Promise.resolve();
-    if (hasConfiguredHosts) {
-      configuredHostCheck = isInGame !== true
-        ? snackbarLogPersistent('Checking configured hosts...').then(function() {
-            return startPollingHosts();
-          })
-        : startPollingHosts();
-    }
-    return configuredHostCheck.catch(function(error) {
-      console.error('%c[index.js, runInitialHostDiscovery]', 'color: green;', 'Initial configured-host checks failed:', error);
-    }).then(function() {
-      // The preference controls only the additional subnet scan.
-      if (!discoveryEnabled) return;
+    if (!discoveryEnabled) return;
 
-      var knownHostIPs = [];
-      for (var hostUID in hosts) {
-        var address = hosts[hostUID].address;
-        if (typeof address === 'string' &&
-            /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(address)) {
-          knownHostIPs.push(address);
-        }
+    var knownHostIPs = [];
+    for (var hostUID in hosts) {
+      var address = hosts[hostUID].address;
+      if (typeof address === 'string' &&
+          /^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$/.test(address)) {
+        knownHostIPs.push(address);
       }
-      var discoverySnackbar = isInGame !== true
-        ? snackbarLogPersistent('Scanning the local network to discover new hosts...')
-        : Promise.resolve();
-      return discoverySnackbar.then(function() {
-        return ensureSubnetScannerLoaded().then(function() {
-          return startSubnetScanner(knownHostIPs);
-        });
-      });
+    }
+
+    var discoverySnackbar = isInGame !== true
+      ? snackbarLogPersistent('Scanning the local network to discover new hosts...')
+      : Promise.resolve();
+    return discoverySnackbar.then(function() {
+      return ensureSubnetScannerLoaded();
+    }).then(function() {
+      return startSubnetScanner(knownHostIPs);
     }).catch(function(error) {
+      // A failed/disabled optional scan must not prevent refreshing saved hosts.
       console.warn('%c[index.js, runInitialHostDiscovery]', 'color: orange;', 'Initial subnet discovery failed:', error);
-    }).finally(function() {
-      return dismissPersistentSnackbar().then(function() {
-        isSubnetScanFinished = true;
-        finishInitialHostDiscovery();
-      });
+    });
+  }).then(function() {
+    var hostList = Object.keys(hosts || {}).map(function(uid) { return hosts[uid]; });
+    if (!hostList.length) return;
+
+    var refreshSnackbar = isInGame !== true
+      ? snackbarLogPersistent('Checking configured hosts...')
+      : Promise.resolve();
+    return refreshSnackbar.then(function() {
+      // One-shot status checks only. Do not start recurring polling until
+      // every host has completed this initial refresh.
+      return Promise.all(hostList.map(function(host) {
+        return withOperationTimeout(new Promise(function(resolve) {
+          host.pollServer(function() {
+            resolve();
+          });
+        }), 12000, 'Initial host status refresh').catch(function(error) {
+          console.warn('%c[index.js, runInitialHostDiscovery]', 'color: orange;',
+            'Initial status refresh failed for host:', host.hostname || host.serverUid, error);
+        });
+      }));
+    });
+  }).then(function() {
+    // All optional discovery and initial host refresh work is now complete.
+    // Only now may recurring background polling be started.
+    initialHostStartupInProgress = false;
+    return startPollingHosts(undefined, true);
+  }).catch(function(error) {
+    initialHostStartupInProgress = false;
+    console.error('%c[index.js, runInitialHostDiscovery]', 'color: red;', 'Initial host startup sequence failed:', error);
+  }).finally(function() {
+    return dismissPersistentSnackbar().then(function() {
+      isSubnetScanFinished = true;
+      finishInitialHostDiscovery();
     });
   });
 }
