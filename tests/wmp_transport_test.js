@@ -78,6 +78,16 @@ const styleCss = fs.readFileSync(path.join(__dirname, '../wasm/static/css/style.
 const streamingEngineDescriptionKey = 'Tizen 5.0 and 5.5 require the Native streaming engine. The WASM streaming engine is not used on these platforms.';
 const streamingEngineLocales = ['en-US', 'es-ES', 'de-DE', 'fr-FR', 'it-IT', 'pt-BR', 'ru-RU'].map(locale =>
   JSON.parse(fs.readFileSync(path.join(__dirname, '../wasm/static/locales/' + locale + '.json'), 'utf8')));
+const selectHoldActionLocaleKeys = [
+  'Select button long-press action',
+  "Choose what happens when you hold the gamepad's Select button for one second.",
+  'Open the stream menu',
+  'Send the Guide button',
+  'Do nothing'
+];
+assert.ok(streamingEngineLocales.every(locale =>
+  selectHoldActionLocaleKeys.every(key => typeof locale[key] === 'string' && locale[key].length > 0)),
+  'the Select action setting and all three choices must be translated in every supported locale');
 const navigationJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/navigation.js'), 'utf8');
 const utilsJs = fs.readFileSync(path.join(__dirname, '../wasm/static/js/utils.js'), 'utf8');
 const commonNetworkTestSource = fs.readFileSync(path.join(__dirname, '../common/network_test.c'), 'utf8');
@@ -113,6 +123,7 @@ assert.ok(wmpTransport.includes("selectHoldAction !== 'none'") &&
   wmpTransport.includes('delete requestParameters.selectHoldAction'),
   'WMP must pass Select through in Do nothing mode, synthesize held Guide when selected, and keep the preference out of the native service protocol');
 assert.ok(gamepadCpp.includes('selectHoldActionMode == SELECT_HOLD_ACTION_GUIDE') &&
+  gamepadCpp.includes('selectHoldActionMode != SELECT_HOLD_ACTION_NONE') &&
   gamepadCpp.includes('buttonFlags |= SPECIAL_FLAG') &&
   emssHeader.includes('int selectHoldAction'),
   'EMSS must synthesize and release Guide from the Select hold action without changing the existing short-press behavior');
