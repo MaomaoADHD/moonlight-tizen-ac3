@@ -4,8 +4,12 @@ All notable changes to the independently maintained fidoboy Moonlight Tizen fork
 
 ## v2.1.5
 
+### Added
+- **Moonlight Installer:** During installation, the system now checks for the presence of the Apps2Samsung app, and if it is available, it attempts to transfer the certificate created for the installation. This way, if desired, you can use that app for subsequent updates or manual installations from an unsigned WGT.
+
 ### Changed
 - **Gamepad tester dialog:** minor changes to allow better visuals for left and right analog triggers (L2 & R2)
+- **Gamepad buttons:** The Start button on the gamepad now opens the Moonlight settings screen directly when you are in the full interface and no stream is running. The Select button opens the surround sound test dialog if the current settings support it.
 
 ## v2.1.4
 
