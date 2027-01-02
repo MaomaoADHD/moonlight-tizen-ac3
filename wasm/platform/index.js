@@ -1388,6 +1388,10 @@ function attachListeners() {
     if (window.i18n && typeof window.i18n.populateLanguageMenu === 'function') {
       window.i18n.populateLanguageMenu(saveLanguagePreference);
     }
+    setSelectHoldAction(
+      normalizeSelectHoldAction(persistedPreferences.selectHoldAction, persistedPreferences.selectHoldStreamMenu),
+      false
+    );
 
     // Normal initialization reaches this point only after the HTML launch
     // presentation has completed. The localized loading message appears once hosts are ready.
@@ -10347,7 +10351,12 @@ function saveLanguagePreference() {
   $('#selectLanguage').text($(this).text()).attr('data-value', chosenLanguage).data('value', chosenLanguage);
   console.log('%c[index.js, saveLanguagePreference]', 'color: green;', 'Saving language preference value: ' + chosenLanguage);
   if (window.i18n && typeof window.i18n.applyLanguagePreference === 'function') {
-    window.i18n.applyLanguagePreference(chosenLanguage).catch((error) => {
+    window.i18n.applyLanguagePreference(chosenLanguage).then(() => {
+      setSelectHoldAction(
+        normalizeSelectHoldAction(persistedPreferences.selectHoldAction, persistedPreferences.selectHoldStreamMenu),
+        false
+      );
+    }).catch((error) => {
       console.warn('%c[index.js, saveLanguagePreference]', 'color: green;', 'Warning: failed to apply language: ' + error);
     });
   }
