@@ -116,7 +116,6 @@ typedef struct {
     void (*window_show)(void *);
     void (*window_lower)(void *);
     void (*window_raise)(void *);
-    void (*window_activate)(void *);
     void (*window_alpha_set)(void *, unsigned char);
     void (*window_free)(void *);
     void (*display_flush)(void *);
@@ -496,7 +495,6 @@ static int load_ecore(local_ecore_context *ctx)
         *(void **)(&ctx->display_flush) = dlsym(ctx->ecore_wl2_lib, "ecore_wl2_display_flush");
         ctx->window_lower = (void (*)(void *))dlsym(ctx->ecore_wl2_lib, "ecore_wl2_window_lower");
         ctx->window_raise = (void (*)(void *))dlsym(ctx->ecore_wl2_lib, "ecore_wl2_window_raise");
-        ctx->window_activate = (void (*)(void *))dlsym(ctx->ecore_wl2_lib, "ecore_wl2_window_activate");
         ctx->display_sync = (void (*)(void *))dlsym(ctx->ecore_wl2_lib, "ecore_wl2_display_sync");
     }
     if (ctx->elementary_lib) {
@@ -620,7 +618,6 @@ static void *create_window_main(void *opaque)
     ctx->window_alpha_set(ctx->window, 1);
     ctx->window_show(ctx->window);
     if (ctx->window_raise) ctx->window_raise(ctx->window);
-    if (ctx->window_activate) ctx->window_activate(ctx->window);
     ctx->display_flush(ctx->display);
     if (ctx->display_sync) ctx->display_sync(ctx->display);
 
