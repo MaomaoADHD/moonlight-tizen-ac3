@@ -312,7 +312,10 @@ void MoonlightInstance::HandleGamepadInputState(bool rumbleFeedback, bool mouseE
   rumbleFeedbackSwitch = rumbleFeedback;
   mouseEmulationSwitch = mouseEmulation;
   mouseEmulationUseLeftStick = mouseEmulationUseLeftStickSetting;
-  selectHoldActionMode = selectHoldAction;
+  selectHoldActionMode = selectHoldAction == SELECT_HOLD_ACTION_NONE ||
+      selectHoldAction == SELECT_HOLD_ACTION_STREAM_MENU ||
+      selectHoldAction == SELECT_HOLD_ACTION_GUIDE
+    ? selectHoldAction : SELECT_HOLD_ACTION_STREAM_MENU;
   flipABfaceButtonsSwitch = flipABfaceButtons;
   flipXYfaceButtonsSwitch = flipXYfaceButtons;
   leftStickDeadzone=std::max(0,std::min(50,leftDeadzonePercent))/100.0f;
