@@ -137,6 +137,9 @@ function createSelectHoldActionHandler(action) {
   const global = {
     timers: timers,
     opened: 0,
+    getStreamingEngineState: function() {
+      return {active: 'ESPLUSPLAYER', confirmed: true};
+    },
     setTimeout: function(callback, delay) {
       const id = nextTimerId++;
       timers[id] = {callback: callback, delay: delay};
