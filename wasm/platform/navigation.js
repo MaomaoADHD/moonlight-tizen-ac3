@@ -64,7 +64,7 @@ function ensureNavigationAudioContext() {
   }
 
   try {
-    navigationSoundContext = new AudioContextConstructor({ latencyHint: 'interactive' });
+    navigationSoundContext = new AudioContextConstructor({ sampleRate: 48000, latencyHint: 'interactive' });
   } catch (error) {
     console.warn('%c[navigation.js, audio]', 'color: gray;', 'Could not request interactive audio latency; using default options:', error);
     navigationSoundContext = new AudioContextConstructor();
