@@ -9,6 +9,12 @@ const source = fs.readFileSync(
   'utf8'
 );
 
+assert.match(
+  source,
+  /new AudioContextConstructor\\(\\{\\s*sampleRate:\\s*48000,\\s*latencyHint:\\s*'interactive'\\s*\\}\\)/,
+  'The shared local UI audio context must request 48 kHz while retaining interactive latency'
+);
+
 const closeStart = source.indexOf('function closeActiveVisibleMenu(menuId)');
 assert.notStrictEqual(closeStart, -1, 'Shared popup dismissal must exist');
 const closeEnd = source.indexOf('// Handle the state of the IP address', closeStart);
