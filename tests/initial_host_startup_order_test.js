@@ -23,13 +23,16 @@ const normalWasmInit = platform.indexOf('var initializeWasmHttp = function()');
 const makeCertBranch = platform.indexOf('if (!pairingCert)', normalWasmInit);
 const makeCertCall = platform.indexOf("sendMessage('makeCert', [])", makeCertBranch);
 const certPersistence = platform.indexOf("storeData('cert', cert, null)", makeCertCall);
-const httpReadyResolve = platform.indexOf('resolveStartupHttpReady();', normalWasmInit);
+const initializeHttpCall = platform.indexOf('return initializeWasmHttp();', certPersistence);
+const httpInitCall = platform.indexOf("return sendMessage('httpInit', [pairingCert.cert", normalWasmInit);
+const httpReadyResolve = platform.indexOf('resolveStartupHttpReady();', httpInitCall);
 assert(normalWasmInit !== -1 && makeCertBranch > normalWasmInit,
   'Normal WASM HTTP initialization must be identifiable');
-assert(makeCertCall > makeCertBranch && certPersistence > makeCertCall,
+assert(makeCertCall > makeCertBranch && certPersistence > makeCertCall &&
+  initializeHttpCall > certPersistence,
   'A missing certificate must be generated and persisted before HTTP initialization');
-assert(httpReadyResolve > certPersistence,
-  'Startup readiness must not resolve before certificate persistence and HTTP initialization');
+assert(httpInitCall > normalWasmInit && httpReadyResolve > httpInitCall,
+  'Startup readiness must resolve only after HTTP initialization completes');
 
 const readinessGate = platform.slice(hostsRead, hostsRestore);
 assert.match(
