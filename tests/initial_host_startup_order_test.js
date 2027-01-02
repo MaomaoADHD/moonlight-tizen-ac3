@@ -19,6 +19,18 @@ const hostsRestore = platform.indexOf('function restoreSavedHosts(previousValue)
 assert.notStrictEqual(hostsRead, -1, 'Saved-host loading must exist');
 assert.notStrictEqual(hostsRestore, -1, 'Saved-host restoration must exist');
 
+const normalWasmInit = platform.indexOf('var initializeWasmHttp = function()');
+const makeCertBranch = platform.indexOf('if (!pairingCert)', normalWasmInit);
+const makeCertCall = platform.indexOf("sendMessage('makeCert', [])", makeCertBranch);
+const certPersistence = platform.indexOf("storeData('cert', cert, null)", makeCertCall);
+const httpReadyResolve = platform.indexOf('resolveStartupHttpReady();', normalWasmInit);
+assert(normalWasmInit !== -1 && makeCertBranch > normalWasmInit,
+  'Normal WASM HTTP initialization must be identifiable');
+assert(makeCertCall > makeCertBranch && certPersistence > makeCertCall,
+  'A missing certificate must be generated and persisted before HTTP initialization');
+assert(httpReadyResolve > certPersistence,
+  'Startup readiness must not resolve before certificate persistence and HTTP initialization');
+
 const readinessGate = platform.slice(hostsRead, hostsRestore);
 assert.match(
   readinessGate,
