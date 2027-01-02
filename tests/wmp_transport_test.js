@@ -386,10 +386,12 @@ assert.ok(manifest.includes('api-version="5.0"') &&
   manifest.includes('api-version="5"') &&
   appConfig.includes('required_version="5.0"'),
   'the outer WGT and both WMP service applications must retain the Tizen 5.0 installation floor');
-assert.ok(commonJs.includes('isNativeOnlyPlatform()') &&
+assert.ok(commonJs.includes('function getDetectedApplicationBackend()') &&
+  commonJs.includes("applicationBackend === null || applicationBackend === 'WMP'") &&
+  commonJs.includes("if (getDetectedApplicationBackend() === 'WASM') attachWasmMessageBridge()") &&
   commonJs.includes('Skipping direct-launch WebAssembly startup') &&
   commonJs.includes('Skipping normal-startup WebAssembly'),
-  'the common startup hooks must block both normal and direct-launch WASM on Tizen 5.0 and 5.5');
+  'the common startup hooks must use the immutable backend probe and block normal and direct-launch WASM on Tizen 5.0 and 5.5');
 assert.ok(settingsJs.includes('function updateStreamingEngineSelectorAvailability') &&
   settingsJs.includes('selector.disabled = nativeOnly') &&
   settingsJs.includes('if (isNativeApplicationBackendRequired()) {\n    updateStreamingEngineSelectorAvailability'),
