@@ -8,7 +8,7 @@ namespace MoonlightTizenInstaller.Core.Certificates;
 /// <summary>
 /// Mirrors a usable Moonlight signing profile into the per-user Apps2Samsung certificate store.
 /// Apps2Samsung reads author.p12, distributor.p12 and password.txt directly from each profile.
-/// The other generated profile artefacts are copied too, so it can renew the distributor later.
+
 /// </summary>
 public static class Apps2SamsungCertificateSync
 {
@@ -40,7 +40,9 @@ public static class Apps2SamsungCertificateSync
             var destination = Path.Combine(certificateRoot, profile.ProfileName);
             var destinationPassword = Path.Combine(destination, "password.txt");
 
+            var sourceDistributorThumbprint = ReadThumbprint(sourceDistributor, profile.Password);
             if (File.Exists(Path.Combine(destination, "author.p12")) &&
+                File.Exists(Path.Combine(destination, "distributor.p12")) &&
                 File.Exists(destinationPassword))
             {
                 try
@@ -50,6 +52,10 @@ public static class Apps2SamsungCertificateSync
                         string.Equals(
                             sourceThumbprint,
                             ReadThumbprint(Path.Combine(destination, "author.p12"), existingPassword),
+                            StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(
+                            sourceDistributorThumbprint,
+                            ReadThumbprint(Path.Combine(destination, "distributor.p12"), existingPassword),
                             StringComparison.OrdinalIgnoreCase))
                         return new(Apps2SamsungCertificateSyncState.AlreadyCurrent);
                 }
@@ -66,16 +72,10 @@ public static class Apps2SamsungCertificateSync
             try
             {
                 Directory.CreateDirectory(staging);
-                foreach (var file in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories))
-                {
-                    if (string.Equals(Path.GetFileName(file), "password.txt", StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    var relative = Path.GetRelativePath(sourceDirectory, file);
-                    var stagedFile = Path.Combine(staging, relative);
-                    Directory.CreateDirectory(Path.GetDirectoryName(stagedFile)!);
-                    File.Copy(file, stagedFile, overwrite: true);
-                }
+                // These are the only profile files Apps2Samsung needs to discover and use the
+                // signing identity. The installer-only CSR and response artefacts stay private.
+                File.Copy(sourceAuthor, Path.Combine(staging, "author.p12"));
+                File.Copy(sourceDistributor, Path.Combine(staging, "distributor.p12"));
 
                 // Apps2Samsung' certificate loader expects a plaintext password.txt in the
                 // profile directory; the Moonlight installer keeps this secret in the OS vault.
