@@ -2910,6 +2910,7 @@ namespace MoonlightWmpHost
                         Arg(bundle, "gameModeEnabled") == "true" ? 1 : 0,
                         Arg(bundle, "audioSyncEnabled") == "true" ? 1 : 0,
                         Arg(bundle, "videoSyncEnabled") == "true" ? 1 : 0,
+                        Arg(bundle, "videoWindowPriority") == "true" ? 1 : 0,
                         Int32.Parse(Arg(bundle, "videoX"), CultureInfo.InvariantCulture),
                         Int32.Parse(Arg(bundle, "videoY"), CultureInfo.InvariantCulture),
                         Int32.Parse(Arg(bundle, "videoWidth"), CultureInfo.InvariantCulture),
