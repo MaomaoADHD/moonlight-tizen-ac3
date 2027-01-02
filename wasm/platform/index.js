@@ -13621,7 +13621,7 @@ function loadUserDataCb() {
   getData('leftStickDeadzone',function(v){setGamepadDeadzoneSetting('left',v.leftStickDeadzone,false);});
   getData('rightStickDeadzone',function(v){setGamepadDeadzoneSetting('right',v.rightStickDeadzone,false);});
 
-  console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored Select hold stream menu preferences.');
+  console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored Select long-press action preference.');
   var savedSelectHoldAction = normalizeSelectHoldAction(
     persistedPreferences.selectHoldAction, persistedPreferences.selectHoldStreamMenu
   );
