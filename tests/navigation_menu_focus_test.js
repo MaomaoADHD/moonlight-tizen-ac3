@@ -9,9 +9,8 @@ const source = fs.readFileSync(
   'utf8'
 );
 
-assert.match(
-  source,
-  /new AudioContextConstructor\\(\\{\\s*sampleRate:\\s*48000,\\s*latencyHint:\\s*'interactive'\\s*\\}\\)/,
+assert.ok(
+  source.includes("new AudioContextConstructor({ sampleRate: 48000, latencyHint: 'interactive' })"),
   'The shared local UI audio context must request 48 kHz while retaining interactive latency'
 );
 
