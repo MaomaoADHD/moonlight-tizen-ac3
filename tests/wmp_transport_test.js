@@ -162,9 +162,9 @@ function createSelectHoldActionHandler(action) {
     setMouseEmulationActive: function() { return false; }
   };
   const start = wmpTransport.indexOf('  function handleGamepadShortcuts(index, buttons, state) {');
-  const end = wmpTransport.indexOf('\\n  function syncNativeGamepads()', start);
+  const end = wmpTransport.indexOf('\n  function syncNativeGamepads()', start);
   const handler = sliceRequired(wmpTransport, start, end, 'Select long-press handler');
-  vm.runInNewContext(handler + '\\nthis.handleGamepadShortcuts = handleGamepadShortcuts;', context);
+  vm.runInNewContext(handler + '\nthis.handleGamepadShortcuts = handleGamepadShortcuts;', context);
   context.queued = queued;
   return context;
 }
