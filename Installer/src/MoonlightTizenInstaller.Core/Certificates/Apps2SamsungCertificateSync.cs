@@ -197,10 +197,19 @@ public static class Apps2SamsungCertificateSync
             .Any(directory => File.Exists(Path.Combine(directory, executableName)));
     }
 
-    private static bool FilesEqual(string first, string second) =>
-        File.Exists(first) &&
-        File.Exists(second) &&
-        File.ReadAllBytes(first).AsSpan().SequenceEqual(File.ReadAllBytes(second));
+    private static bool FilesEqual(string first, string second)
+    {
+        try
+        {
+            return File.Exists(first) &&
+                   File.Exists(second) &&
+                   File.ReadAllBytes(first).AsSpan().SequenceEqual(File.ReadAllBytes(second));
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     private static string ReadThumbprint(string path, string password)
     {
