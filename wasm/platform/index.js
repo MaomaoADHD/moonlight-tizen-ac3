@@ -13999,20 +13999,6 @@ function initializeESPlusNativeHttp() {
   });
 }
 
-function cacheNativeWmpHttpIdentityIfAvailable() {
-  var transport = window.ESPlusPlayerTransport;
-  if (!transport || typeof transport.setHttpIdentity !== 'function') {
-    return Promise.resolve(false);
-  }
-  if (!pairingCert || !pairingCert.cert || !pairingCert.privateKey || !myUniqueid) {
-    return Promise.reject(classifyBackendStartupError(
-      new Error('The saved client identity is incomplete.'),
-      'HTTP_IDENTITY_NOT_INITIALIZED', 'WMP', 'identity-cache'));
-  }
-  return transport.setHttpIdentity(pairingCert.cert, pairingCert.privateKey, myUniqueid).catch(function(error) {
-    throw classifyBackendStartupError(error, 'HTTP_IDENTITY_NOT_INITIALIZED', 'WMP', 'identity-cache');
-  });
-}
 
 function loadHTTPCerts() {
   console.log('%c[index.js, loadHTTPCerts]', 'color: green;', 'Loading stored HTTP certificates...');
@@ -14184,8 +14170,6 @@ function loadHTTPCertsCb() {
             : storeData('uniqueid', myUniqueid, null);
           return persistUniqueId.then(function() {
             return sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]);
-          }).then(function(ret) {
-            return cacheNativeWmpHttpIdentityIfAvailable();
           }).then(function() {
             isStartupHttpReady = true;
             maybeRestoreUiAfterStartup();
