@@ -6772,7 +6772,6 @@ function showApps(host, options) {
             var existingTitle = existingCard.querySelector('.game-text');
             if (existingTitle && existingTitle.textContent !== app.title) {
               existingTitle.textContent = app.title;
-              existingTitle.classList.toggle('disable-animation', app.title.length <= 20);
               existingCard.setAttribute('aria-label', app.title);
             }
             return;
@@ -6812,15 +6811,6 @@ function showApps(host, options) {
 
             // Append the game text to the game title wrapper
             gameTitle.append(gameText);
-
-            // Handle animation state based on game title text length
-            if (app.title.length <= 20) {
-              // For game title text of 20 characters or less, disable scrolling text animation
-              gameText.addClass('disable-animation');
-            } else {
-              // For game title text longer than 20 characters, enable scrolling text animation
-              gameText.removeClass('disable-animation');
-            }
 
             // Append the game title to the game cell
             gameCell.append(gameTitle);
@@ -15356,6 +15346,74 @@ function initializeConfigSummaryBar() {
   updateConfigSummaryBar();
 }
 
+var gameTitleOverflowObserver = null;
+
+function updateGameTitleOverflow(card) {
+  if (!card || !card.classList || !card.classList.contains('game-container')) return;
+  var title = card.querySelector('.game-text');
+  if (!title) return;
+
+  // Navigation marks the currently selected card with .hovered. Do not animate
+  // pointer hover or transient DOM focus: only the active navigation selection.
+  if (!card.classList.contains('hovered')) {
+    title.classList.remove('is-overflowing');
+    title.style.removeProperty('--game-text-scroll-distance');
+    return;
+  }
+
+  var overflowDistance = title.scrollWidth - title.clientWidth;
+  if (overflowDistance > 1) {
+    title.style.setProperty('--game-text-scroll-distance', '-' + Math.ceil(overflowDistance) + 'px');
+    title.classList.add('is-overflowing');
+  } else {
+    title.classList.remove('is-overflowing');
+    title.style.removeProperty('--game-text-scroll-distance');
+  }
+}
+
+function initializeGameTitleOverflowTracking() {
+  if (gameTitleOverflowObserver) return;
+  var grid = document.getElementById('game-grid');
+  if (!grid || typeof MutationObserver !== 'function') return;
+
+  gameTitleOverflowObserver = new MutationObserver(function(records) {
+    var affectedCards = new Set();
+    records.forEach(function(record) {
+      var target = record.target && record.target.nodeType === 1
+        ? record.target : record.target && record.target.parentNode;
+      var card = target && typeof target.closest === 'function'
+        ? target.closest('.game-container') : null;
+      if (card) affectedCards.add(card);
+
+      if (record.type === 'childList') {
+        Array.prototype.forEach.call(record.addedNodes, function(node) {
+          if (!node || node.nodeType !== 1) return;
+          if (node.matches && node.matches('.game-container')) affectedCards.add(node);
+          if (node.querySelectorAll) {
+            Array.prototype.forEach.call(node.querySelectorAll('.game-container'), function(nestedCard) {
+              affectedCards.add(nestedCard);
+            });
+          }
+        });
+      }
+    });
+    affectedCards.forEach(updateGameTitleOverflow);
+  });
+
+  gameTitleOverflowObserver.observe(grid, {
+    attributes: true,
+    attributeFilter: ['class'],
+    childList: true,
+    subtree: true
+  });
+
+  window.addEventListener('resize', function() {
+    Array.prototype.forEach.call(grid.querySelectorAll('.game-container'), updateGameTitleOverflow);
+  });
+
+  Array.prototype.forEach.call(grid.querySelectorAll('.game-container'), updateGameTitleOverflow);
+}
+
 function onWindowLoad() {
   // The normal route must not initialize the application while the launch
   // presentation is visible. The completion callback replays this handler.
@@ -15385,6 +15443,8 @@ function onWindowLoad() {
     }
     return;
   }
+
+  initializeGameTitleOverflowTracking();
 
   if (!_directSmartHubLaunch) {
     // These APIs support normal UI features only. Keep them out of the direct
