@@ -120,7 +120,8 @@ assert.ok(indexHtml.includes('id="selectHoldAction"') &&
 assert.ok(wmpTransport.includes("selectHoldAction !== 'none'") &&
   wmpTransport.includes("selectHoldAction === 'guide' && selectHoldTriggered[index]") &&
   wmpTransport.includes('state.flags |= 0x0400') &&
-  wmpTransport.includes('delete requestParameters.selectHoldAction'),
+  wmpTransport.includes('delete requestParameters.selectHoldAction') &&
+  wmpTransport.includes("supportedButtons(Number(detail.buttonCount) || 0) | (selectHoldAction === 'guide' ? 0x0400 : 0)"),
   'WMP must pass Select through in Do nothing mode, synthesize held Guide when selected, and keep the preference out of the native service protocol');
 assert.ok(gamepadCpp.includes('selectHoldActionMode == SELECT_HOLD_ACTION_GUIDE') &&
   gamepadCpp.includes('selectHoldActionMode != SELECT_HOLD_ACTION_NONE') &&
