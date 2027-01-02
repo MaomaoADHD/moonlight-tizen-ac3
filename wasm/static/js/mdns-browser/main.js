@@ -181,6 +181,9 @@ window.abortSubnetScan = function() {
     }
   }
   if (window.subnetScanAbortCtrl) {
+    if (window._initialSubnetDiscoveryDebug === true) {
+      logInitialDiscoveryDebug('Cancellation requested', 'user action or another scan requested the network stack');
+    }
     console.log('%c[main.js]', 'color: orange;', 'User initiated action: Aborting background subnet scan to free network stack.');
     window.subnetScanAbortCtrl.abort();
     window.subnetScanAbortCtrl = null;
@@ -636,6 +639,7 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
       scanResolved = true;
       function complete(result) {
         window.subnetScanPromise = null;
+        if (window._initialSubnetDiscoveryDebug === true) window._initialSubnetDiscoveryDebug = false;
         if (initialDiscoveryDebug) {
           logInitialDiscoveryDebug('Scan finished', {
             elapsedMs: Date.now() - debugStartedAt,
@@ -657,6 +661,7 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
     }
 
     try {
+      if (initialDiscoveryDebug) window._initialSubnetDiscoveryDebug = true;
       var localIp = (typeof webapis !== 'undefined' && webapis.network) ? webapis.network.getIp() : null;
       // If the local IP cannot be determined, skip the subnet scan to avoid unnecessary network traffic
       if (!localIp) {
@@ -738,13 +743,28 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
       }
       console.log('%c[main.js, startSubnetScanner]', 'color: green;', 'Subnet scan will probe', IPs.length, 'of 254 addresses; excluded', 254 - IPs.length, 'addresses (TV, gateway, known hosts, and previously checked IPs).');
       if (initialDiscoveryDebug) {
+        var targetExclusionReasons = [];
+        if (localIp === '192.168.0.10') targetExclusionReasons.push('TV local IP');
+        try {
+          if (webapis.network.getGateway() === '192.168.0.10') targetExclusionReasons.push('network gateway');
+        } catch (targetGatewayError) {}
+        if (Array.isArray(excludedIPs) && excludedIPs.indexOf('192.168.0.10') !== -1) {
+          targetExclusionReasons.push('address supplied by startup host list');
+        }
+        Object.keys(hosts || {}).forEach(function(uid) {
+          var host = hosts[uid];
+          if (host && (host.address === '192.168.0.10' || host.externalIP === '192.168.0.10')) {
+            targetExclusionReasons.push('saved host address (' + (host.hostname || 'unnamed') + ')');
+          }
+        });
         logInitialDiscoveryDebug('Candidate set ready', {
           candidateCount: IPs.length,
           excludedCount: 254 - IPs.length,
           target192_168_0_10: {
             inSubnet: subnet === '192.168.0',
             included: IPs.indexOf('192.168.0.10') !== -1,
-            excluded: excludedIPSet['192.168.0.10'] === true
+            excluded: excludedIPSet['192.168.0.10'] === true,
+            exclusionReasons: targetExclusionReasons
           },
           candidates: IPs.slice()
         });
