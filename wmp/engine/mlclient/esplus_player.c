@@ -2425,9 +2425,7 @@ static void *window_lower_before_first_video_main(void *arg)
         p_ecore_wl2_window_lower) {
         ecore_wl2_window_lower(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
-        if (s_disp && ecore_wl2_display_sync)
-            ecore_wl2_display_sync(s_disp);
-        MLT("Ecore_Wl2 video window lowered and synchronized before first video packet");
+        MLT("Ecore_Wl2 video window lowered before first video packet");
     }
     return NULL;
 }
@@ -2682,11 +2680,6 @@ static void *win_create_main(void *arg)
     WINDOW_DIAG("before_display_flush");
     ecore_wl2_display_flush(s_disp);
     WINDOW_DIAG("after_display_flush");
-    if (ecore_wl2_display_sync) {
-        WINDOW_DIAG("before_final_display_sync");
-        ecore_wl2_display_sync(s_disp);
-        WINDOW_DIAG("after_final_display_sync");
-    }
 
     WINDOW_DIAG("before_set_ecore_display");
     display_result = wmp_esplus_adapter_set_ecore_display(
