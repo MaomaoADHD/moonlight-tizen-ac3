@@ -1,0 +1,54 @@
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+const platform = fs.readFileSync(
+  path.join(__dirname, '../wasm/platform/index.js'),
+  'utf8'
+);
+const scanner = fs.readFileSync(
+  path.join(__dirname, '../wasm/static/js/mdns-browser/main.js'),
+  'utf8'
+);
+
+const hostsRead = platform.indexOf("getData('hosts', function(previousValue)");
+const hostsRestore = platform.indexOf('function restoreSavedHosts(previousValue)', hostsRead);
+assert.notStrictEqual(hostsRead, -1, 'Saved-host loading must exist');
+assert.notStrictEqual(hostsRestore, -1, 'Saved-host restoration must exist');
+
+const readinessGate = platform.slice(hostsRead, hostsRestore);
+assert.match(
+  readinessGate,
+  /startupHttpReadyPromise\.then\(function\(\)\s*\{\s*restoreSavedHosts\(previousValue\);/,
+  'Normal saved-host restoration must wait for certificate and HTTP initialization'
+);
+
+const discoveryStart = platform.indexOf('function runInitialHostDiscovery(hasConfiguredHosts)');
+const discoveryEnd = platform.indexOf('\nfunction classifyBackendStartupError', discoveryStart);
+const startup = platform.slice(discoveryStart, discoveryEnd);
+const scanIndex = startup.indexOf('return startSubnetScanner(knownHostIPs)');
+const refreshIndex = startup.indexOf('host.pollServer(function()');
+const pollingIndex = startup.indexOf('return startPollingHosts(undefined, true)');
+assert(scanIndex !== -1, 'Initial subnet discovery must be present');
+assert(refreshIndex > scanIndex, 'Initial host refresh must follow discovery');
+assert(pollingIndex > refreshIndex, 'Recurring polling must start after the initial host refresh');
+
+assert.match(
+  startup,
+  /if \(!hasConfiguredHosts\)[\s\S]*?discoveryEnabled = true;/,
+  'Discovery must be forced when no hosts are configured'
+);
+assert.match(
+  platform,
+  /function startPollingHosts\(excludedHost, initialStatusAlreadyVerified\)[\s\S]*?beginBackgroundPollingOfHost\(host, initialStatusAlreadyVerified === true\)/,
+  'Recurring polling must reuse the completed initial status check'
+);
+assert.match(
+  scanner,
+  /if \(initialHostStartupInProgress !== true\)\s*\{\s*beginBackgroundPollingOfHost\(returnedDiscoveredHost, true\);/,
+  'Hosts found during startup must not start recurring polling before the final startup phase'
+);
+
+console.log('Initial host startup ordering regression test passed.');
