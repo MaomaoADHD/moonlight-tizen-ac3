@@ -4093,6 +4093,27 @@ function updateGamepadTestButtonVisibility() {
   }
 }
 
+// Render analog trigger travel as proportional green opacity.
+function updateGamepadTestTrigger(buttonIndex, value) {
+  if (!gamepadTestDialogState) return;
+  var buttonIds = gamepadTestDialogState.buttonIds[buttonIndex];
+  if (!buttonIds) return;
+  if (!Array.isArray(buttonIds)) buttonIds = [buttonIds];
+
+  var intensity = Number(value);
+  if (!Number.isFinite(intensity)) {
+    intensity = gamepadTestDialogState.buttonStates[buttonIndex] ? 1 : 0;
+  }
+  intensity = Math.max(0, Math.min(1, intensity));
+
+  buttonIds.forEach(function(buttonId) {
+    var element = document.getElementById(buttonId);
+    if (!element) return;
+    element.classList.toggle('gamepad-test-active', intensity > 0);
+    element.style.opacity = intensity > 0 ? String(intensity) : '';
+  });
+}
+
 // Consume gamepad input exclusively while the controller test modal is open.
 function handleGamepadTestInput(event) {
   if (!isGamepadTestDialogOpen || !gamepadTestDialogState || !event || !event.detail) {
@@ -4105,6 +4126,9 @@ function handleGamepadTestInput(event) {
   event.detail.changes.forEach(function(change) {
     if (change.type === 'button') {
       gamepadTestDialogState.buttonStates[change.index] = !!change.pressed;
+      if (change.index === 6 || change.index === 7) {
+        updateGamepadTestTrigger(change.index, change.value);
+      }
       if (change.index === 1) {
         var testState = gamepadTestDialogState;
         if (testState.bHoldTimeout) {
@@ -4309,10 +4333,14 @@ function gamepadTestDialog() {
       var buttonIds = gamepadTestDialogState.buttonIds[index];
       if (!buttonIds) return;
       if (!Array.isArray(buttonIds)) buttonIds = [buttonIds];
-      buttonIds.forEach(function(buttonId) {
-        var element = document.getElementById(buttonId);
-        if (element && button.pressed) element.classList.add('gamepad-test-active');
-      });
+      if (index === 6 || index === 7) {
+        updateGamepadTestTrigger(index, button.value);
+      } else {
+        buttonIds.forEach(function(buttonId) {
+          var element = document.getElementById(buttonId);
+          if (element && button.pressed) element.classList.add('gamepad-test-active');
+        });
+      }
     });
   }
   updateGamepadTestStick(0, gamepadTestDialogState.axes[0], gamepadTestDialogState.axes[1]);
