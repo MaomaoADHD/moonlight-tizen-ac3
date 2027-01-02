@@ -2587,10 +2587,14 @@ static void *win_create_main(void *arg)
                     WINDOW_DIAG("elementary_display_bound");
                     goto configure_display_mode;
                 }
-                MLT("window setup failed: esplusplayer_set_display status=%d raw=%d",
+                MLT("Elementary display binding failed; releasing overlay and trying Ecore_Wl2 fallback status=%d raw=%d",
                     (int)display_result.status, display_result.raw_status);
-                r->rc = -2;
-                return NULL;
+                p_evas_object_del(s_win);
+                s_win = NULL;
+                p_elm_shutdown();
+                s_elm_initialized = 0;
+                s_window_backend = ESPLUS_WINDOW_BACKEND_NONE;
+                sw = sh = 0;
             }
             MLT("Elementary window creation failed; trying Ecore_Wl2 fallback");
             p_elm_shutdown();
