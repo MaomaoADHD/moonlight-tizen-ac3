@@ -1279,8 +1279,20 @@ function initializeGamepadNavigationInput() {
             stopGamepadRepeat(gamepadIndex);
             break;
           case 8:
-            delayedNavigation(navigateGamepadSwitch, gamepadIndex);
             stopGamepadRepeat(gamepadIndex);
+            // Select opens the local sound test only when the normal UI exposes
+            // the corresponding title-bar button for the current audio settings.
+            if (!_directSmartHubLaunch &&
+                !isInGame &&
+                !normalStreamStartupInProgress &&
+                !streamTransitionVisible &&
+                !streamTransitionHiding &&
+                !isDialogOpen) {
+              var localAudioTestButton = document.getElementById('localAudioTestBtn');
+              if (localAudioTestButton && !localAudioTestButton.hidden) {
+                localAudioTestButton.click();
+              }
+            }
             break;
           case 9:
             stopGamepadRepeat(gamepadIndex);
