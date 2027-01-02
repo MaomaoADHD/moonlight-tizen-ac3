@@ -2054,6 +2054,11 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     justify-content: center;
 }
 #game-grid .game-text {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     padding: 0 15px;
     font-size: 1.25rem;
     font-weight: 300;
@@ -2061,14 +2066,15 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     letter-spacing: 0.5px;
     overflow: hidden;
     white-space: nowrap;
+    text-align: center;
     text-overflow: ellipsis;
-    transition: transform 0.2s ease-in-out;
 }
-#game-grid .mdl-card.hovered .game-text, #game-grid .mdl-card:hover .game-text,
-#game-grid .mdl-card:focus .game-text, #game-grid .mdl-card:active .game-text {
-    animation: scrollText 10s linear infinite;
+#game-grid .mdl-card.hovered .game-text.is-overflowing {
     overflow: visible;
-    text-overflow: unset;
+    text-align: left;
+    text-overflow: clip;
+    will-change: transform;
+    animation: scrollText 10s ease-in-out infinite alternate;
 }
 /* =============================
    Streaming Layout
@@ -3126,11 +3132,11 @@ body[data-color-theme="black-orange"] #background-layer.background-css-fallback-
     }
 }
 @keyframes scrollText {
-    0% {
-        transform: translateX(100%);
+    from {
+        transform: translate3d(0, 0, 0);
     }
-    100% {
-        transform: translateX(-100%);
+    to {
+        transform: translate3d(var(--game-text-scroll-distance), 0, 0);
     }
 }
 
