@@ -14088,6 +14088,7 @@ function loadHTTPCertsCb() {
           new Error('The native WMP application backend is unavailable.'),
           'BACKEND_UNAVAILABLE', 'WMP', 'startup-capability-check');
         console.error('%c[index.js, loadHTTPCertsCb]', 'color: red;', nativeBackendError);
+        rejectStartupHttpReady(nativeBackendError);
         if (_directSmartHubLaunch) {
           directSmartHubLaunchFailure(t('The native streaming service is unavailable.'));
         } else {
