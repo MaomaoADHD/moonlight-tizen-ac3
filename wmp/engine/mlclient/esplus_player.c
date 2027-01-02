@@ -107,49 +107,63 @@ static int ecore_runtime_load(void)
 {
     const char *error;
 
-    if (s_ecore_lib && s_ecore_wl2_lib) return 1;
+    if (s_ecore_lib && p_ecore_main_loop_thread_safe_call_sync)
+        return 1;
 
     s_ecore_lib = dlopen("libecore.so.1", RTLD_NOW | RTLD_LOCAL);
     if (!s_ecore_lib) goto fail;
 
-    s_ecore_wl2_lib = dlopen("libecore_wl2.so.1", RTLD_NOW | RTLD_LOCAL);
-    if (!s_ecore_wl2_lib) goto fail;
-
     LOAD_ECORE(s_ecore_lib, ecore_init);
     LOAD_ECORE(s_ecore_lib, ecore_shutdown);
     LOAD_ECORE(s_ecore_lib, ecore_main_loop_thread_safe_call_sync);
-    LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_init);
-    LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_shutdown);
-    LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_display_connect);
-    LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_display_disconnect);
-    LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_window_new);
-    LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_window_show);
 
-    /* Optional across firmware versions. Their absence is not a load failure. */
-    *(void **)(&p_ecore_wl2_window_lower) =
-        dlsym(s_ecore_wl2_lib, "ecore_wl2_window_lower");
-    *(void **)(&p_ecore_wl2_window_raise) =
-        dlsym(s_ecore_wl2_lib, "ecore_wl2_window_raise");
-    *(void **)(&p_ecore_wl2_window_activate) =
-        dlsym(s_ecore_wl2_lib, "ecore_wl2_window_activate");
-    *(void **)(&p_ecore_wl2_window_alpha_set) =
-        dlsym(s_ecore_wl2_lib, "ecore_wl2_window_alpha_set");
-    LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_window_free);
-    LOAD_ECORE(s_ecore_wl2_lib, ecore_wl2_display_flush);
-    *(void **)(&p_ecore_wl2_display_screen_size_get) =
-        dlsym(s_ecore_wl2_lib, "ecore_wl2_display_screen_size_get");
-    *(void **)(&p_ecore_wl2_display_sync) =
-        dlsym(s_ecore_wl2_lib, "ecore_wl2_display_sync");
+    /*
+     * Elementary owns its Ecore_Wl2 integration. The priority path must not
+     * depend on libecore_wl2 being loadable; retain it only as the legacy
+     * Ecore-window backend and as a compatibility fallback.
+     */
+    s_ecore_wl2_lib = dlopen("libecore_wl2.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (s_ecore_wl2_lib) {
+        *(void **)(&p_ecore_wl2_init) = dlsym(s_ecore_wl2_lib, "ecore_wl2_init");
+        *(void **)(&p_ecore_wl2_shutdown) = dlsym(s_ecore_wl2_lib, "ecore_wl2_shutdown");
+        *(void **)(&p_ecore_wl2_display_connect) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_display_connect");
+        *(void **)(&p_ecore_wl2_display_disconnect) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_display_disconnect");
+        *(void **)(&p_ecore_wl2_window_new) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_window_new");
+        *(void **)(&p_ecore_wl2_window_show) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_window_show");
+        *(void **)(&p_ecore_wl2_window_lower) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_window_lower");
+        *(void **)(&p_ecore_wl2_window_raise) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_window_raise");
+        *(void **)(&p_ecore_wl2_window_activate) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_window_activate");
+        *(void **)(&p_ecore_wl2_window_alpha_set) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_window_alpha_set");
+        *(void **)(&p_ecore_wl2_window_free) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_window_free");
+        *(void **)(&p_ecore_wl2_display_flush) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_display_flush");
+        *(void **)(&p_ecore_wl2_display_screen_size_get) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_display_screen_size_get");
+        *(void **)(&p_ecore_wl2_display_sync) =
+            dlsym(s_ecore_wl2_lib, "ecore_wl2_display_sync");
+    }
 
     return 1;
 
 fail:
     error = dlerror();
-    (void)error;
-    MLT("ecore runtime load failed: %s", error ? error : "missing required symbol");
+    MLT("ecore runtime load failed: %s",
+        error ? error : "missing required Ecore symbol");
     if (s_ecore_wl2_lib) dlclose(s_ecore_wl2_lib);
     if (s_ecore_lib) dlclose(s_ecore_lib);
     s_ecore_wl2_lib = s_ecore_lib = NULL;
+    p_ecore_init = NULL;
+    p_ecore_shutdown = NULL;
+    p_ecore_main_loop_thread_safe_call_sync = NULL;
     return 0;
 }
 
@@ -2585,6 +2599,15 @@ static void *win_create_main(void *arg)
         } else {
             MLT("elm_init failed; trying Ecore_Wl2 fallback");
         }
+    }
+
+    if (!s_ecore_wl2_lib || !p_ecore_wl2_init || !p_ecore_wl2_shutdown ||
+        !p_ecore_wl2_display_connect || !p_ecore_wl2_display_disconnect ||
+        !p_ecore_wl2_window_new || !p_ecore_wl2_window_show ||
+        !p_ecore_wl2_window_free || !p_ecore_wl2_display_flush) {
+        MLT("Ecore_Wl2 window backend unavailable");
+        r->rc = -1;
+        return NULL;
     }
 
     WINDOW_DIAG("before_ecore_wl2_init");
