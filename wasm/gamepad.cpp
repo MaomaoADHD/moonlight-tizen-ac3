@@ -150,7 +150,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE int resetGamepadMouseEmulation() {
   const bool wasActive = mouseEmulationActive.exchange(false, std::memory_order_acq_rel);
   return wasActive ? 1 : 0;
 }
-int selectHoldActionMode = 1;
+// Stable values shared with the JavaScript stream-start protocol:
+ // 0 = pass Select through, 1 = open the stream menu, 2 = hold Guide.
+enum SelectHoldActionMode {
+  SELECT_HOLD_ACTION_NONE = 0,
+  SELECT_HOLD_ACTION_STREAM_MENU = 1,
+  SELECT_HOLD_ACTION_GUIDE = 2
+};
+int selectHoldActionMode = SELECT_HOLD_ACTION_STREAM_MENU;
 std::map<int, std::chrono::steady_clock::time_point> selectPressTimes;
 std::map<int, bool> selectMenuTriggered;
 std::map<int, bool> selectButtonConsumed;
@@ -373,7 +380,7 @@ void MoonlightInstance::PollGamepads() {
     const auto type = gamepad_identity::controllerType(samples[i].id);
     const auto buttons = gamepad_identity::supportedButtons(
         gamepad.numButtons, flipABfaceButtonsSwitch, flipXYfaceButtonsSwitch) |
-        (selectHoldActionMode == 2 ? SPECIAL_FLAG : 0);
+        (selectHoldActionMode == SELECT_HOLD_ACTION_GUIDE ? SPECIAL_FLAG : 0);
     uint16_t capabilities = gamepad.numButtons > 7 ? LI_CCAP_ANALOG_TRIGGERS : 0;
     // The browser Gamepad API does not expose motion, battery, RGB or touchpad
     // data. Only advertise rumble when our existing feedback path can use it.
@@ -425,7 +432,7 @@ void MoonlightInstance::PollGamepads() {
 
     // Hold Select locally until the gesture is known: a short press is replayed as a
     // brief button pulse, while a long press opens the stream menu without reaching the host.
-    if (selectHoldActionMode != 0) {
+    if (selectHoldActionMode != SELECT_HOLD_ACTION_NONE) {
       const bool selectPressed = (buttonFlags & BACK_FLAG) != 0;
       if (selectPressed) selectClickPulseUntil.erase(gamepadID);
       const bool reservedCombo = buttonFlags == STOP_STREAM_BUTTONS;
@@ -444,11 +451,11 @@ void MoonlightInstance::PollGamepads() {
                    std::chrono::duration_cast<std::chrono::milliseconds>(now - press->second).count() >= 1000) {
           selectMenuTriggered[gamepadID] = true;
           selectButtonConsumed[gamepadID] = true;
-          if (selectHoldActionMode == 1) PostToJs(std::string("openStreamMenu"));
+          if (selectHoldActionMode == SELECT_HOLD_ACTION_STREAM_MENU) PostToJs(std::string("openStreamMenu"));
         }
         // Do not expose a pending or consumed Select hold to the streamed game.
         buttonFlags &= ~BACK_FLAG;
-        if (selectHoldActionMode == 2 && selectMenuTriggered[gamepadID]) {
+        if (selectHoldActionMode == SELECT_HOLD_ACTION_GUIDE && selectMenuTriggered[gamepadID]) {
           buttonFlags |= SPECIAL_FLAG;
         }
       } else {
