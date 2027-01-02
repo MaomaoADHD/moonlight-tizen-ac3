@@ -46,10 +46,10 @@ function probeSubnetHost(ip, timeoutMs, signal, initialDiscoveryDebug) {
           : 'native-probe-failed',
         nativeStatus: response && response.status ? response.status : null
       };
-      if (initialDiscoveryDebug) logInitialDiscoveryDebug('Probe result', ip, result.outcome, result.nativeStatus);
+      if (DEBUG_MODE === true && initialDiscoveryDebug) logInitialDiscoveryDebug('Probe result', ip, result.outcome, result.nativeStatus);
       return result;
     }, function(error) {
-      if (initialDiscoveryDebug) logInitialDiscoveryDebug('Probe rejected', ip, error && error.name, error && error.message);
+      if (DEBUG_MODE === true && initialDiscoveryDebug) logInitialDiscoveryDebug('Probe rejected', ip, error && error.name, error && error.message);
       return {ok: false, outcome: 'native-probe-rejected', error: error};
     });
   }
@@ -62,14 +62,14 @@ function probeSubnetHost(ip, timeoutMs, signal, initialDiscoveryDebug) {
         outcome: response && response.ok ? 'http-ok' : 'http-not-ok',
         httpStatus: response && typeof response.status === 'number' ? response.status : null
       };
-      if (initialDiscoveryDebug) logInitialDiscoveryDebug('Probe result', ip, result.outcome, 'HTTP', result.httpStatus);
+      if (DEBUG_MODE === true && initialDiscoveryDebug) logInitialDiscoveryDebug('Probe result', ip, result.outcome, 'HTTP', result.httpStatus);
       return result;
     }, function(error) {
-      if (initialDiscoveryDebug) logInitialDiscoveryDebug('Probe rejected', ip, error && error.name, error && error.message);
+      if (DEBUG_MODE === true && initialDiscoveryDebug) logInitialDiscoveryDebug('Probe rejected', ip, error && error.name, error && error.message);
       return {ok: false, outcome: 'fetch-rejected', error: error};
     });
   } catch (error) {
-    if (initialDiscoveryDebug) logInitialDiscoveryDebug('Probe threw synchronously', ip, error && error.name, error && error.message);
+    if (DEBUG_MODE === true && initialDiscoveryDebug) logInitialDiscoveryDebug('Probe threw synchronously', ip, error && error.name, error && error.message);
     return Promise.resolve({ok: false, outcome: 'fetch-threw', error: error});
   }
 }
@@ -95,7 +95,7 @@ function findNvService(ipString, initialDiscoveryDebug) {
 
       discoveredHost.pollServer(function(returnedDiscoveredHost) {
         try {
-          if (initialDiscoveryDebug) {
+          if (DEBUG_MODE === true && initialDiscoveryDebug) {
             logInitialDiscoveryDebug('Handshake response', ip, {
               online: returnedDiscoveredHost.online === true,
               hostname: returnedDiscoveredHost.hostname || null,
@@ -112,7 +112,7 @@ function findNvService(ipString, initialDiscoveryDebug) {
             return;
           }
 
-          if (initialDiscoveryDebug && (!returnedDiscoveredHost.serverUid ||
+          if (DEBUG_MODE === true && initialDiscoveryDebug && (!returnedDiscoveredHost.serverUid ||
               typeof returnedDiscoveredHost.serverUid !== 'string')) {
             logInitialDiscoveryDebug('Registration warning: handshake returned an invalid server UID', {
               hostname: returnedDiscoveredHost.hostname || null,
@@ -122,7 +122,7 @@ function findNvService(ipString, initialDiscoveryDebug) {
           }
 
           if (hosts[returnedDiscoveredHost.serverUid] != null) {
-            if (initialDiscoveryDebug) logInitialDiscoveryDebug('Known host refresh started', returnedDiscoveredHost.hostname || null);
+            if (DEBUG_MODE === true && initialDiscoveryDebug) logInitialDiscoveryDebug('Known host refresh started', returnedDiscoveredHost.hostname || null);
             // Host already known — update its stored IP if it has changed.
             var existingAddress = hosts[returnedDiscoveredHost.serverUid].address;
             var existingBaseUrl = hosts[returnedDiscoveredHost.serverUid]._baseUrlHttps;
@@ -151,7 +151,7 @@ function findNvService(ipString, initialDiscoveryDebug) {
             existingHost._consecutivePollFailures = 0;
             updateHostStatusIndicator(existingHost);
             var knownHostSave = saveHosts();
-            if (initialDiscoveryDebug) {
+            if (DEBUG_MODE === true && initialDiscoveryDebug) {
               logInitialDiscoveryDebug('Known host save requested', returnedDiscoveredHost.hostname || null);
               knownHostSave.then(function() {
                 logInitialDiscoveryDebug('Known host save committed', returnedDiscoveredHost.hostname || null);
@@ -163,7 +163,7 @@ function findNvService(ipString, initialDiscoveryDebug) {
             finish(false);
           } else {
             // New host — add to grid and begin background polling.
-            if (initialDiscoveryDebug) {
+            if (DEBUG_MODE === true && initialDiscoveryDebug) {
               logInitialDiscoveryDebug('New host registration started', {
                 hostname: returnedDiscoveredHost.hostname || null,
                 serverUidPresent: !!returnedDiscoveredHost.serverUid,
@@ -171,7 +171,7 @@ function findNvService(ipString, initialDiscoveryDebug) {
               });
             }
             addHostToGrid(returnedDiscoveredHost, true, initialDiscoveryDebug);
-            if (initialDiscoveryDebug) {
+            if (DEBUG_MODE === true && initialDiscoveryDebug) {
               logInitialDiscoveryDebug('New host registration completed', {
                 hostname: returnedDiscoveredHost.hostname || null,
                 cardPresent: !!document.getElementById('host-container-' + returnedDiscoveredHost.serverUid),
@@ -181,13 +181,13 @@ function findNvService(ipString, initialDiscoveryDebug) {
             // During the serialized startup sequence, the final one-shot host
             // refresh runs after discovery and recurring polling starts last.
             if (initialHostStartupInProgress !== true) {
-              if (initialDiscoveryDebug) logInitialDiscoveryDebug('Starting background polling for discovered host');
+              if (DEBUG_MODE === true && initialDiscoveryDebug) logInitialDiscoveryDebug('Starting background polling for discovered host');
               beginBackgroundPollingOfHost(returnedDiscoveredHost, true);
-            } else if (initialDiscoveryDebug) {
+            } else if (DEBUG_MODE === true && initialDiscoveryDebug) {
               logInitialDiscoveryDebug('Background polling deferred until initial host refresh completes');
             }
             var newHostSave = saveHosts();
-            if (initialDiscoveryDebug) {
+            if (DEBUG_MODE === true && initialDiscoveryDebug) {
               logInitialDiscoveryDebug('New host save requested', returnedDiscoveredHost.hostname || null);
               newHostSave.then(function() {
                 logInitialDiscoveryDebug('New host save committed', returnedDiscoveredHost.hostname || null);
@@ -199,7 +199,7 @@ function findNvService(ipString, initialDiscoveryDebug) {
             finish(true);
           }
         } catch (error) {
-          if (initialDiscoveryDebug) logInitialDiscoveryDebug('Host registration threw', ip,
+          if (DEBUG_MODE === true && initialDiscoveryDebug) logInitialDiscoveryDebug('Host registration threw', ip,
             error && error.name, error && error.message);
           console.error('%c[main.js, findNvService]', 'color: red;', 'Could not register discovered host:', error);
           finish(false);
@@ -689,7 +689,7 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
       function complete(result) {
         window.subnetScanPromise = null;
         if (window._initialSubnetDiscoveryDebug === true) window._initialSubnetDiscoveryDebug = false;
-        if (initialDiscoveryDebug) {
+        if (DEBUG_MODE === true && initialDiscoveryDebug) {
           logInitialDiscoveryDebug('Scan finished', {
             elapsedMs: Date.now() - debugStartedAt,
             newHosts: result,
@@ -713,7 +713,7 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
       var localIp = (typeof webapis !== 'undefined' && webapis.network) ? webapis.network.getIp() : null;
       // If the local IP cannot be determined, skip the subnet scan to avoid unnecessary network traffic
       if (!localIp) {
-        if (initialDiscoveryDebug) logInitialDiscoveryDebug('Scan skipped: TV IP unavailable.');
+        if (DEBUG_MODE === true && initialDiscoveryDebug) logInitialDiscoveryDebug('Scan skipped: TV IP unavailable.');
         window.subnetScanPromise = null;
         return resolve();
       }
@@ -727,8 +727,8 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
       }
       
       var subnet = parts[0] + '.' + parts[1] + '.' + parts[2];
-      if (initialDiscoveryDebug) window._initialSubnetDiscoveryDebug = true;
-      if (initialDiscoveryDebug) {
+      if (DEBUG_MODE === true && initialDiscoveryDebug) window._initialSubnetDiscoveryDebug = true;
+      if (DEBUG_MODE === true && initialDiscoveryDebug) {
         var debugGateway = null;
         try { debugGateway = webapis.network.getGateway(); } catch (gatewayError) {}
         logInitialDiscoveryDebug('Scan preparation', {
@@ -792,7 +792,7 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
         if (!excludedIPSet[candidateIP]) IPs.push(candidateIP);
       }
       console.log('%c[main.js, startSubnetScanner]', 'color: green;', 'Subnet scan will probe', IPs.length, 'of 254 addresses; excluded', 254 - IPs.length, 'addresses (TV, gateway, known hosts, and previously checked IPs).');
-      if (initialDiscoveryDebug) {
+      if (DEBUG_MODE === true && initialDiscoveryDebug) {
         var targetExclusionReasons = [];
         if (localIp === '192.168.0.10') targetExclusionReasons.push('TV local IP');
         try {
@@ -848,7 +848,7 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
         
         var ip = IPs[index++];
         activeCount++;
-        if (initialDiscoveryDebug) {
+        if (DEBUG_MODE === true && initialDiscoveryDebug) {
           debugProbeCounts.started++;
           logInitialDiscoveryDebug('Probe started', ip, 'active=' + activeCount, 'remaining=' + (IPs.length - index));
         }
@@ -866,7 +866,7 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
           if (window.subnetScanAbortCtrl) {
             window.subnetScanAbortCtrl.signal.removeEventListener('abort', onGlobalAbort);
           }
-          if (initialDiscoveryDebug) {
+          if (DEBUG_MODE === true && initialDiscoveryDebug) {
             if (res && res.ok) debugProbeCounts.httpOk++;
             else if (res && res.outcome === 'http-not-ok') debugProbeCounts.httpNotOk++;
             else if (res && (res.outcome === 'fetch-rejected' || res.outcome === 'native-probe-rejected')) debugProbeCounts.rejected++;
@@ -875,11 +875,11 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
           }
           if (res && res.ok && isInGame !== true) {
             console.log('%c[main.js, startSubnetScanner]', 'color: green;', 'Found host with IP address:', ip);
-            if (initialDiscoveryDebug) debugProbeCounts.handshakes++;
+            if (DEBUG_MODE === true && initialDiscoveryDebug) debugProbeCounts.handshakes++;
             var discoveryCheck = findNvService('ipv4:' + ip, initialDiscoveryDebug);
             if (trackDiscoveryResults) {
               pendingDiscoveryChecks.push(discoveryCheck.then(function(isNewHost) {
-                if (initialDiscoveryDebug && isNewHost) debugProbeCounts.newHosts++;
+                if (DEBUG_MODE === true && initialDiscoveryDebug && isNewHost) debugProbeCounts.newHosts++;
                 return isNewHost;
               }));
             }
@@ -901,7 +901,7 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
 
         timeoutId = setTimeout(function() {
           if (localAbort) localAbort.abort();
-          if (initialDiscoveryDebug) {
+          if (DEBUG_MODE === true && initialDiscoveryDebug) {
             debugProbeCounts.timedOut++;
             logInitialDiscoveryDebug('Probe timed out', ip, '1000ms');
           }
