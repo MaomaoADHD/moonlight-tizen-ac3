@@ -24,7 +24,7 @@ This repository is an **independently maintained project derived from** [Brightc
 
 > [!IMPORTANT]
 >
-> ## Main purpose: optional <img src="docs/assets/dolby-double-d.svg" alt="Dolby double-D symbol" width="26" height="26" /> Dolby Digital audio over optical or HDMI output
+> ## Main purpose: optional <img src="docs/assets/dolby-double-d.svg" alt="Dolby double-D symbol" width="26" height="26" /> Dolby Digital audio over optical or eARC HDMI output
 >
 > The main purpose of this independent project is to provide the option of **direct pass-through of AC-3 (Dolby Digital) or E-AC-3 (Dolby Digital Plus)** for compatible TizenOS smart TVs connected via optical cable (TOSLINK) or HDMI eARC to a receiver or sound system that supports the selected Dolby Digital format. When the host device and playback path support it, the client streams the compressed audio stream to Tizen’s native EMSS audio player or the native ESPlus player, as selected in the options, enabling **stereo or 5.1 surround sound** through the optical or HDMI eARC output. Moonlight is designed based on a “best-effort” philosophy to achieve the result requested by the user. If the host is capable of directly providing this format, it will be used to achieve the lowest latency. Otherwise, Moonlight will attempt to perform a real-time conversion of the format it receives.
 >
