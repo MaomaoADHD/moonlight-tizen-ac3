@@ -3783,7 +3783,7 @@ function autoWolDialog(host, onSuccess, onCancel) {
 }
 
 // Add the new NvHTTP Host object inside the host grid
-function addHostToGrid(host, ismDNSDiscovered) {
+function addHostToGrid(host, ismDNSDiscovered, initialDiscoveryDebug) {
   // Create the host container with the appropriate attributes for the host card
   var hostContainer = $('<div>', {
     id: 'host-container-' + host.serverUid,
@@ -3874,7 +3874,7 @@ function addHostToGrid(host, ismDNSDiscovered) {
   });
 
   $('#host-grid').append(hostContainer);
-  if (DEBUG_MODE) {
+  if (DEBUG_MODE && initialDiscoveryDebug === true) {
     console.info('%c[index.js, addHostToGrid]', 'color: #7e57c2;',
       '[initial-host-discovery] Card appended to DOM', {
         hostname: host.hostname || null,
@@ -3885,7 +3885,7 @@ function addHostToGrid(host, ismDNSDiscovered) {
 
   // The indicator must be updated after insertion so the DOM lookup can find it.
   updateHostStatusIndicator(host);
-  if (DEBUG_MODE) {
+  if (DEBUG_MODE && initialDiscoveryDebug === true) {
     console.info('%c[index.js, addHostToGrid]', 'color: #7e57c2;',
       '[initial-host-discovery] Status indicator updated', {
         hostname: host.hostname || null,
@@ -3895,14 +3895,14 @@ function addHostToGrid(host, ismDNSDiscovered) {
   }
 
   if (typeof updateHostsCarousel === 'function') updateHostsCarousel();
-  if (DEBUG_MODE) {
+  if (DEBUG_MODE && initialDiscoveryDebug === true) {
     console.info('%c[index.js, addHostToGrid]', 'color: #7e57c2;',
       '[initial-host-discovery] Carousel updated', host.hostname || null);
   }
 
   // Store the host object in the hosts array using its server UID as the key
   hosts[host.serverUid] = host;
-  if (DEBUG_MODE) {
+  if (DEBUG_MODE && initialDiscoveryDebug === true) {
     console.info('%c[index.js, addHostToGrid]', 'color: #7e57c2;',
       '[initial-host-discovery] Host stored in memory', {
         hostname: host.hostname || null,
