@@ -335,6 +335,7 @@ function runCommonStartup(nativeOnly, directLaunch) {
       body: {appendChild: function() {}}
     },
     MoonlightPlatformProbe: {
+      initializeApplicationBackend: function() { return nativeOnly ? 'WMP' : 'WASM'; },
       getApplicationBackend: function() { return nativeOnly ? 'WMP' : 'WASM'; },
       requiresNativeStreamingEngine: function() { return nativeOnly; }
     },
