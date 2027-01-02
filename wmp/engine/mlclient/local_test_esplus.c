@@ -579,6 +579,7 @@ static void *create_window_main(void *opaque)
                 ctx->evas_object_del(ctx->window);
                 ctx->window = NULL;
             }
+            ctx->elementary_active = 0;
             ctx->elm_shutdown();
             ctx->elementary_initialized = 0;
         }
