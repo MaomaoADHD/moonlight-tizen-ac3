@@ -2570,9 +2570,8 @@ static void *win_create_main(void *arg)
                 MLT("window_diag stage=after_set_display_elementary status=%d raw=%d",
                     (int)display_result.status, display_result.raw_status);
                 if (display_result.status == WMP_ESPLUS_CALL_SUCCESS) {
-                    r->rc = 0;
-                    WINDOW_DIAG("callback_exit_success_elementary");
-                    return NULL;
+                    WINDOW_DIAG("elementary_display_bound");
+                    goto configure_display_mode;
                 }
                 MLT("window setup failed: esplusplayer_set_display status=%d raw=%d",
                     (int)display_result.status, display_result.raw_status);
@@ -2672,6 +2671,7 @@ static void *win_create_main(void *arg)
         return NULL;
     }
 
+configure_display_mode:
     /*
      * Prefer an explicit full-window destination when ESPlus exposes ROI.
      * LETTER_BOX is the compatibility fallback if either the mode or ROI
