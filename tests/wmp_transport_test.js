@@ -621,9 +621,8 @@ const lowerCallback = sliceRequired(esplusPlayer, lowerCallbackStart, lowerCallb
   'first-video Wayland lower callback');
 assert.ok(lowerCallback.includes('ecore_wl2_window_lower(s_win);') &&
   lowerCallback.includes('ecore_wl2_display_flush(s_disp);') &&
-  lowerCallback.includes('if (s_disp && ecore_wl2_display_sync)') &&
-  lowerCallback.includes('ecore_wl2_display_sync(s_disp);'),
-  'first-video lower must be flushed and round-tripped to the Wayland compositor when sync is available');
+  !lowerCallback.includes('ecore_wl2_display_sync'),
+  'first-video lower must be flushed without an additional Wayland display sync');
 const lowerHelperStart = esplusPlayer.indexOf('static void esplus_lower_window_before_first_video(void)');
 const lowerHelperEnd = esplusPlayer.indexOf('\nstatic void *window_raise_main', lowerHelperStart);
 const lowerHelper = sliceRequired(esplusPlayer, lowerHelperStart, lowerHelperEnd,
