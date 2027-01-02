@@ -98,6 +98,25 @@ const supervisor = fs.readFileSync(path.join(__dirname, '../wmp/dotnet-host/WmpS
 const esplusAdapter = fs.readFileSync(path.join(__dirname, '../wmp/service/src/wmp_esplus_adapter.c'), 'utf8');
 const gamepadJs = fs.readFileSync(path.join(__dirname, '../wasm/platform/gamepad.js'), 'utf8');
 const gamepadCpp = fs.readFileSync(path.join(__dirname, '../wasm/gamepad.cpp'), 'utf8');
+assert.ok(settingsJs.includes("selectHoldAction: 'menu'") &&
+  settingsJs.includes("stored.selectHoldStreamMenu === true") &&
+  settingsJs.includes("stored.selectHoldStreamMenu === 1 ? 'menu' : 'none'"),
+  'new installs must retain the existing stream-menu default and migrate saved legacy booleans');
+assert.ok(indexHtml.includes('id="selectHoldAction"') &&
+  indexHtml.includes('data-value="guide"') &&
+  navigationJs.includes("'selectHoldAction'") &&
+  navigationJs.includes('SelectHoldActionMenu'),
+  'the Select action dropdown must expose all choices and participate in gamepad navigation');
+assert.ok(wmpTransport.includes("selectHoldAction !== 'none'") &&
+  wmpTransport.includes("selectHoldAction === 'guide' && selectHoldTriggered[index]") &&
+  wmpTransport.includes('state.flags |= 0x0400') &&
+  wmpTransport.includes('delete requestParameters.selectHoldAction'),
+  'WMP must pass Select through in Do nothing mode, synthesize held Guide when selected, and keep the preference out of the native service protocol');
+assert.ok(gamepadCpp.includes('selectHoldActionMode == 2') &&
+  gamepadCpp.includes('buttonFlags |= SPECIAL_FLAG') &&
+  emssHeader.includes('int selectHoldAction'),
+  'EMSS must synthesize and release Guide from the Select hold action without changing the existing short-press behavior');
+
 const hybridBuildWorkflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/build-hybrid-wgt.yml'), 'utf8');
 
 function sliceRequired(source, start, end, label) {
@@ -1508,7 +1527,7 @@ vm.runInNewContext(source, transportContext);
     disableWarnings: true,
     mouseEmulation: true,
     mouseEmulationStick: 'right',
-    selectHoldStreamMenu: true,
+    selectHoldAction: 'menu',
     audioConfig: '51Surround',
     opticalOutputEnabled: true,
     videoCodec: 'H264',
@@ -1550,8 +1569,8 @@ vm.runInNewContext(source, transportContext);
     'the native transport must receive the mouse emulation preference');
   assert.strictEqual(startMessage.arg_mouseEmulationStick, undefined,
     'the selected mouse stick must remain a WebApp-side setting, not extend the native service protocol');
-  assert.strictEqual(startMessage.arg_selectHoldStreamMenu, 'true',
-    'the native transport must receive the Select long-press preference');
+  assert.strictEqual(startMessage.arg_selectHoldAction, undefined,
+    'the Select action is handled by the WebApp and must not extend the native service protocol');
 
   // Gamepad analog samples must be coalesced across the MessagePort bridge,
   // while digital button transitions must bypass the analog-rate limiter.
