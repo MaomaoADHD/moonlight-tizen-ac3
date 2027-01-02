@@ -170,7 +170,7 @@ function findNvService(ipString, initialDiscoveryDebug) {
                 paired: returnedDiscoveredHost.paired === true
               });
             }
-            addHostToGrid(returnedDiscoveredHost, true);
+            addHostToGrid(returnedDiscoveredHost, true, initialDiscoveryDebug);
             if (initialDiscoveryDebug) {
               logInitialDiscoveryDebug('New host registration completed', {
                 hostname: returnedDiscoveredHost.hostname || null,
