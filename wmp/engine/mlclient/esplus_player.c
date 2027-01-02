@@ -156,6 +156,7 @@ static int ecore_runtime_load(void)
 
 fail:
     error = dlerror();
+    (void)error; /* MLT may compile to a no-op in native harness builds. */
     MLT("ecore runtime load failed: %s",
         error ? error : "missing required Ecore symbol");
     if (s_ecore_wl2_lib) dlclose(s_ecore_wl2_lib);
@@ -198,6 +199,7 @@ static int elementary_runtime_load(void)
 
 fail:
     error = dlerror();
+    (void)error; /* MLT may compile to a no-op in native harness builds. */
     MLT("Elementary runtime load failed: %s",
         error ? error : "missing required Elementary symbol");
     if (s_elementary_lib)
