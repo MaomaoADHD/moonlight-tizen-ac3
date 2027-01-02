@@ -64,9 +64,13 @@ This repository is an **independently maintained project derived from** [Brightc
 - **Remote-accessible Stream Menu:** press the TV remote's Play/Pause button while streaming to open the Stream Menu, which provides host keyboard shortcuts, performance-statistics controls, disconnect, and close-menu actions.
 - **Audio stream and enhanced statistics:** displays the negotiated audio codec, channel layout, channel count, and approximate audio bitrate alongside the existing video statistics. Also adds latency graphs and improves the statistics overlay's readability and layout.
 - **Additional language support:** adds the German (de-DE), French (fr-FR), Italian (it-IT), Russian (ru-RU) and Spanish (es-ES) translations for the interface, including the new settings and audio statistics.
-- **Refined user interface:** improved host list layout, multiple selectable themes available in the settings, an optional summary settings bar, and animated backgrounds for a more polished look.
+- **Refined user interface:** improved host list layout, multiple selectable themes available in the settings, an optional summary settings bar, navigation sounds, and animated backgrounds for a more polished look.
 - **Quit host app on disconnect:** an optional setting requests that the running host application quit after a normal disconnection; unexpected connection failures do not trigger it.
 - **Animated native launch screen:** adds an animated Tizen splash screen.
+- **Gamepad Tester:** A dialog box that allows you to visually verify that the gamepad connected to the TV via Bluetooth or USB is working properly. Xbox, PlayStation, and Nintendo Switch Pro controllers are supported.
+- **Surround Sound System Tester:** A simple dialog box allows you to check the output through 5.1 surround sound speakers, using the current settings in Moonlight and those on the TV.
+- **App posters:** Loading app images onto the remote server has been accelerated, making the process much more efficient and faster thanks to a local caching system. Even with many apps per host, app posters should load quickly once they have been retrieved for the first time.
+- **Streaming engine:** Depending on the TV model, you can choose between two different streaming engines. The classic EMSS from before is still available, and a new native engine has been added, which extends compatibility to TVs running TizenOS 5.0 or later and uses significantly less of the TV’s CPU.
   
   <img width="640" height="360" alt="Moonlight-Tizen-Launch-Preview" src="res/moonlight_tizen_splash.gif" />
 
