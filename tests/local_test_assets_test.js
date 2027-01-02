@@ -264,7 +264,8 @@ async function main() {
     audioConfig: '51Surround',
     dolbyEnabled: true,
     dolbyChannelLayout: 'Back',
-    legacyMode: true, gameMode: true, audioSync: true, videoSync: false
+    legacyMode: true, gameMode: true, audioSync: true, videoSync: false,
+    videoWindowPriority: true
   };
   const presentation = {
     x: 640, y: 360, width: 640, height: 360,
@@ -288,6 +289,8 @@ async function main() {
   assert.strictEqual(startCall.start.dolbyChannelLayout, 'Back');
   assert.strictEqual(startCall.start.legacyModeEnabled, true);
   assert.strictEqual(startCall.start.videoSyncEnabled, false);
+  assert.strictEqual(startCall.start.videoWindowPriority, true,
+    'the persisted video-window priority setting must reach the ESPlus local-test service');
   assert.strictEqual(startCall.start.videoX, 640);
   assert.strictEqual(startCall.start.videoY, 360);
   assert.strictEqual(startCall.start.videoWidth, 640);
