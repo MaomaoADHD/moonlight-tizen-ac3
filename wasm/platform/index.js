@@ -14164,7 +14164,7 @@ function loadHTTPCertsCb() {
             : t('Moonlight could not initialize its streaming credentials.'));
         });
       } else {
-        var initializeWasmHttpAndCacheNativeIdentity = function() {
+        var initializeWasmHttp = function() {
           var persistUniqueId = savedUniqueid && savedUniqueid.uniqueid != null
             ? Promise.resolve()
             : storeData('uniqueid', myUniqueid, null);
@@ -14186,14 +14186,14 @@ function loadHTTPCertsCb() {
             return storeData('cert', cert, null).then(function() {
               pairingCert = cert;
               console.info('%c[index.js, loadHTTPCertsCb]', 'color: green;', 'Generated and stored a new certificate.');
-              return initializeWasmHttpAndCacheNativeIdentity();
+              return initializeWasmHttp();
             });
           }).catch(function(error) {
             error = classifyBackendStartupError(error, 'CERTIFICATE_INITIALIZATION_FAILED', 'WASM', 'make-cert-or-http-init');
             console.error('%c[index.js, loadHTTPCertsCb]', 'color: green;', 'Could not generate or initialize the HTTP client identity:', error);
           });
         } else {
-          initializeWasmHttpAndCacheNativeIdentity().catch(function(error) {
+          initializeWasmHttp().catch(function(error) {
             error = classifyBackendStartupError(error, 'CERTIFICATE_INITIALIZATION_FAILED', 'WASM', 'http-init');
             console.error('%c[index.js, loadHTTPCertsCb]', 'color: green;', 'Error initializing the HTTP client identity:', error);
           });
