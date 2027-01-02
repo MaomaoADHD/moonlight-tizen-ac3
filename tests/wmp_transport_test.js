@@ -112,7 +112,7 @@ assert.ok(wmpTransport.includes("selectHoldAction !== 'none'") &&
   wmpTransport.includes('state.flags |= 0x0400') &&
   wmpTransport.includes('delete requestParameters.selectHoldAction'),
   'WMP must pass Select through in Do nothing mode, synthesize held Guide when selected, and keep the preference out of the native service protocol');
-assert.ok(gamepadCpp.includes('selectHoldActionMode == 2') &&
+assert.ok(gamepadCpp.includes('selectHoldActionMode == SELECT_HOLD_ACTION_GUIDE') &&
   gamepadCpp.includes('buttonFlags |= SPECIAL_FLAG') &&
   emssHeader.includes('int selectHoldAction'),
   'EMSS must synthesize and release Guide from the Select hold action without changing the existing short-press behavior');
