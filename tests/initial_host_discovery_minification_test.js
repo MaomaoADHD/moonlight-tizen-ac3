@@ -47,6 +47,14 @@ function runDiscovery(source, debugMode) {
   };
   const context = {
     window: windowObject,
+    document: {
+      getElementById: function(id) {
+        var prefix = 'host-container-';
+        var serverUid = id.indexOf(prefix) === 0 ? id.substring(prefix.length) : null;
+        return serverUid && registeredHosts[serverUid] ? {} : null;
+      }
+    },
+    initialHostStartupInProgress: false,
     DEBUG_MODE: debugMode,
     webapis: {network: {
       getIp: function() { return '192.168.0.41'; },
@@ -97,7 +105,8 @@ function runDiscovery(source, debugMode) {
       newHostCount: newHostCount,
       targetProbeCount: requests.filter(function(ip) { return ip === targetIp; }).length,
       totalProbeCount: requests.length,
-      registeredHost: registeredHosts[fakeHost.serverUid] || null
+      registeredHost: registeredHosts[fakeHost.serverUid] || null,
+      logs: logs
     };
   });
 }
@@ -118,6 +127,10 @@ async function main() {
     const releaseResult = await runDiscovery(minifiedSource, false);
 
     for (const [label, result] of [['DEBUG', debugResult], ['RELEASE', releaseResult]]) {
+      if (result.newHostCount !== 1) {
+        console.error(label + ' captured scanner logs:');
+        result.logs.forEach(function(entry) { console.error.apply(console, entry); });
+      }
       assert.strictEqual(result.newHostCount, 1, label + ' scan must report exactly one newly discovered host');
       assert.strictEqual(result.targetProbeCount, 1, label + ' scan must probe the target host exactly once');
       assert.ok(result.registeredHost, label + ' scan must register the discovered host');
