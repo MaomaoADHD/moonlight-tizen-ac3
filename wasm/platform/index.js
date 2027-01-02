@@ -14088,6 +14088,9 @@ function loadHTTPCertsCb() {
         resolveStartupHttpReady = resolve;
         rejectStartupHttpReady = reject;
       });
+      // Direct Smart Hub launches have their own failure handling and bypass
+      // normal host restoration; prevent an unused readiness rejection there.
+      startupHttpReadyPromise.catch(function() {});
 
       if ((isNativeApplicationBackendRequired() || directWmpSelected) && !nativeWmpCredentials) {
         var nativeBackendError = classifyBackendStartupError(
