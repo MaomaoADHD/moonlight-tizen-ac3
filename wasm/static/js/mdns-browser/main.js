@@ -100,6 +100,8 @@ function findNvService(ipString, initialDiscoveryDebug) {
               online: returnedDiscoveredHost.online === true,
               hostname: returnedDiscoveredHost.hostname || null,
               address: returnedDiscoveredHost.address || null,
+              serverUidPresent: typeof returnedDiscoveredHost.serverUid === 'string' && returnedDiscoveredHost.serverUid.length > 0,
+              paired: returnedDiscoveredHost.paired === true,
               alreadyKnown: !!(returnedDiscoveredHost.serverUid && hosts[returnedDiscoveredHost.serverUid] != null),
               streaming: isInGame === true
             });
@@ -110,7 +112,17 @@ function findNvService(ipString, initialDiscoveryDebug) {
             return;
           }
 
+          if (initialDiscoveryDebug && (!returnedDiscoveredHost.serverUid ||
+              typeof returnedDiscoveredHost.serverUid !== 'string')) {
+            logInitialDiscoveryDebug('Registration warning: handshake returned an invalid server UID', {
+              hostname: returnedDiscoveredHost.hostname || null,
+              serverUidType: typeof returnedDiscoveredHost.serverUid,
+              serverUidPresent: !!returnedDiscoveredHost.serverUid
+            });
+          }
+
           if (hosts[returnedDiscoveredHost.serverUid] != null) {
+            if (initialDiscoveryDebug) logInitialDiscoveryDebug('Known host refresh started', returnedDiscoveredHost.hostname || null);
             // Host already known — update its stored IP if it has changed.
             var existingAddress = hosts[returnedDiscoveredHost.serverUid].address;
             var existingBaseUrl = hosts[returnedDiscoveredHost.serverUid]._baseUrlHttps;
@@ -138,20 +150,57 @@ function findNvService(ipString, initialDiscoveryDebug) {
             existingHost._statusVerified = true;
             existingHost._consecutivePollFailures = 0;
             updateHostStatusIndicator(existingHost);
-            saveHosts();
+            var knownHostSave = saveHosts();
+            if (initialDiscoveryDebug) {
+              logInitialDiscoveryDebug('Known host save requested', returnedDiscoveredHost.hostname || null);
+              knownHostSave.then(function() {
+                logInitialDiscoveryDebug('Known host save committed', returnedDiscoveredHost.hostname || null);
+              }, function(error) {
+                logInitialDiscoveryDebug('Known host save failed', returnedDiscoveredHost.hostname || null,
+                  error && error.name, error && error.message);
+              });
+            }
             finish(false);
           } else {
             // New host — add to grid and begin background polling.
+            if (initialDiscoveryDebug) {
+              logInitialDiscoveryDebug('New host registration started', {
+                hostname: returnedDiscoveredHost.hostname || null,
+                serverUidPresent: !!returnedDiscoveredHost.serverUid,
+                paired: returnedDiscoveredHost.paired === true
+              });
+            }
             addHostToGrid(returnedDiscoveredHost, true);
+            if (initialDiscoveryDebug) {
+              logInitialDiscoveryDebug('New host registration completed', {
+                hostname: returnedDiscoveredHost.hostname || null,
+                cardPresent: !!document.getElementById('host-container-' + returnedDiscoveredHost.serverUid),
+                registeredInMemory: hosts[returnedDiscoveredHost.serverUid] === returnedDiscoveredHost
+              });
+            }
             // During the serialized startup sequence, the final one-shot host
             // refresh runs after discovery and recurring polling starts last.
             if (initialHostStartupInProgress !== true) {
+              if (initialDiscoveryDebug) logInitialDiscoveryDebug('Starting background polling for discovered host');
               beginBackgroundPollingOfHost(returnedDiscoveredHost, true);
+            } else if (initialDiscoveryDebug) {
+              logInitialDiscoveryDebug('Background polling deferred until initial host refresh completes');
             }
-            saveHosts();
+            var newHostSave = saveHosts();
+            if (initialDiscoveryDebug) {
+              logInitialDiscoveryDebug('New host save requested', returnedDiscoveredHost.hostname || null);
+              newHostSave.then(function() {
+                logInitialDiscoveryDebug('New host save committed', returnedDiscoveredHost.hostname || null);
+              }, function(error) {
+                logInitialDiscoveryDebug('New host save failed', returnedDiscoveredHost.hostname || null,
+                  error && error.name, error && error.message);
+              });
+            }
             finish(true);
           }
         } catch (error) {
+          if (initialDiscoveryDebug) logInitialDiscoveryDebug('Host registration threw', ip,
+            error && error.name, error && error.message);
           console.error('%c[main.js, findNvService]', 'color: red;', 'Could not register discovered host:', error);
           finish(false);
         }
