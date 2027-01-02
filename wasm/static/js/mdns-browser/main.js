@@ -661,10 +661,10 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
     }
 
     try {
-      if (initialDiscoveryDebug) window._initialSubnetDiscoveryDebug = true;
       var localIp = (typeof webapis !== 'undefined' && webapis.network) ? webapis.network.getIp() : null;
       // If the local IP cannot be determined, skip the subnet scan to avoid unnecessary network traffic
       if (!localIp) {
+        if (initialDiscoveryDebug) logInitialDiscoveryDebug('Scan skipped: TV IP unavailable.');
         window.subnetScanPromise = null;
         return resolve();
       }
@@ -678,6 +678,7 @@ function startSubnetScanner(excludedIPs, trackDiscoveryResults) {
       }
       
       var subnet = parts[0] + '.' + parts[1] + '.' + parts[2];
+      if (initialDiscoveryDebug) window._initialSubnetDiscoveryDebug = true;
       if (initialDiscoveryDebug) {
         var debugGateway = null;
         try { debugGateway = webapis.network.getGateway(); } catch (gatewayError) {}
