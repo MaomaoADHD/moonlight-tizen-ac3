@@ -100,7 +100,7 @@ typedef struct {
     void (*elm_win_prop_focus_skip_set)(void *, unsigned char);
     void (*elm_win_alpha_set)(void *, unsigned char);
     void (*elm_win_raise)(void *);
-    void (*elm_win_screen_size_get)(void *, int *, int *, int *, int *);
+    void (*elm_win_screen_size_get)(const void *, int *, int *, int *, int *);
     void (*evas_object_resize)(void *, int, int);
     void (*evas_object_show)(void *);
     void (*evas_object_del)(void *);
