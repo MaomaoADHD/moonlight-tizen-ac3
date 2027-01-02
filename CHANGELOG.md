@@ -2,6 +2,11 @@
 
 All notable changes to the independently maintained fidoboy Moonlight Tizen fork are recorded here.
 
+## v2.1.5
+
+### Changed
+- **Gamepad tester dialog:** minor changes to allow better visuals for left and right analog triggers (L2 & R2)
+
 ## v2.1.4
 
 ### Added
