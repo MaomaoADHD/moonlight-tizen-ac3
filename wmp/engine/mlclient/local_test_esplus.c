@@ -476,7 +476,9 @@ static int load_ecore(local_ecore_context *ctx)
     if (!ctx->ecore_lib) goto fail;
     /* Elementary owns its Ecore_Wl2 integration; keep the legacy backend optional. */
     ctx->ecore_wl2_lib = dlopen("libecore_wl2.so.1", RTLD_NOW | RTLD_LOCAL);
-    ctx->elementary_lib = dlopen("libelementary.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (g_test.video_window_priority_enabled &&
+        g_test.api.selected_family == WMP_ESPLUS_FAMILY_SET)
+        ctx->elementary_lib = dlopen("libelementary.so.1", RTLD_NOW | RTLD_LOCAL);
 
     LOAD_ECORE(ctx->ecore_lib, ecore_init, "ecore_init");
     LOAD_ECORE(ctx->ecore_lib, ecore_shutdown, "ecore_shutdown");
