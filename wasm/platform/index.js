@@ -253,6 +253,7 @@ var lastObservedNormalSmartHubPayload = null;
 var normalStreamStartupInProgress = false;
 var isSubnetScanFinished = false; // Indicates if the initial subnet scan has completed
 var initialHostStartupInProgress = false;
+var isInitialHostStartupComplete = false;
 var subnetScannerLoadPromise = null;
 
 // Load the legacy DNS helpers and the Tizen subnet scanner only when discovery is
@@ -2133,7 +2134,9 @@ function beginBackgroundPollingOfHost(host, initialStatusAlreadyVerified) {
   return cycle.initializationPromise;
 }
 function startPollingHosts(excludedHost, initialStatusAlreadyVerified) {
-  // Calls from startup/discovery callbacks must not restart polling during a stream or network test.
+  // Suppress every incidental polling request until discovery and the initial
+  // one-shot refresh have both completed. The startup continuation passes true.
+  if (!isInitialHostStartupComplete && initialStatusAlreadyVerified !== true) return Promise.resolve();
   if (isInGame === true || hostPollingPausedForNetworkTest) return Promise.resolve();
 
   var pollPromises = [];
@@ -13940,6 +13943,7 @@ function runInitialHostDiscovery(hasConfiguredHosts) {
     // All optional discovery and initial host refresh work is now complete.
     // Only now may recurring background polling be started.
     initialHostStartupInProgress = false;
+    isInitialHostStartupComplete = true;
     return startPollingHosts(undefined, true);
   }).catch(function(error) {
     initialHostStartupInProgress = false;
