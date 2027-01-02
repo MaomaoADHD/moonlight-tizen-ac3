@@ -72,7 +72,6 @@ static void *(*p_ecore_wl2_window_new)(void *, void *, int, int, int, int);
 static void (*p_ecore_wl2_window_show)(void *);
 static void (*p_ecore_wl2_window_lower)(void *);
 static void (*p_ecore_wl2_window_raise)(void *);
-static void (*p_ecore_wl2_window_activate)(void *);
 static void (*p_ecore_wl2_window_alpha_set)(void *, unsigned char);
 static void (*p_ecore_wl2_window_free)(void *);
 static void (*p_ecore_wl2_display_flush)(void *);
@@ -138,8 +137,6 @@ static int ecore_runtime_load(void)
             dlsym(s_ecore_wl2_lib, "ecore_wl2_window_lower");
         *(void **)(&p_ecore_wl2_window_raise) =
             dlsym(s_ecore_wl2_lib, "ecore_wl2_window_raise");
-        *(void **)(&p_ecore_wl2_window_activate) =
-            dlsym(s_ecore_wl2_lib, "ecore_wl2_window_activate");
         *(void **)(&p_ecore_wl2_window_alpha_set) =
             dlsym(s_ecore_wl2_lib, "ecore_wl2_window_alpha_set");
         *(void **)(&p_ecore_wl2_window_free) =
@@ -2431,7 +2428,7 @@ static void *window_lower_before_first_video_main(void *arg)
 }
 
 /*
- * In default mode, keep the window activated throughout ESPlusPlayer setup,
+ * In default mode, keep the window shown throughout ESPlusPlayer setup,
  * then lower it synchronously immediately before the first video packet is
  * submitted. This is the last safe boundary before ESPlus can display a frame.
  * The state and condition variable serialize concurrent video submitters.
@@ -2481,12 +2478,8 @@ static void *window_raise_main(void *arg)
     } else if (s_win && s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE) {
         if (p_ecore_wl2_window_raise)
             ecore_wl2_window_raise(s_win);
-        /* Raising changes stacking order; activation separately requests
-         * that the compositor gives the video window focus. */
-        if (p_ecore_wl2_window_activate)
-            p_ecore_wl2_window_activate(s_win);
         if (s_disp) ecore_wl2_display_flush(s_disp);
-        MLT("Ecore_Wl2 video window raise/activate request processed");
+        MLT("Ecore_Wl2 video window raise request processed");
     }
     return NULL;
 }
@@ -2508,7 +2501,7 @@ void esplus_raise_window(void)
 {
     if ((s_window_backend == ESPLUS_WINDOW_BACKEND_ELEMENTARY && !p_elm_win_raise) ||
         (s_window_backend == ESPLUS_WINDOW_BACKEND_ECORE &&
-         !p_ecore_wl2_window_raise && !p_ecore_wl2_window_activate)) {
+         !p_ecore_wl2_window_raise)) {
         MLT("Video window raise unavailable on this firmware");
         return;
     }
@@ -2670,13 +2663,6 @@ static void *win_create_main(void *arg)
     WINDOW_DIAG("before_window_show");
     ecore_wl2_window_show(s_win);
     WINDOW_DIAG("after_window_show");
-    if (p_ecore_wl2_window_activate) {
-        WINDOW_DIAG("before_window_activate");
-        p_ecore_wl2_window_activate(s_win);
-        WINDOW_DIAG("after_window_activate");
-    } else {
-        MLT("window setup warning: ecore_wl2_window_activate unavailable; continuing without initial activation");
-    }
     WINDOW_DIAG("before_display_flush");
     ecore_wl2_display_flush(s_disp);
     WINDOW_DIAG("after_display_flush");
