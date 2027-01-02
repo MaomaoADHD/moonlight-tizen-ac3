@@ -12,6 +12,10 @@ namespace MoonlightTizenInstaller.Core.Certificates;
 /// </summary>
 public static class Apps2SamsungCertificateSync
 {
+    // Apps2Samsung's automatic Partner-signing path looks specifically for this folder name.
+    // Use it so the shared Moonlight identity is reused without changing Apps2Samsung settings.
+    private const string Apps2SamsungPartnerProfileName = "Jelly2Sams - Partner";
+
     public static Apps2SamsungCertificateSyncResult Sync(CertificateProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -38,7 +42,7 @@ public static class Apps2SamsungCertificateSync
 
             var sourceThumbprint = ReadThumbprint(sourceAuthor, profile.Password);
             var certificateRoot = Path.Combine(appDataDirectory, "Certificate");
-            var destination = Path.Combine(certificateRoot, profile.ProfileName);
+            var destination = Path.Combine(certificateRoot, Apps2SamsungPartnerProfileName);
             var destinationPassword = Path.Combine(destination, "password.txt");
 
             var sourceDistributorThumbprint = ReadThumbprint(sourceDistributor, profile.Password);
@@ -67,8 +71,8 @@ public static class Apps2SamsungCertificateSync
             }
 
             Directory.CreateDirectory(certificateRoot);
-            var staging = Path.Combine(certificateRoot, $".{profile.ProfileName}.sync-{Guid.NewGuid():N}");
-            var backup = Path.Combine(certificateRoot, $".{profile.ProfileName}.backup-{Guid.NewGuid():N}");
+            var staging = Path.Combine(certificateRoot, $".{Apps2SamsungPartnerProfileName}.sync-{Guid.NewGuid():N}");
+            var backup = Path.Combine(certificateRoot, $".{Apps2SamsungPartnerProfileName}.backup-{Guid.NewGuid():N}");
             var movedExisting = false;
             try
             {
