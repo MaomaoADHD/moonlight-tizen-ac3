@@ -167,6 +167,17 @@ require(esplus.find("register_streams(test)") < esplus.find("prepare_audio_route
         "ESPlus must confirm the selected firmware output codec before initializing converters")
 require("pthread_create(&g_test.worker, NULL, worker_main, &g_test)" in esplus,
         "ESPlus local test must create its own worker")
+require("video_window_priority_enabled" in esplus and
+        'dlsym(g_test.api.library, "esplusplayer_set_display")' in esplus and
+        'ctx->elm_win_add(NULL, app_name, 1 /* ELM_WIN_BASIC */)' in esplus and
+        "ctx->elm_win_prop_focus_skip_set(ctx->window, 1)" in esplus and
+        "LOCAL_ESPLUS_DISPLAY_MODE_DST_ROI" in esplus and
+        "ctx->evas_object_del(ctx->window)" in esplus and
+        "ctx->elm_shutdown()" in esplus,
+        "priority-enabled SET local test must use an Elementary overlay with DST_ROI and release its Elementary lifecycle")
+require("video_window_priority_enabled" in (ROOT / "wmp/engine/mlclient/local_test_esplus.h").read_text() and
+        "video_window_priority_enabled" in (ROOT / "wmp/engine/mlclient/mlengine.h").read_text(),
+        "video-window priority must be propagated through both native local-test APIs")
 require("feeder_config.video = test->video_packets + feeder_video_start" in esplus and
         "audio_packets_for_feeder(test, &audio_packet_count)" in esplus and
         "feeder_config.audio = audio_packets + feeder_audio_start" in esplus,
