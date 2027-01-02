@@ -301,7 +301,7 @@ int main(int argc, char **argv)
         audio_codec, 6, 6, 48000, fixture_video_width, fixture_video_height,
         1, codec_data, codec_data_size,
         ML_AUDIO_MODE_WMP_DIRECT, 0, ML_AUDIO_LAYOUT_DEFAULT,
-        0, 0, 1, 1,
+        0, 0, 1, 1, 0,
         640, 360, 640, 360, 1920, 1080) == 0);
     assert(g_test.upmix_enabled == 1);
 
