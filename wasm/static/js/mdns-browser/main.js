@@ -230,7 +230,7 @@ window.abortSubnetScan = function() {
     }
   }
   if (window.subnetScanAbortCtrl) {
-    if (window._initialSubnetDiscoveryDebug === true) {
+    if (DEBUG_MODE === true && window._initialSubnetDiscoveryDebug === true) {
       logInitialDiscoveryDebug('Cancellation requested', 'user action or another scan requested the network stack');
     }
     console.log('%c[main.js]', 'color: orange;', 'User initiated action: Aborting background subnet scan to free network stack.');
