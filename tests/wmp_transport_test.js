@@ -640,16 +640,20 @@ const windowCreateStart = esplusPlayer.indexOf('static void *win_create_main(voi
 const windowCreateEnd = esplusPlayer.indexOf('static void *win_destroy_main(void *arg)', windowCreateStart);
 const windowCreate = sliceRequired(esplusPlayer, windowCreateStart, windowCreateEnd,
   'native window creation');
+const initialSyncIndex = windowCreate.indexOf('ecore_wl2_display_sync(s_disp);');
+const screenSizeIndex = windowCreate.indexOf('ecore_wl2_display_screen_size_get(s_disp, &sw, &sh);');
+const windowNewIndex = windowCreate.indexOf('ecore_wl2_window_new(s_disp, NULL, 0, 0, sw, sh);');
 const initialShowIndex = windowCreate.indexOf('ecore_wl2_window_show(s_win);');
 const initialActivateIndex = windowCreate.indexOf('p_ecore_wl2_window_activate(s_win);', initialShowIndex);
 const initialFlushIndex = windowCreate.indexOf('ecore_wl2_display_flush(s_disp);', initialShowIndex);
-const initialSyncIndex = windowCreate.indexOf('ecore_wl2_display_sync(s_disp);', initialFlushIndex);
 const bindDisplayIndex = windowCreate.indexOf('wmp_esplus_adapter_set_ecore_display(');
-assert.ok(initialShowIndex >= 0 && initialActivateIndex > initialShowIndex &&
-  initialFlushIndex > initialActivateIndex && initialSyncIndex > initialFlushIndex &&
-  bindDisplayIndex > initialSyncIndex &&
-  !windowCreate.includes('ecore_wl2_window_lower(s_win);'),
-  'window creation must show and activate, flush/sync, then bind to ESPlus without lowering it');
+assert.ok(initialSyncIndex >= 0 && screenSizeIndex > initialSyncIndex &&
+  windowNewIndex > screenSizeIndex && initialShowIndex > windowNewIndex &&
+  initialActivateIndex > initialShowIndex && initialFlushIndex > initialActivateIndex &&
+  bindDisplayIndex > initialFlushIndex &&
+  !windowCreate.includes('ecore_wl2_window_lower(s_win);') &&
+  windowCreate.indexOf('ecore_wl2_display_sync(s_disp);', initialSyncIndex + 1) < 0,
+  'window creation must perform one initial sync after connect, then create, show, activate, flush, and bind without lowering');
 const lowerBeforeSubmitIndex = esplusPlayer.indexOf('esplus_lower_window_before_first_video();');
 const firstVideoSubmitIndex = esplusPlayer.indexOf('wmp_esplus_adapter_submit(&s_adapter, submit_packet);');
 const firstVideoStartIndex = esplusPlayer.indexOf('wmp_esplus_adapter_start(&s_adapter);');
